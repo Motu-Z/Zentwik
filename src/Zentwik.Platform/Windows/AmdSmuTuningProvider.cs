@@ -373,22 +373,24 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
 
             if (request.FastWatts is int fast)
             {
-                WriteLimit(commands.Fast, "fast", "FAST", fast, fast * 1000, items);
+                WriteLimit(commands.Fast, "fast", "FAST", fast, PowerLimitWire.FromUserValue(fast), items);
             }
 
             if (request.SlowWatts is int slow)
             {
-                WriteLimit(commands.Slow, "slow", "SLOW", slow, slow * 1000, items);
+                WriteLimit(commands.Slow, "slow", "SLOW", slow, PowerLimitWire.FromUserValue(slow), items);
             }
 
             if (request.TdcAmps is int tdc)
             {
-                WriteLimit(commands.Tdc, "tdc", "TDC", tdc, tdc, items);
+                // 0x57 吃毫安。直接送安培等于把上限写成 1/1000，固件钳到地板后整机只剩几瓦。
+                WriteLimit(commands.Tdc, "tdc", "TDC", tdc, PowerLimitWire.FromUserValue(tdc), items);
             }
 
             if (request.EdcAmps is int edc)
             {
-                WriteLimit(commands.Edc, "edc", "EDC", edc, edc, items);
+                // 0x58 同样吃毫安。
+                WriteLimit(commands.Edc, "edc", "EDC", edc, PowerLimitWire.FromUserValue(edc), items);
             }
 
             PowerLimitCurrent? after = null;
