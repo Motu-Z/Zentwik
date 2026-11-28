@@ -22,6 +22,9 @@ internal static partial class NativeService
     private const uint ServiceRunState = 0x00000004;
     private const uint ServiceConfigDescription = 1;
     private const uint ServiceConfigFailureActions = 2;
+
+    /// <summary>SERVICE_CONFIG_FAILURE_ACTIONS_FLAG：决定非崩溃错误退出（如 1066）是否也触发恢复动作。</summary>
+    private const uint ServiceConfigFailureActionsFlag = 4;
     private const uint ScActionRestart = 1;
 
     private const int FailureExitCode = 3;
@@ -47,6 +50,18 @@ internal static partial class NativeService
     {
         public uint Type;
         public uint Delay;
+    }
+
+    /// <summary>
+    /// SERVICE_CONFIG_FAILURE_ACTIONS_FLAG。Win32 的 BOOL 是 4 字节：
+    /// 必须用 [MarshalAs(UnmanagedType.Bool)]，裸 bool 默认 1 字节会让
+    /// ChangeServiceConfig2W 返回 ERROR_INVALID_PARAMETER (87)。
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceFailureActionsFlag
+    {
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool FailureActionsOnNonCrashFailures;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -551,6 +566,28 @@ internal static partial class NativeService
             if (!ChangeServiceConfig2W(service, ServiceConfigFailureActions, buffer))
             {
                 Console.Error.WriteLine($"写入服务恢复动作失败，Win32 错误码 {Marshal.GetLastWin32Error()}。");
+                return;
+            }
+
+            // SCM 默认只在进程崩溃时执行恢复动作；服务以 1066（服务特定错误）主动退出属于
+            // 非崩溃失败，必须打开这个 Flag 才会按上面的 5s/15s/60s 被拉起。
+            // 该设置要重启 Windows 才对 SCM 生效，改完当场看不到变化。
+            var flagBuffer = Marshal.AllocHGlobal(Marshal.SizeOf<ServiceFailureActionsFlag>());
+            try
+            {
+                Marshal.StructureToPtr(
+                    new ServiceFailureActionsFlag { FailureActionsOnNonCrashFailures = true },
+                    flagBuffer,
+                    false);
+
+                if (!ChangeServiceConfig2W(service, ServiceConfigFailureActionsFlag, flagBuffer))
+                {
+                    Console.Error.WriteLine($"写入非崩溃恢复标志失败，Win32 错误码 {Marshal.GetLastWin32Error()}。");
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(flagBuffer);
             }
         }
         finally
