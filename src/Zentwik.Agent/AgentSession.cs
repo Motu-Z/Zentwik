@@ -33,6 +33,9 @@ internal sealed class AgentSession : IAsyncDisposable
     private readonly Channel<ResponseEnvelope> _outbound = Channel.CreateUnbounded<ResponseEnvelope>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
+    /// <summary>FMax 允许窗口的探测结果。探测要写三次硬件，按会话缓存，不随每次刷新重探。</summary>
+    private FMaxRangeDto? _fmaxRange;
+
     private CancellationTokenSource? _telemetryCts;
     private int _backlog;
     private long _droppedSamples;
@@ -383,6 +386,31 @@ internal sealed class AgentSession : IAsyncDisposable
                 RequireModule(ModuleIds.PowerLimits);
                 var state = ReadPowerLimits(PowerLimits());
                 return Ok(request, JsonSerializer.SerializeToElement(state, ZentwikJson.Default.PowerLimitStateDto));
+            }
+
+            case Ops.FMaxRange:
+            {
+                if (_fmaxRange is { } cached)
+                {
+                    return Ok(request, JsonSerializer.SerializeToElement(cached, ZentwikJson.Default.FMaxRangeDto));
+                }
+
+                FMaxRangeDto dto;
+                if (_server.Tuning is not IFMaxTuningProvider fmax)
+                {
+                    dto = new FMaxRangeDto(false, null, null, null, "当前调校通道不支持 FMax。");
+                }
+                else if (fmax.TryProbeRange(out var range, out var probeError))
+                {
+                    dto = new FMaxRangeDto(true, range.FloorMhz, range.CeilingMhz, range.CurrentMhz, null);
+                }
+                else
+                {
+                    dto = new FMaxRangeDto(false, null, null, null, probeError);
+                }
+
+                _fmaxRange = dto;
+                return Ok(request, JsonSerializer.SerializeToElement(dto, ZentwikJson.Default.FMaxRangeDto));
             }
 
             case Ops.PowerLimitBaseline:

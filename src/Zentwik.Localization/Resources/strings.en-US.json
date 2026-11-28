@@ -55,6 +55,7 @@
   "plans.spec": "Spec (e.g. 0=-20 or proc=0xF:High)",
   "plans.fmax": "FMax limit (MHz)",
   "plans.intel_voltage": "Intel voltage offset (mV)",
+  "plans.fmax_range_hint": "Allowed here: {0}–{1} MHz",
   "scenes.title": "Scenes",
   "scenes.empty": "No scenes yet",
   "scenes.priority": "Priority",

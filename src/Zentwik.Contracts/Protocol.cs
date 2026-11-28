@@ -68,6 +68,9 @@ public static class Ops
     public const string PowerLimitRead = "hardware.power.limit.read";
     public const string PowerLimitApply = "hardware.power.limit.apply";
 
+    /// <summary>探测固件允许的 FMax 绝对频率窗口（写哨兵值→回读→还原）。</summary>
+    public const string FMaxRange = "hardware.fmax.range";
+
     /// <summary>声明 TDC/EDC 的基线（请求值）。无回读通道，只能由用户声明当前值。</summary>
     public const string PowerLimitBaseline = "hardware.power.limit.baseline";
 

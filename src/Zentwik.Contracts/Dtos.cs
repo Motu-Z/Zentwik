@@ -217,6 +217,9 @@ public sealed record PowerLimitStateDto(
     int? BaselineTdcAmps = null,
     int? BaselineEdcAmps = null);
 
+/// <summary>FMax 允许窗口。Supported=false 表示探测失败或平台不钳制，此时三个值无意义。</summary>
+public sealed record FMaxRangeDto(bool Supported, int? FloorMhz, int? CeilingMhz, int? CurrentMhz, string? Detail);
+
 /// <summary>声明 TDC/EDC 基线。null 表示该项未声明；两项都为 null 即清空。</summary>
 public sealed record PowerLimitBaselineRequest(int? TdcAmps, int? EdcAmps);
 

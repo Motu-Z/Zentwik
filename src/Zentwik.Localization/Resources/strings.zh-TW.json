@@ -55,6 +55,7 @@
   "plans.spec": "參數（如 0=-20 或 處理程序=0xF:High）",
   "plans.fmax": "FMax 上限 (MHz)",
   "plans.intel_voltage": "Intel 電壓偏移 (mV)",
+  "plans.fmax_range_hint": "本機允許 {0}–{1} MHz",
   "scenes.title": "場景",
   "scenes.empty": "尚無場景",
   "scenes.priority": "優先順序",

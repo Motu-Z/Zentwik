@@ -100,10 +100,31 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
     /// <summary>模拟固件按步进取整：写入值向下对齐到该粒度。</summary>
     public int FMaxStepMhz { get; set; } = 1;
 
+    /// <summary>模拟固件的允许窗口：越界值被钳到边界，而不是拒绝。</summary>
+    public int FMaxFloorMhz { get; set; } = 4450;
+
+    public int FMaxCeilingMhz { get; set; } = 6000;
+
     public bool TryReadFMax(out int limitMhz, out string? error)
     {
         limitMhz = FMaxBaselineZero ? 0 : FMaxMhz;
         error = null;
+        return true;
+    }
+
+    public bool TryProbeRange(out FMaxRangeInfo range, out string? error)
+    {
+        error = null;
+        range = FMaxBaselineZero
+            ? default
+            : new FMaxRangeInfo(FMaxFloorMhz, FMaxCeilingMhz, FMaxMhz);
+
+        if (FMaxBaselineZero)
+        {
+            error = "模拟基线为 0，无法探测。";
+            return false;
+        }
+
         return true;
     }
 
@@ -134,7 +155,9 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
             return FMaxWriteResult.Failed;
         }
 
-        var rounded = FMaxStepMhz > 1 ? limitMhz / FMaxStepMhz * FMaxStepMhz : limitMhz;
+        // 固件钳制：越界钳到窗口边界，与真机行为一致（2026-11-28 实测 4000 → 4450）。
+        var clamped = Math.Clamp(limitMhz, FMaxFloorMhz, FMaxCeilingMhz);
+        var rounded = FMaxStepMhz > 1 ? clamped / FMaxStepMhz * FMaxStepMhz : clamped;
         FMaxMhz = rounded;
         error = null;
         return FMaxWriteResult.Applied;

@@ -1188,9 +1188,13 @@ public sealed class MainForm : Form
                 break;
             case nameof(MainViewModel.DoctorSummary):
                 _doctorSummaryLabel.Text = _vm.DoctorSummary;
+        _planFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
         _baselineSummaryLabel.Text = _vm.BaselineSummary;
         _baselineTdcBox.Text = _vm.BaselineTdcInput;
         _baselineEdcBox.Text = _vm.BaselineEdcInput;
+                break;
+            case nameof(MainViewModel.FMaxRangeHint):
+                _planFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
                 break;
             case nameof(MainViewModel.BaselineSummary):
                 _baselineSummaryLabel.Text = _vm.BaselineSummary;

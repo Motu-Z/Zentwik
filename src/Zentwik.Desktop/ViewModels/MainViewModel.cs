@@ -78,6 +78,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _newPlanSpec = string.Empty;
     private string _newPlanFMax = string.Empty;
     private string _newPlanIntelVoltage = string.Empty;
+    private string _fMaxRangeHint = string.Empty;
 
     private bool _isCreateSceneOpen;
     private string _newSceneId = string.Empty;
@@ -520,6 +521,13 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         set => Set(ref _newPlanFMax, value);
     }
 
+    /// <summary>本机 FMax 允许窗口的提示（如「4450–5650」）。探测失败时为空，不打扰用户。</summary>
+    public string FMaxRangeHint
+    {
+        get => _fMaxRangeHint;
+        private set => Set(ref _fMaxRangeHint, value);
+    }
+
     /// <summary>Intel 电压偏移（mV）。空表示不改；范围由后端校验。</summary>
     public string NewPlanIntelVoltage
     {
@@ -717,6 +725,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         var amdTuning = await connection.ReadTuningAsync(ct).ConfigureAwait(false);
         var intelTuning = await connection.ReadIntelTuningAsync(ct).ConfigureAwait(false);
 
+        // 顺手取一次 FMax 窗口（服务端按会话缓存），只用于输入框提示，失败静默。
+        await LoadFMaxRangeHintAsync(connection, ct).ConfigureAwait(false);
+
         _ui.Post(_ =>
         {
             var selectedPlanId = SelectedPlan?.Id;
@@ -896,6 +907,28 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>
+    /// 取一次本机 FMax 允许窗口，只用来做输入框提示。服务端按会话缓存探测结果，
+    /// 所以这里每次刷新都调也不会反复写硬件；失败静默（不给用户弹提示）。
+    /// </summary>
+    private async Task LoadFMaxRangeHintAsync(AgentConnection connection, CancellationToken ct)
+    {
+        try
+        {
+            var range = await connection.ProbeFMaxRangeAsync(ct).ConfigureAwait(false);
+            _ui.Post(_ =>
+            {
+                FMaxRangeHint = range is { Supported: true, FloorMhz: { } floor, CeilingMhz: { } ceiling }
+                    ? T("plans.fmax_range_hint", floor, ceiling)
+                    : string.Empty;
+            }, null);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => FMaxRangeHint = string.Empty, null);
         }
     }
 

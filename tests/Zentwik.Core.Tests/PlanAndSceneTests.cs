@@ -1035,11 +1035,12 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
 
-        Assert.Equal(PlanApplyState.Applied, outcome.State);
+        // 工具不再钳制：desired 就是用户写的 9000；固件按自己的窗口钳到上限，回读给出真实值。
+        Assert.Equal(PlanApplyState.Failed, outcome.State);
         var target = Assert.Single(outcome.Targets);
         Assert.Equal("9000", target.Desired);
-        Assert.Equal("9000", target.Actual);
-        Assert.Equal(9000, _tuning.FMaxMhz);
+        Assert.Equal("6000", target.Actual);
+        Assert.Equal(6000, _tuning.FMaxMhz);
     }
 
     [Fact]

@@ -236,19 +236,11 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
                 return FMaxWriteResult.Failed;
             }
 
-            Array.Clear(scratch);
-            if (!TrySend(_commands.SetFMax, [limitMhz], scratch, out error))
+            if (!TryWriteFMaxRaw(limitMhz, out var actual, out error))
             {
                 return FMaxWriteResult.Failed;
             }
 
-            Array.Clear(scratch);
-            if (!TrySend(_commands.GetFMax, [0], scratch, out error))
-            {
-                return FMaxWriteResult.Failed;
-            }
-
-            var actual = (int)(scratch[0] & 0xFFFF_FFFFL);
             if (Math.Abs(actual - limitMhz) > IFMaxTuningProvider.ToleranceMhz)
             {
                 error = $"FMax 回读 {actual} MHz，与写入 {limitMhz} MHz 相差超过 {IFMaxTuningProvider.ToleranceMhz} MHz（写前基线 {baseline} MHz）。";
@@ -256,6 +248,97 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
             }
 
             return FMaxWriteResult.Applied;
+        }
+    }
+
+    /// <summary>写入并回读，不做「是否生效」判断：探测需要知道固件把值钳到了哪。</summary>
+    private bool TryWriteFMaxRaw(int mhz, out int readback, out string? error)
+    {
+        readback = 0;
+        var scratch = new long[MaxArgs];
+
+        if (!TrySend(_commands.SetFMax, [mhz], scratch, out error))
+        {
+            return false;
+        }
+
+        Array.Clear(scratch);
+        if (!TrySend(_commands.GetFMax, [0], scratch, out error))
+        {
+            return false;
+        }
+
+        readback = (int)(scratch[0] & 0xFFFF_FFFFL);
+        return true;
+    }
+
+    /// <summary>探测允许窗口用的哨兵值：足够低和足够高，让固件必然钳制。</summary>
+    private const int ProbeLowMhz = 100;
+    private const int ProbeHighMhz = 9000;
+
+    public bool TryProbeRange(out FMaxRangeInfo range, out string? error)
+    {
+        range = default;
+
+        lock (_gate)
+        {
+            var status = EnsureSession(out error);
+            if (status.Availability != HardwareAvailability.Available || _session is null)
+            {
+                return false;
+            }
+
+            if (_commands.SetFMax == 0 || _commands.GetFMax == 0)
+            {
+                error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 未配置 FMax 读写命令，无法探测。";
+                return false;
+            }
+
+            if (!TrySend(_commands.GetFMax, [0], new long[MaxArgs], out error))
+            {
+                return false;
+            }
+
+            var scratch = new long[MaxArgs];
+            if (!TrySend(_commands.GetFMax, [0], scratch, out error))
+            {
+                return false;
+            }
+
+            var baseline = (int)(scratch[0] & 0xFFFF_FFFFL);
+            if (baseline <= 0)
+            {
+                error = "Boost Limit 基线读为 0，基线未知，拒绝探测。";
+                return false;
+            }
+
+            // 探完必须还原：无论中途哪一步失败，都不能把上限留在哨兵值上。
+            try
+            {
+                if (!TryWriteFMaxRaw(ProbeLowMhz, out var floor, out error))
+                {
+                    return false;
+                }
+
+                if (!TryWriteFMaxRaw(ProbeHighMhz, out var ceiling, out error))
+                {
+                    return false;
+                }
+
+                if (floor == baseline && ceiling == baseline)
+                {
+                    // 两次越界写入回读都没动：平台是「拒绝」而不是「钳制」，探测不出来。
+                    error = "该平台对越界值不做钳制（回读未变化），无法探测允许范围。";
+                    return false;
+                }
+
+                range = new FMaxRangeInfo(floor, ceiling, baseline);
+                return true;
+            }
+            finally
+            {
+                TryWriteFMaxRaw(baseline, out _, out _);
+            }
         }
     }
 
