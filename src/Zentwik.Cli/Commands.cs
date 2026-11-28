@@ -28,6 +28,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "ledger" => await LedgerAsync(ct),
             "power" => await PowerAsync(ct),
             "powerlimit" => await PowerLimitAsync(ct),
+            "fmax" => await FMaxAsync(ct),
             "settings" => await SettingsAsync(ct),
             "doctor" => await DoctorAsync(ct),
             "logs" => await LogsAsync(ct),
@@ -277,6 +278,39 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return snapshot.Availability == "available" ? ExitCodes.Ok : ExitCodes.Unavailable;
+    }
+
+    private async Task<int> FMaxAsync(CancellationToken ct)
+    {
+        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : "probe";
+        return sub switch
+        {
+            "probe" or "range" => await FMaxProbeAsync(ct),
+            _ => throw new CliUsageException($"未知子命令：fmax {sub}"),
+        };
+    }
+
+    /// <summary>探测固件允许的 FMax 窗口。会短暂写两个哨兵值再还原，全程在空闲时完成。</summary>
+    private async Task<int> FMaxProbeAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe");
+        var range = await connection.ProbeFMaxRangeAsync(ct);
+        output.JsonValue(range, ZentwikJson.Default.FMaxRangeDto);
+
+        if (output.Json)
+        {
+            return ExitCodes.Ok;
+        }
+
+        if (!range.Supported)
+        {
+            Console.WriteLine($"unsupported  {range.Detail ?? "该平台不支持探测"}");
+            return ExitCodes.Unavailable;
+        }
+
+        Console.WriteLine($"range        {range.FloorMhz} – {range.CeilingMhz} MHz（当前 {range.CurrentMhz} MHz）");
+        Console.WriteLine("  探测方式：写一个极低值和一个极高值，回读得到固件钳制后的边界，随后已还原原值。");
+        return ExitCodes.Ok;
     }
 
     private async Task<int> PowerLimitAsync(CancellationToken ct)

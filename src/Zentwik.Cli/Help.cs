@@ -109,6 +109,16 @@ public static class Help
                     恢复不会还原原 GUID，也不保证可见性——系统按当前策略决定新方案可不可见。
                     """);
                 break;
+            case "fmax":
+                Console.WriteLine("""
+                    zentwik fmax <subcommand>
+
+                      probe                       探测固件允许的 FMax 窗口（MHz）
+
+                    做法：写一个极低值和一个极高值，回读得到固件钳制后的上下限，随后还原原值。
+                    读不到「默认 Boost」，所以只能靠钳制行为反推；若平台对越界值直接拒绝，会报 unsupported。
+                    """);
+                break;
             case "powerlimit":
                 Console.WriteLine("""
                     zentwik powerlimit <subcommand>

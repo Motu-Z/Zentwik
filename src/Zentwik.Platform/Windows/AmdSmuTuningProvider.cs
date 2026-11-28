@@ -332,6 +332,18 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
                     return false;
                 }
 
+                // 还原必须回读确认：探测把上限抬到过 ceiling，留在那儿是实打实的状态改变。
+                if (!TryWriteFMaxRaw(baseline, out var restored, out error))
+                {
+                    return false;
+                }
+
+                if (Math.Abs(restored - baseline) > IFMaxTuningProvider.ToleranceMhz)
+                {
+                    error = $"探测后未能还原：回读 {restored} MHz，应为 {baseline} MHz。";
+                    return false;
+                }
+
                 range = new FMaxRangeInfo(floor, ceiling, baseline);
                 return true;
             }
