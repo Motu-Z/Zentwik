@@ -93,6 +93,12 @@ public sealed class ProcessApplyTests : IAsyncLifetime
 
         var entry = _plans.Ledger.Get($"sched.{Pid}.affinity");
         Assert.True(entry is null || entry.Owner != OwnerKind.User);
+
+        // 清除后账本要记清除后的真实值，不能留着清除前的旧掩码。
+        var all = Environment.ProcessorCount >= 64
+            ? ulong.MaxValue
+            : (1UL << Environment.ProcessorCount) - 1;
+        Assert.Equal($"0x{all:X}", entry?.ActualValue);
     }
 
     [Fact]

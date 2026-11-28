@@ -1071,13 +1071,34 @@ public sealed class PlanCoordinator
                     return new ProcessApplyResultDto(request.Pid, null, null, null, false, cpuSetsError);
                 }
 
-                // 主动放弃接管：所有权交还，规则可以重新接管这个进程。
-                _ledger.ReleaseUserTakeover(affinityTarget);
+                // 主动放弃接管：先读回清除后的真实值再落账，否则账本里会留着清除前的旧掩码。
+                _scheduler.TryRead(request.Pid, out var clearedMask, out _, out _);
+                string? clearedCpuSets = null;
+                cpuSetScheduler?.TryReadCpuSets(request.Pid, out clearedCpuSets, out _);
+
+                if (clearedMask is not null)
+                {
+                    _ledger.MarkReverted(affinityTarget, clearedMask, success: true);
+                }
+                else
+                {
+                    _ledger.ReleaseUserTakeover(affinityTarget);
+                }
+
+                if (clearedCpuSets is not null)
+                {
+                    _ledger.MarkReverted(cpuSetsTarget, clearedCpuSets, success: true);
+                }
+                else
+                {
+                    _ledger.ReleaseUserTakeover(cpuSetsTarget);
+                }
+
+                // 优先级没有"系统默认"可写回：只交还所有权，值保持原样。
                 _ledger.ReleaseUserTakeover(priorityTarget);
-                _ledger.ReleaseUserTakeover(cpuSetsTarget);
                 await PersistLedgerAsync(ct).ConfigureAwait(false);
 
-                return new ProcessApplyResultDto(request.Pid, null, null, null, true, null);
+                return new ProcessApplyResultDto(request.Pid, clearedMask, null, clearedCpuSets, true, null);
             }
 
             if (request.CpuMask is null && request.Priority is null && request.CpuSets is null)
