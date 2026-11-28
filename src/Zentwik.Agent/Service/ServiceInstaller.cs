@@ -536,6 +536,18 @@ internal static partial class NativeService
 
     private static void ApplyRecoveryActions(nint service)
     {
+        // Win32 布局守卫：SERVICE_FAILURE_ACTIONS 在 x64 是 40 字节、FLAG 的 BOOL 是 4 字节。
+        // 尺寸不符时 SCM 只会回一个含糊的 ERROR_INVALID_PARAMETER (87)，先自己拦住并说清是哪个。
+        var actionsSize = Marshal.SizeOf<ServiceFailureActions>();
+        var flagSize = Marshal.SizeOf<ServiceFailureActionsFlag>();
+        if (actionsSize != 40 || flagSize != 4)
+        {
+            Console.Error.WriteLine(
+                $"服务恢复配置结构体尺寸不符：ServiceFailureActions={actionsSize}（应为 40），"
+                + $"ServiceFailureActionsFlag={flagSize}（应为 4）。已拒绝写入，避免 SCM 返回 87。");
+            return;
+        }
+
         ScAction[] actions =
         [
             new() { Type = ScActionRestart, Delay = 5000 },
