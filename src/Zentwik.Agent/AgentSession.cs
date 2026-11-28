@@ -818,8 +818,15 @@ internal sealed class AgentSession : IAsyncDisposable
     {
         var status = _server.Tuning.Query();
         var readable = _server.Tuning.TryReadOffsets(out var offsets, out var readError);
+        // 逐核带上 CCD 归属：界面按 CCD 分组显示，缺失时留 null 由界面兜底。
+        var topology = _server.Tuning as ICpuCcdTopologyProvider;
         var cores = readable
-            ? offsets.Select(static offset => new CoreOffsetDto(offset.Core, offset.Offset)).ToArray()
+            ? offsets
+                .Select(offset => new CoreOffsetDto(
+                    offset.Core,
+                    offset.Offset,
+                    topology is not null && topology.TryGetCoreCcd(offset.Core, out var ccd) ? ccd : null))
+                .ToArray()
             : [];
 
         var availability = status.Availability switch

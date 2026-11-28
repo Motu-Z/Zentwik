@@ -86,6 +86,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _curveShaperSupported;
     private string _curveShaperHint = string.Empty;
     private int[] _curveShaperValues = new int[CurveShaperConfig.ValueCount];
+    // 核数不写死：按设备回读的物理核建表，6/8/13/16/24 核都走同一条路径。
+    private readonly Dictionary<int, int> _planCoreOffsets = [];
+
+    // 只有用户真的动过 CO 网格才把 CO 写进方案：否则「只调 FMax」的方案会顺带把所有核的 CO 写成 0。
+    private bool _planCoreTouched;
 
     private bool _isCreateSceneOpen;
     private string _newSceneId = string.Empty;
@@ -538,13 +543,14 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         set => Set(ref _newPlanName, value);
     }
 
+    /// <summary>FMax 上限（MHz，绝对值）。空表示本方案不改；只校验正整数，不设上限。</summary>
+    /// <summary>电源方案（GUID）与调度方案（进程=掩码:优先级）仍用一行文本输入。</summary>
     public string NewPlanSpec
     {
         get => _newPlanSpec;
         set => Set(ref _newPlanSpec, value);
     }
 
-    /// <summary>FMax 上限（MHz，绝对值）。空表示本方案不改；只校验正整数，不设上限。</summary>
     public string NewPlanFMax
     {
         get => _newPlanFMax;
@@ -574,10 +580,13 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
             if (value)
             {
-                NewPlanSpec = string.Empty;
+                // 切到 CS：清空 CO 网格，界面上不可能同时带着两套值保存。
+                _planCoreOffsets.Clear();
+                _planCoreTouched = false;
             }
             else
             {
+                // 切回 CO：把 CS 的 15 个值归零。
                 CurveShaperValues = new int[CurveShaperConfig.ValueCount];
             }
         }
@@ -603,6 +612,43 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         get => _curveShaperValues;
         // 数组按引用比较：SetCurveShaperValue 每次传新副本，变更才会触发通知。
         private set => Set(ref _curveShaperValues, value);
+    }
+
+    /// <summary>方案表单里某个物理核的 CO 输入值；未填过就是 0。</summary>
+    public int PlanCoreOffset(int core) => _planCoreOffsets.TryGetValue(core, out var value) ? value : 0;
+
+    public void SetPlanCoreOffset(int core, int value)
+    {
+        if (core < 0)
+        {
+            return;
+        }
+
+        _planCoreTouched = true;
+        if (value == 0)
+        {
+            _planCoreOffsets.Remove(core);
+            return;
+        }
+
+        _planCoreOffsets[core] = value;
+    }
+
+    /// <summary>All - / All + 之类的一次性调整，只动当前设备上存在的物理核。</summary>
+    public void AdjustPlanCoreOffsets(int delta)
+    {
+        _planCoreTouched = true;
+        foreach (var row in CoreOffsets)
+        {
+            var next = Math.Clamp(PlanCoreOffset(row.Core) + delta, CurveOptimizerBounds.L2MinOffset, CurveOptimizerBounds.L2MaxOffset);
+            SetPlanCoreOffset(row.Core, next);
+        }
+    }
+
+    public void ZeroPlanCoreOffsets()
+    {
+        _planCoreTouched = true;
+        _planCoreOffsets.Clear();
     }
 
     public void SetCurveShaperValue(int tier, int band, int value)
@@ -828,7 +874,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             Replace(Capabilities, capabilities.Select(static c => new CapabilityRow(c.Id, c.State, c.Detail ?? string.Empty)));
             Replace(Plans, plans.Select(BuildPlanRow));
             Replace(Scenes, scenes.Select(BuildSceneRow));
-            Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset)));
+            Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset, c.Ccd)));
             Replace(LedgerEntries, ledger.Select(BuildLedgerRow));
 
             SelectedPlan = Plans.FirstOrDefault(p => p.Id == selectedPlanId) ?? Plans.FirstOrDefault();
@@ -1633,7 +1679,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
             _ui.Post(_ =>
             {
-                Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset)));
+                Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset, c.Ccd)));
                 Replace(LedgerEntries, ledger.Select(BuildLedgerRow));
                 UpdateHardwareSummaries(status, amdTuning, intelTuning);
             }, null);
@@ -1660,6 +1706,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             NewPlanId = string.Empty;
             NewPlanName = string.Empty;
             NewPlanSpec = string.Empty;
+            _planCoreTouched = false;
+            _planCoreOffsets.Clear();
             NewPlanFMax = string.Empty;
             NewPlanIntelVoltage = string.Empty;
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
@@ -1713,80 +1761,52 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                     };
                 }
 
-                int? defaultCo = null;
-                var ccdOffsets = new Dictionary<int, int>();
-                var cores = new List<CoreTuning>();
-                foreach (var token in spec.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+                var offsets = new Dictionary<int, int>();
+                foreach (var row in CoreOffsets)
                 {
-                    var parts = token.Split('=', 2);
-                    if (parts.Length != 2)
-                    {
-                        throw new FormatException(T("error.plan.co_config_invalid", token));
-                    }
-
-                    var key = parts[0].Trim();
-                    var val = parts[1].Trim();
-                    if (string.Equals(key, "default", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var def))
-                        {
-                            throw new FormatException(T("error.plan.co_default_invalid", val));
-                        }
-
-                        defaultCo = def;
-                        continue;
-                    }
-
-                    if (key.StartsWith("ccd", StringComparison.OrdinalIgnoreCase)
-                        && int.TryParse(key.AsSpan(3), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ccd)
-                        && ccd >= 0)
-                    {
-                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ccdVal))
-                        {
-                            throw new FormatException(T("error.plan.co_key_invalid", key, val));
-                        }
-
-                        ccdOffsets[ccd] = ccdVal;
-                        continue;
-                    }
-
-                    if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var core))
-                    {
-                        throw new FormatException(T("error.plan.core_config_invalid", token));
-                    }
-
-                    if (string.Equals(val, "auto", StringComparison.OrdinalIgnoreCase))
-                    {
-                        cores.Add(new CoreTuning { CoreIndex = core, Auto = true });
-                        continue;
-                    }
-
-                    if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out var offset))
-                    {
-                        throw new FormatException(T("error.plan.core_value_invalid", core, val));
-                    }
-
-                    cores.Add(new CoreTuning { CoreIndex = core, Offset = offset });
+                    offsets[row.Core] = PlanCoreOffset(row.Core);
                 }
 
-                var fmax = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer"));
-                var intelVoltage = ParseOptionalInteger(NewPlanIntelVoltage, T("plans.intel_voltage"), T("error.plan.intel_voltage_integer"));
-
-                // 放宽守卫：只要 CO / FMax / Intel 电压任一有值就能建方案，不再强制 CO。
-                if (defaultCo is null && ccdOffsets.Count == 0 && cores.Count == 0 && fmax is null && intelVoltage is null)
+                if (!_planCoreTouched)
                 {
-                    throw new ArgumentException(T("error.plan.co_required"));
+                    // 没动过 CO 网格：方案里不带任何 CO，避免覆盖用户 BIOS 里的现有值。
+                    return new CpuTuningPlan
+                    {
+                        Id = id,
+                        Name = name,
+                        FMaxLimitMhz = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer")),
+                        IntelVoltageOffsetMillivolts = ParseOptionalInteger(
+                            NewPlanIntelVoltage,
+                            T("plans.intel_voltage"),
+                            T("error.plan.intel_voltage_integer")),
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    };
                 }
+
+                if (offsets.Count == 0)
+                {
+                    throw new ArgumentException(T("error.plan.no_cores"));
+                }
+
+                // 全部相同 → 记成 DefaultOffset，应用时可走全核 0x07 快速路径；
+                // 有任何差异 → 逐核列出，走逐核 0x06。
+                var distinct = offsets.Values.Distinct().ToArray();
+                var uniform = distinct.Length == 1 ? distinct[0] : (int?)null;
 
                 return new CpuTuningPlan
                 {
                     Id = id,
                     Name = name,
-                    DefaultOffset = defaultCo,
-                    CcdOffsets = ccdOffsets.Count == 0 ? null : ccdOffsets,
-                    Cores = cores,
-                    FMaxLimitMhz = fmax,
-                    IntelVoltageOffsetMillivolts = intelVoltage,
+                    DefaultOffset = uniform,
+                    Cores = uniform is null
+                        ? [.. offsets.OrderBy(static pair => pair.Key).Select(static pair => new CoreTuning { CoreIndex = pair.Key, Offset = pair.Value })]
+                        : [],
+                    FMaxLimitMhz = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer")),
+                    IntelVoltageOffsetMillivolts = ParseOptionalInteger(
+                        NewPlanIntelVoltage,
+                        T("plans.intel_voltage"),
+                        T("error.plan.intel_voltage_integer")),
                     CreatedAt = now,
                     UpdatedAt = now,
                 };
@@ -2523,7 +2543,7 @@ public sealed record SceneRow(
     bool Active = false,
     string LastOutcome = "");
 
-public sealed record CoreOffsetRow(int Core, int Offset)
+public sealed record CoreOffsetRow(int Core, int Offset, int? Ccd = null)
 {
     public string Label => $"Core {Core}";
     public string ValueText => Offset.ToString(CultureInfo.InvariantCulture);

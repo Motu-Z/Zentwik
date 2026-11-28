@@ -258,5 +258,9 @@
   "plans.cs_tier_3": "High",
   "plans.cs_tier_4": "Max",
   "plans.cs_unsupported": "Curve Shaper is not supported on this machine.",
-  "error.plan.cs_range": "Curve Shaper item {0} is outside [-50, +30]."
+  "error.plan.cs_range": "Curve Shaper item {0} is outside [-50, +30].",
+  "plans.co_all_minus": "All -1",
+  "plans.co_all_plus": "All +1",
+  "plans.co_all_zero": "All zero",
+  "error.plan.no_cores": "Core topology unavailable; cannot build CO settings."
 }

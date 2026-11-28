@@ -19,6 +19,13 @@ public sealed class PlanFormTests
             NewPlanId = "plan-1",
             NewPlanName = "测试方案",
         };
+
+        // 核数来自设备回读；测试里手动灌一组 2 CCD × 2 核的拓扑。
+        for (var core = 0; core < 4; core++)
+        {
+            viewModel.CoreOffsets.Add(new CoreOffsetRow(core, 0, core < 2 ? 0 : 1));
+        }
+
         return viewModel;
     }
 
@@ -26,13 +33,17 @@ public sealed class PlanFormTests
     public void Co_Only_Still_Works()
     {
         var viewModel = NewForm();
-        viewModel.NewPlanSpec = "default=-20,0=-10";
+        foreach (var core in new[] { 0, 1, 2, 3 })
+        {
+            viewModel.SetPlanCoreOffset(core, -10);
+        }
 
         var plan = Assert.IsType<CpuTuningPlan>(viewModel.BuildPlanFromForm());
 
-        Assert.Equal(-20, plan.DefaultOffset);
+        // 全核一致 → 记成 DefaultOffset，应用时可走 0x07 快速路径。
+        Assert.Equal(-10, plan.DefaultOffset);
+        Assert.Empty(plan.Cores);
         Assert.Null(plan.FMaxLimitMhz);
-        Assert.Null(plan.IntelVoltageOffsetMillivolts);
     }
 
     [Fact]
@@ -43,6 +54,7 @@ public sealed class PlanFormTests
 
         var plan = Assert.IsType<CpuTuningPlan>(viewModel.BuildPlanFromForm());
 
+        // 没动过 CO 网格 → 方案里不带 CO，避免覆盖 BIOS 现有值。
         Assert.Equal(4200, plan.FMaxLimitMhz);
         Assert.Null(plan.DefaultOffset);
         Assert.Empty(plan.Cores);
@@ -64,21 +76,27 @@ public sealed class PlanFormTests
     public void Co_And_FMax_And_Intel_Together()
     {
         var viewModel = NewForm();
-        viewModel.NewPlanSpec = "0=-15";
+        viewModel.SetPlanCoreOffset(0, -15);
+        viewModel.SetPlanCoreOffset(2, -25);
         viewModel.NewPlanFMax = "4450";
         viewModel.NewPlanIntelVoltage = "-25";
 
         var plan = Assert.IsType<CpuTuningPlan>(viewModel.BuildPlanFromForm());
 
-        Assert.Equal(-15, Assert.Single(plan.Cores).Offset);
+        // 有差异 → 逐核列出，不走 0x07 快速路径。
+        Assert.Null(plan.DefaultOffset);
+        Assert.Equal(4, plan.Cores.Count);
+        Assert.Equal(-15, plan.Cores.Single(core => core.CoreIndex == 0).Offset);
         Assert.Equal(4450, plan.FMaxLimitMhz);
         Assert.Equal(-25, plan.IntelVoltageOffsetMillivolts);
     }
 
     [Fact]
-    public void All_Empty_Is_Rejected()
+    public void No_Cores_And_Nothing_Else_Is_Rejected()
     {
         var viewModel = NewForm();
+        viewModel.CoreOffsets.Clear();
+        viewModel.SetPlanCoreOffset(0, -5);   // 动过网格但没有拓扑
 
         Assert.Throws<ArgumentException>(() => viewModel.BuildPlanFromForm());
     }
@@ -111,8 +129,8 @@ public sealed class PlanFormTests
     public void Curve_Shaper_Mode_Builds_Cs_Plan_Without_Co()
     {
         var viewModel = NewForm();
-        viewModel.NewPlanSpec = "0=-10";   // 先填 CO
-        viewModel.IsCurveShaperMode = true; // 切到 CS：CO 输入应被清空
+        viewModel.SetPlanCoreOffset(0, -10);  // 先填 CO
+        viewModel.IsCurveShaperMode = true;   // 切到 CS：CO 输入应被清空
 
         viewModel.SetCurveShaperValue(0, 0, -5);
         viewModel.SetCurveShaperValue(4, 2, 3);
@@ -125,7 +143,7 @@ public sealed class PlanFormTests
         Assert.Equal(3, plan.CurveShaper[4, 2]);
         Assert.Null(plan.DefaultOffset);
         Assert.Empty(plan.Cores);
-        Assert.Equal(string.Empty, viewModel.NewPlanSpec);
+        Assert.Equal(0, viewModel.PlanCoreOffset(0));
     }
 
     [Fact]

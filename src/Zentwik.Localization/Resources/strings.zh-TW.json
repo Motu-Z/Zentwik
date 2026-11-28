@@ -258,5 +258,9 @@
   "plans.cs_tier_3": "高",
   "plans.cs_tier_4": "最高",
   "plans.cs_unsupported": "本機不支援 Curve Shaper。",
-  "error.plan.cs_range": "Curve Shaper 第 {0} 項超出允許範圍 [-50, +30]。"
+  "error.plan.cs_range": "Curve Shaper 第 {0} 項超出允許範圍 [-50, +30]。",
+  "plans.co_all_minus": "全部 -1",
+  "plans.co_all_plus": "全部 +1",
+  "plans.co_all_zero": "全部歸零",
+  "error.plan.no_cores": "讀不到物理核拓撲，無法產生 CO 設定。"
 }

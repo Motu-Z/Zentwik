@@ -273,7 +273,8 @@ public sealed record DoctorDto(
     IReadOnlyList<ModuleDto> Modules,
     IReadOnlyList<LogEntryDto> RecentErrors);
 
-public sealed record CoreOffsetDto(int Core, int Offset);
+/// <summary>一个物理核的 CO 偏移。Ccd 为 null 表示当前平台没有拓扑映射。</summary>
+public sealed record CoreOffsetDto(int Core, int Offset, int? Ccd);
 
 public sealed record IntelTuningSnapshotDto(
     string Availability,

@@ -84,14 +84,22 @@ public sealed class MainForm : Form
     private readonly ComboBox _planKindCombo = NewCombo();
     private readonly TextBox _planIdBox = new() { Dock = DockStyle.Fill };
     private readonly TextBox _planNameBox = new() { Dock = DockStyle.Fill };
-    private readonly TextBox _planSpecBox = new() { Dock = DockStyle.Fill };
     private Button _savePlanButton = null!;
     private Button _cancelPlanButton = null!;
     private readonly Label _planKindCaption = Caption();
     private readonly Label _planIdCaption = Caption();
     private readonly Label _planNameCaption = Caption();
-    private readonly Label _planSpecCaption = Caption();
     private readonly RadioButton _planModeCo = new() { AutoSize = true };
+    private readonly TableLayoutPanel _planCoPanel = new()
+    {
+        Dock = DockStyle.Fill,
+        ColumnCount = 1,
+        RowCount = 2,
+        AutoSize = true,
+    };
+
+    private readonly FlowLayoutPanel _planCoGroups = new() { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill };
+    private readonly Dictionary<int, NumericUpDown> _planCoCells = [];
     private readonly RadioButton _planModeCs = new() { AutoSize = true };
     private readonly TableLayoutPanel _planCsGrid = new()
     {
@@ -104,6 +112,8 @@ public sealed class MainForm : Form
     private readonly NumericUpDown[,] _planCsCells =
         new NumericUpDown[CurveShaperConfig.TierCount, CurveShaperConfig.BandCount];
 
+    private readonly Label _planSpecCaption = Caption();
+    private readonly TextBox _planSpecBox = new() { Dock = DockStyle.Fill };
     private readonly Label _planFMaxCaption = Caption();
     private readonly TextBox _planFMaxBox = new() { Dock = DockStyle.Fill };
     private readonly Label _planIntelVoltageCaption = Caption();
@@ -428,7 +438,7 @@ public sealed class MainForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange([_applyPlanButton, _revertPlanButton, _deletePlanButton, _togglePlanFormButton]);
 
-        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9, AutoSize = true };
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 10, AutoSize = true };
         form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddRow(form, 0, _planKindCaption, _planKindCombo);
@@ -444,14 +454,16 @@ public sealed class MainForm : Form
         AddRow(form, 2, _planIdCaption, _planIdBox);
         AddRow(form, 3, _planNameCaption, _planNameBox);
         AddRow(form, 4, _planSpecCaption, _planSpecBox);
+        BuildCoGrid();
+        form.Controls.Add(_planCoPanel, 1, 5);
         BuildCurveShaperGrid();
-        form.Controls.Add(_planCsGrid, 1, 5);
-        AddRow(form, 6, _planFMaxCaption, _planFMaxBox);
-        AddRow(form, 7, _planIntelVoltageCaption, _planIntelVoltageBox);
+        form.Controls.Add(_planCsGrid, 1, 6);
+        AddRow(form, 7, _planFMaxCaption, _planFMaxBox);
+        AddRow(form, 8, _planIntelVoltageCaption, _planIntelVoltageBox);
         form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var formButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         formButtons.Controls.AddRange([_savePlanButton, _cancelPlanButton]);
-        form.Controls.Add(formButtons, 1, 8);
+        form.Controls.Add(formButtons, 1, 9);
         _planFormBox.Controls.Add(form);
         _planForm.Controls.Add(_planFormBox);
 
@@ -932,6 +944,13 @@ public sealed class MainForm : Form
         _planNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanName = _planNameBox.Text; } };
         _planSpecBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanSpec = _planSpecBox.Text; } };
 
+        // 拓扑来自设备回读：核数变了（6/8/13/16/24 核）就重建分组，不写死数量。
+        _vm.CoreOffsets.CollectionChanged += (_, _) =>
+        {
+            RebuildCoGroups();
+            UpdatePlanFormVisibility();
+        };
+
         _planModeCo.CheckedChanged += (_, _) =>
         {
             if (_syncing || !_planModeCo.Checked)
@@ -1307,7 +1326,6 @@ public sealed class MainForm : Form
             case nameof(MainViewModel.NewPlanKind):
             case nameof(MainViewModel.NewPlanId):
             case nameof(MainViewModel.NewPlanName):
-            case nameof(MainViewModel.NewPlanSpec):
                 SyncPlanForm();
                 break;
             case nameof(MainViewModel.NewSceneId):
@@ -1363,6 +1381,74 @@ public sealed class MainForm : Form
         finally
         {
             _syncing = false;
+        }
+    }
+
+    /// <summary>
+    /// CO 网格：按 CCD 分组的原生数字框（每核一个），外加 All - / All + / All Zero。
+    /// 拓扑来自设备回读的逐核 CCD 归属；读不到时全部归到「CCD -」一组，不影响输入。
+    /// </summary>
+    private void BuildCoGrid()
+    {
+        _planCoPanel.Controls.Add(_planCoGroups, 0, 1);
+
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        var allMinus = new Button { AutoSize = true };
+        var allPlus = new Button { AutoSize = true };
+        var allZero = new Button { AutoSize = true };
+        Register(allMinus, "plans.co_all_minus");
+        Register(allPlus, "plans.co_all_plus");
+        Register(allZero, "plans.co_all_zero");
+        allMinus.Click += (_, _) => { _vm.AdjustPlanCoreOffsets(-1); SyncPlanForm(); };
+        allPlus.Click += (_, _) => { _vm.AdjustPlanCoreOffsets(1); SyncPlanForm(); };
+        allZero.Click += (_, _) => { _vm.ZeroPlanCoreOffsets(); SyncPlanForm(); };
+        buttons.Controls.AddRange([allMinus, allPlus, allZero]);
+        _planCoPanel.Controls.Add(buttons, 0, 0);
+    }
+
+    /// <summary>按最新拓扑重建 CO 分组（刷新后调用）。</summary>
+    private void RebuildCoGroups()
+    {
+        _planCoGroups.Controls.Clear();
+        _planCoCells.Clear();
+
+        var groups = _vm.CoreOffsets
+            .GroupBy(static row => row.Ccd ?? -1)
+            .OrderBy(static group => group.Key);
+
+        foreach (var group in groups)
+        {
+            var box = new GroupBox
+            {
+                Text = group.Key < 0 ? "CCD -" : $"CCD {group.Key}",
+                AutoSize = true,
+                Padding = new Padding(8),
+            };
+
+            var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
+            var line = 0;
+            foreach (var row in group.OrderBy(static r => r.Core))
+            {
+                grid.Controls.Add(new Label { Text = $"C{row.Core}", AutoSize = true }, 0, line);
+
+                var cell = new NumericUpDown
+                {
+                    Minimum = CurveOptimizerBounds.L2MinOffset,
+                    Maximum = CurveOptimizerBounds.L2MaxOffset,
+                    Width = 60,
+                    Value = _vm.PlanCoreOffset(row.Core),
+                };
+
+                var core = row.Core;
+                cell.ValueChanged += (_, _) => { if (!_syncing) { _vm.SetPlanCoreOffset(core, (int)cell.Value); } };
+
+                _planCoCells[core] = cell;
+                grid.Controls.Add(cell, 1, line);
+                line++;
+            }
+
+            box.Controls.Add(grid);
+            _planCoGroups.Controls.Add(box);
         }
     }
 
@@ -1426,9 +1512,10 @@ public sealed class MainForm : Form
         _planIntelVoltageCaption.Visible = cpu;
         _planIntelVoltageBox.Visible = cpu;
 
-        // 核心配置串属于 CO；选了 CS 就整行收起，避免两套输入同时可见。
-        _planSpecCaption.Visible = cpu && !cs;
-        _planSpecBox.Visible = cpu && !cs;
+        // CO 网格与 CS 网格互斥：只显示当前选中的那一侧；文本输入只留给电源/调度方案。
+        _planCoPanel.Visible = cpu && !cs;
+        _planSpecCaption.Visible = !cpu;
+        _planSpecBox.Visible = !cpu;
 
         _planModeCo.Enabled = cpu;
         _planModeCs.Enabled = cpu && _vm.CurveShaperSupported;
