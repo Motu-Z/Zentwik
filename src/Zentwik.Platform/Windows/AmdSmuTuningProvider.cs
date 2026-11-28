@@ -354,8 +354,6 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         }
     }
 
-    private CurveShaperValues? _curveShaperCache;
-
     public bool TryWriteAllCoreOffset(int offset, out string? error)
     {
         lock (_gate)
@@ -378,24 +376,13 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         }
     }
 
+    // 不缓存 0x84 结果：重启核对与漂移检测必须看到硬件当前值，
+    // 缓存会让外部工具/BIOS 改过的值一直被旧快照遮住；单次读取成本可忽略。
     public bool TryProbeCurveShaper(out CurveShaperValues values, out string? error)
     {
         lock (_gate)
         {
-            if (_curveShaperCache is { } cached)
-            {
-                values = cached;
-                error = null;
-                return true;
-            }
-
-            if (!TryReadCurveShaperRaw(out values, out error))
-            {
-                return false;
-            }
-
-            _curveShaperCache = values;
-            return true;
+            return TryReadCurveShaperRaw(out values, out error);
         }
     }
 
@@ -461,20 +448,19 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
                 return false;
             }
 
-            // 参数序按 ZenStates 的 SetCurveShaperMargin(tier, low, medium, high) 约定；
-            // 顺序若错，下面的全量回读会立刻对不上，不会误报成功。
-            if (!TrySend(_commands.SetCurveShaper, [tier, low, medium, high], new long[MaxArgs], out error))
+            // 一手来源确认是单个 args[0] 位打包，不是四个独立参数：
+            // ZenStates-Core `Hardware/Smu/Commands/SetCurveShaperMargin.cs:15-20`。
+            // [31:24] 高温段 / [23:16] 中温段 / [15:8] 低温段 / bit7 使能 / [6:0] 频段号。
+            var arg = CurveShaperMargin.Encode(tier, low, medium, high);
+            if (!TrySend(_commands.SetCurveShaper, [arg], new long[MaxArgs], out error))
             {
                 return false;
             }
 
-            _curveShaperCache = null;
             if (!TryReadCurveShaperRaw(out var actual, out error))
             {
                 return false;
             }
-
-            _curveShaperCache = actual;
 
             if (actual[tier, 0] != low || actual[tier, 1] != medium || actual[tier, 2] != high)
             {

@@ -179,6 +179,47 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resume_Reads_Cs_Actual_Value_And_Reapplies_Desired()
+    {
+        var values = new int[15];
+        values[0] = -5;
+        var plan = CsPlan(values);
+        await _store.UpdateAsync(document => document with { Plans = [plan] });
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        // 模拟重启后固件把 CS 丢回默认：账本还在，硬件已是 0。
+        _tuning.CurveShaper[0] = 0;
+
+        var result = await _plans.ReconcileAfterResumeAsync();
+
+        // 读得到实际值才可能判「掉回基线」并重写；读不到会记 Unknown。
+        Assert.Equal(1, result.Reapplied);
+        Assert.Equal(-5, _tuning.CurveShaper[0]);
+        var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cs.tier.0"));
+        Assert.Equal(LedgerStatus.Applied, entry.Status);
+    }
+
+    [Fact]
+    public async Task Drift_Treats_External_Cs_Change_As_User_Takeover()
+    {
+        var values = new int[15];
+        values[0] = -5;
+        var plan = CsPlan(values);
+        await _store.UpdateAsync(document => document with { Plans = [plan] });
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        // 外部工具改了频段 0 的中温段。
+        _tuning.CurveShaper[1] = -20;
+
+        var taken = await _plans.DetectDriftAsync();
+
+        Assert.Contains("cs.tier.0", taken);
+        var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cs.tier.0"));
+        Assert.Equal(OwnerKind.User, entry.Owner);
+        Assert.False(entry.Restorable);
+    }
+
+    [Fact]
     public async Task Revert_Writes_Back_Previous_Triple()
     {
         var values = new int[15];

@@ -365,6 +365,21 @@ public sealed class PlanCoordinator
 
     private (string? Actual, string? Error) ReapplyTarget(string target, string desired)
     {
+        // CS 的期望值是 "低,中,高" 三元组，不是整数：必须在整数解析之前处理，
+        // 否则恢复重放会一律报「期望值不是整数」。
+        if (TryParseCurveShaperTarget(target, out var resumeTier))
+        {
+            if (_tuning is not ICurveShaperProvider csProvider
+                || !TryParseCurveShaperTriple(desired, out var csLow, out var csMedium, out var csHigh))
+            {
+                return (null, "Curve Shaper 目标无法重放。");
+            }
+
+            return csProvider.TryWriteCurveShaperTier(resumeTier, csLow, csMedium, csHigh, out var csError)
+                ? (desired, null)
+                : (null, csError);
+        }
+
         if (!int.TryParse(desired, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
         {
             return (null, "期望值不是整数。");
@@ -384,19 +399,6 @@ public sealed class PlanCoordinator
 
             return _tuning.TryWriteOffset(core, value, out var error)
                 ? (ReadCoreOffset(core), null)
-                : (null, error);
-        }
-
-        if (TryParseCurveShaperTarget(target, out var resumeTier))
-        {
-            if (_tuning is not ICurveShaperProvider csProvider
-                || !TryParseCurveShaperTriple(desired, out var low, out var medium, out var high))
-            {
-                return (null, "Curve Shaper 目标无法重放。");
-            }
-
-            return csProvider.TryWriteCurveShaperTier(resumeTier, low, medium, high, out var error)
-                ? (desired, null)
                 : (null, error);
         }
 
@@ -1334,10 +1336,14 @@ public sealed class PlanCoordinator
                         : (int?)null;
 
                 var handledByAllCore = false;
-                if (allCoreOffset is { } offset && _tuning is IAmdAllCoreCoProvider allCoreProvider)
+                if (allCoreOffset is { } offset && _tuning is IAmdAllCoreCoProvider)
                 {
-                    outcomes.AddRange(ApplyAllCoreCo(offset, byCore, plan.Id, source, priority));
-                    handledByAllCore = true;
+                    // null = 有核被占用，0x07 不能部分写，交回逐核 0x06。
+                    if (ApplyAllCoreCo(offset, byCore, plan.Id, source, priority) is { } allCoreOutcomes)
+                    {
+                        outcomes.AddRange(allCoreOutcomes);
+                        handledByAllCore = true;
+                    }
                 }
 
                 foreach (var item in resolved)
@@ -2154,23 +2160,53 @@ public sealed class PlanCoordinator
     /// <summary>
     /// 全核 CO 一次下发（0x07），随后用 0xD5 逐核回读填账本。
     /// 0x07 没有回读，所以「写入成功」不足以判 Applied——必须逐核比对。
+    /// 返回 null 表示「这条快速路径不该由我处理」：0x07 是一次写全核，只要有一个核被用户接管
+    /// 或被更高优先级场景持有，就不能只写允许的那部分，必须整条让给逐核 0x06，
+    /// 由 ApplyTarget 逐核给出 Skipped，而不是在这里越权覆盖。
     /// </summary>
-    private IReadOnlyList<TargetOutcome> ApplyAllCoreCo(
+    private IReadOnlyList<TargetOutcome>? ApplyAllCoreCo(
         int offset,
         IReadOnlyDictionary<int, int> previous,
         string planId,
         string source,
         int priority)
     {
+        var desired = offset.ToString(CultureInfo.InvariantCulture);
+
+        // 先按逐核口径取所有权，再动硬件：写完再取就已经覆盖掉了别人的值。
+        var acquired = new Dictionary<int, AcquireOutcome>(previous.Count);
+        foreach (var core in previous.Keys.Order())
+        {
+            acquired[core] = _ledger.Acquire(
+                $"cpu.co.{core}",
+                source,
+                priority,
+                previous[core].ToString(CultureInfo.InvariantCulture),
+                desired,
+                planId,
+                OwnerFor(source),
+                0);
+        }
+
+        if (acquired.Values.Any(static outcome => outcome is AcquireOutcome.DeniedUserOwned or AcquireOutcome.DeniedLowerPriority))
+        {
+            return null;
+        }
+
         var outcomes = new List<TargetOutcome>();
         var provider = (IAmdAllCoreCoProvider)_tuning;
 
         if (!provider.TryWriteAllCoreOffset(offset, out var writeError))
         {
+            foreach (var core in previous.Keys.Order())
+            {
+                _ledger.Fail($"cpu.co.{core}", writeError ?? "全核 CO 写入失败。");
+            }
+
             outcomes.Add(new TargetOutcome(
                 "cpu.co.all",
                 null,
-                offset.ToString(CultureInfo.InvariantCulture),
+                desired,
                 null,
                 LedgerStatus.Failed,
                 writeError ?? "全核 CO 写入失败。"));
@@ -2179,10 +2215,17 @@ public sealed class PlanCoordinator
 
         if (!_tuning.TryReadOffsets(out var after, out var readError))
         {
+            // 0x07 已经发出去了但读不回来：每个核都必须落 Unknown，
+            // 否则 plans.revert 找不到可回退条目，用户会被卡在「写过了却退不掉」。
+            foreach (var core in previous.Keys.Order())
+            {
+                _ledger.MarkUnknown($"cpu.co.{core}", readError ?? "全核 CO 写入后读不到回读，无法确认是否生效。");
+            }
+
             outcomes.Add(new TargetOutcome(
                 "cpu.co.all",
                 null,
-                offset.ToString(CultureInfo.InvariantCulture),
+                desired,
                 null,
                 LedgerStatus.Unknown,
                 readError ?? "全核 CO 写入后读不到回读，无法确认是否生效。"));
@@ -2194,16 +2237,15 @@ public sealed class PlanCoordinator
         {
             var target = $"cpu.co.{core}";
             var prev = previous[core].ToString(CultureInfo.InvariantCulture);
-            var desired = offset.ToString(CultureInfo.InvariantCulture);
 
             if (!actual.TryGetValue(core, out var got))
             {
+                _ledger.MarkUnknown(target, "回读缺少该核。");
                 outcomes.Add(new TargetOutcome(target, prev, desired, null, LedgerStatus.Unknown, "回读缺少该核。"));
                 continue;
             }
 
             var actualText = got.ToString(CultureInfo.InvariantCulture);
-            _ledger.Acquire(target, source, priority, prev, desired, planId, OwnerFor(source), 0);
             if (got == offset)
             {
                 _ledger.Commit(target, actualText);
@@ -2265,12 +2307,19 @@ public sealed class PlanCoordinator
             var low = config[tier, 0];
             var medium = config[tier, 1];
             var high = config[tier, 2];
-            var desired = $"{low},{medium},{high}";
-            var previous = $"{current[tier, 0]},{current[tier, 1]},{current[tier, 2]}";
+            var desired = string.Create(CultureInfo.InvariantCulture, $"{low},{medium},{high}");
+            var previous = FormatCurveShaperTriple(current, tier);
 
-            if (previous == desired)
+            if (string.Equals(previous, desired, StringComparison.Ordinal))
             {
-                _ledger.Acquire(target, source, priority, previous, desired, planId, OwnerFor(source), 0);
+                // 值相同也要过所有权：用户接管或被更高优先级场景持有时，账本不能被本方案改写。
+                var acquired = _ledger.Acquire(target, source, priority, previous, desired, planId, OwnerFor(source), 0);
+                if (acquired is AcquireOutcome.DeniedUserOwned or AcquireOutcome.DeniedLowerPriority)
+                {
+                    outcomes.Add(new TargetOutcome(target, previous, desired, previous, LedgerStatus.Skipped, DenialReason(acquired)));
+                    continue;
+                }
+
                 _ledger.Commit(target, desired);
                 outcomes.Add(new TargetOutcome(target, previous, desired, desired, LedgerStatus.Applied, null));
                 continue;
@@ -2291,7 +2340,7 @@ public sealed class PlanCoordinator
                         return null;
                     }
 
-                    return $"{after[tier, 0]},{after[tier, 1]},{after[tier, 2]}";
+                    return FormatCurveShaperTriple(after, tier);
                 },
                 static (actual, wanted) => string.Equals(actual, wanted, StringComparison.Ordinal)));
         }
@@ -2821,6 +2870,15 @@ public sealed class PlanCoordinator
             return match is null ? null : match.Offset.ToString(CultureInfo.InvariantCulture);
         }
 
+        if (TryParseCurveShaperTarget(target, out var csTier))
+        {
+            // 与写入/回退同一格式 "低,中,高"：重启核对与漂移检测据此比对 DesiredValue/ActualValue。
+            return _tuning is ICurveShaperProvider csProvider
+                   && csProvider.TryProbeCurveShaper(out var csValues, out _)
+                ? FormatCurveShaperTriple(csValues, csTier)
+                : null;
+        }
+
         if (TryParsePowerLimitTarget(target, out var limitField))
         {
             if (_powerLimits is null || !_powerLimits.TryReadCurrentPowerLimits(out var current, out _))
@@ -2862,6 +2920,12 @@ public sealed class PlanCoordinator
         var match = offsets.FirstOrDefault(offset => offset.Core == core);
         return match is null ? null : match.Offset.ToString(CultureInfo.InvariantCulture);
     }
+
+    /// <summary>Curve Shaper 单个频段的账本格式 "低,中,高"，写入/回读/核对三处必须一致。</summary>
+    private static string FormatCurveShaperTriple(CurveShaperValues values, int tier) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{values[tier, 0]},{values[tier, 1]},{values[tier, 2]}");
 
     private Plan FindPlan(string planId) =>
         _store.Current.Plans.FirstOrDefault(plan => string.Equals(plan.Id, planId, StringComparison.Ordinal))
