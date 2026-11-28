@@ -1950,11 +1950,19 @@ public sealed class MainForm : Form
         _tray.DoubleClick += (_, _) => ShowFromTray();
     }
 
-    private void ShowFromTray()
+    /// <summary>把窗口从托盘拉回前台。二次启动通过激活管道调到这里。</summary>
+    internal void ShowFromTray()
     {
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
+    }
+
+    /// <summary>外部请求退出：绕过「关闭留托盘」，真正结束进程。</summary>
+    internal void RequestExit()
+    {
+        _exitRequested = true;
+        Close();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
