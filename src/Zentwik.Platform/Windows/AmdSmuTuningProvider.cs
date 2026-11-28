@@ -9,7 +9,7 @@ namespace Zentwik.Platform.Windows;
 /// AMD Curve Optimizer 通道。命令族按 CPU family/model 选择，写入后必须回读一致才算成功；
 /// 只读失败不会伪造数据，写入失败不回退到「假定成功」。
 /// </summary>
-public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider, ICurveShaperProvider
+public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider, ICurveShaperProvider, IAmdAllCoreCoProvider
 {
     private const uint MessageTest = 0x01;
 
@@ -355,6 +355,28 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
     }
 
     private CurveShaperValues? _curveShaperCache;
+
+    public bool TryWriteAllCoreOffset(int offset, out string? error)
+    {
+        lock (_gate)
+        {
+            var status = EnsureSession(out error);
+            if (status.Availability != HardwareAvailability.Available || _session is null)
+            {
+                return false;
+            }
+
+            if (_commands.SetAllMargin == 0)
+            {
+                error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 未配置全核 CO 写入命令。";
+                return false;
+            }
+
+            // 高 16 位必须是 0：带上核掩码会被固件当成「按核写」，而 0x07 只接受单个 step。
+            var arg = unchecked((uint)offset) & 0xFFFFu;
+            return TrySend(_commands.SetAllMargin, [arg], new long[MaxArgs], out error);
+        }
+    }
 
     public bool TryProbeCurveShaper(out CurveShaperValues values, out string? error)
     {
@@ -1367,15 +1389,15 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         switch (family)
         {
             case 0x17:
-                commands = new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00);
+                commands = new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00, SetAllMargin: 0x00);
                 return true;
             case 0x19:
                 commands = model is 0x61 or 0x74 or 0x78
-                    ? new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6)
-                    : new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00);
+                    ? new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6, SetAllMargin: 0x07)
+                    : new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00, SetAllMargin: 0x00);
                 return true;
             case 0x1A:
-                commands = new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6);
+                commands = new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6, SetAllMargin: 0x07);
                 return true;
             default:
                 commands = default;
@@ -1408,7 +1430,8 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         uint SetFMax,
         uint GetFMax,
         uint GetCurveShaper,
-        uint SetCurveShaper);
+        uint SetCurveShaper,
+        uint SetAllMargin);
 
     private readonly record struct PowerLimitCommands(uint Fast, uint Slow, uint Tdc, uint Edc);
 

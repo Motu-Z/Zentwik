@@ -1310,8 +1310,29 @@ public sealed class PlanCoordinator
                     }
                 }
 
+                // 全核快速路径：只有「纯 DefaultOffset、无 CCD/单核覆盖、无 AutoOverride」才走 0x07。
+                // 任何一处差异都必须回到逐核 0x06，否则会把保留核刷成 def。
+                var allCoreOffset = plan.DefaultOffset is { } def
+                    && plan.CcdOffsets is not { Count: > 0 }
+                    && plan.Cores.Count == 0
+                    && resolved.All(static item => item.Source != CoValueSource.AutoOverride)
+                        ? def
+                        : (int?)null;
+
+                var handledByAllCore = false;
+                if (allCoreOffset is { } offset && _tuning is IAmdAllCoreCoProvider allCoreProvider)
+                {
+                    outcomes.AddRange(ApplyAllCoreCo(offset, byCore, plan.Id, source, priority));
+                    handledByAllCore = true;
+                }
+
                 foreach (var item in resolved)
                 {
+                    if (handledByAllCore)
+                    {
+                        continue;
+                    }
+
                     var target = $"cpu.co.{item.CoreIndex}";
                     if (item.Source == CoValueSource.AutoOverride)
                     {
@@ -2116,6 +2137,74 @@ public sealed class PlanCoordinator
     /// Curve Shaper：逐频段写 0xA6，随后用 0x84 回读全部 15 项比对。
     /// 与 CO 互斥：写之前先把账本里其它来源持有的 <c>cpu.co.*</c> 回退掉（自动回退，界面与 CLI 都会声明）。
     /// </summary>
+    /// <summary>
+    /// 全核 CO 一次下发（0x07），随后用 0xD5 逐核回读填账本。
+    /// 0x07 没有回读，所以「写入成功」不足以判 Applied——必须逐核比对。
+    /// </summary>
+    private IReadOnlyList<TargetOutcome> ApplyAllCoreCo(
+        int offset,
+        IReadOnlyDictionary<int, int> previous,
+        string planId,
+        string source,
+        int priority)
+    {
+        var outcomes = new List<TargetOutcome>();
+        var provider = (IAmdAllCoreCoProvider)_tuning;
+
+        if (!provider.TryWriteAllCoreOffset(offset, out var writeError))
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.co.all",
+                null,
+                offset.ToString(CultureInfo.InvariantCulture),
+                null,
+                LedgerStatus.Failed,
+                writeError ?? "全核 CO 写入失败。"));
+            return outcomes;
+        }
+
+        if (!_tuning.TryReadOffsets(out var after, out var readError))
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.co.all",
+                null,
+                offset.ToString(CultureInfo.InvariantCulture),
+                null,
+                LedgerStatus.Unknown,
+                readError ?? "全核 CO 写入后读不到回读，无法确认是否生效。"));
+            return outcomes;
+        }
+
+        var actual = after.ToDictionary(static item => item.Core, static item => item.Offset);
+        foreach (var core in previous.Keys.Order())
+        {
+            var target = $"cpu.co.{core}";
+            var prev = previous[core].ToString(CultureInfo.InvariantCulture);
+            var desired = offset.ToString(CultureInfo.InvariantCulture);
+
+            if (!actual.TryGetValue(core, out var got))
+            {
+                outcomes.Add(new TargetOutcome(target, prev, desired, null, LedgerStatus.Unknown, "回读缺少该核。"));
+                continue;
+            }
+
+            var actualText = got.ToString(CultureInfo.InvariantCulture);
+            _ledger.Acquire(target, source, priority, prev, desired, planId, OwnerFor(source), 0);
+            if (got == offset)
+            {
+                _ledger.Commit(target, actualText);
+                outcomes.Add(new TargetOutcome(target, prev, desired, actualText, LedgerStatus.Applied, null));
+            }
+            else
+            {
+                _ledger.Fail(target, $"回读 {actualText} 与期望 {desired} 不一致。");
+                outcomes.Add(new TargetOutcome(target, prev, desired, actualText, LedgerStatus.Failed, "回读与期望不一致。"));
+            }
+        }
+
+        return outcomes;
+    }
+
     private IReadOnlyList<TargetOutcome> ApplyCurveShaper(
         CurveShaperConfig config,
         string planId,

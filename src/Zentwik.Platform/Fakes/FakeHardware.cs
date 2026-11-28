@@ -6,7 +6,7 @@ using Zentwik.Platform.Windows;
 namespace Zentwik.Platform.Fakes;
 
 /// <summary>仅用于开发与测试：不接触硬件，所有结果必须标记为模拟。</summary>
-public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, ICurveShaperProvider
+public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, ICurveShaperProvider, IAmdAllCoreCoProvider
 {
     private readonly Dictionary<int, int> _offsets = new();
     private readonly Dictionary<int, int> _coreCcds = new();
@@ -66,6 +66,8 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
 
     public bool TryWriteOffset(int core, int offset, out string? error)
     {
+        OffsetWrites++;
+
         if (FailWrites)
         {
             error = "模拟写入失败。";
@@ -85,6 +87,38 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
         }
 
         _offsets[core] = offset;
+        error = null;
+        return true;
+    }
+
+    /// <summary>模拟平台是否支持全核 CO（0x07）。</summary>
+    public bool AllCoreCoSupported { get; set; } = true;
+
+    /// <summary>模拟 0x07 返回成功但核值没变（用来验证逐核回读比对）。</summary>
+    public bool AllCoreCoIgnored { get; set; }
+
+    public List<int> AllCoreWrites { get; } = [];
+
+    /// <summary>逐核 0x06 的写入次数，用来断言「快速路径没有偷偷逐核写」。</summary>
+    public int OffsetWrites { get; private set; }
+
+    public bool TryWriteAllCoreOffset(int offset, out string? error)
+    {
+        if (!AllCoreCoSupported)
+        {
+            error = "模拟平台未配置全核 CO 命令。";
+            return false;
+        }
+
+        AllCoreWrites.Add(offset);
+        if (!AllCoreCoIgnored)
+        {
+            foreach (var core in _offsets.Keys.ToArray())
+            {
+                _offsets[core] = offset;
+            }
+        }
+
         error = null;
         return true;
     }

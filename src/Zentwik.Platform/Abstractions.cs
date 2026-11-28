@@ -193,6 +193,15 @@ public interface IIntelTuningProvider
 /// <summary>进程创建时间（UTC ticks）用于区分 PID 复用：同一 PID 的新进程不是账本记录的那个。</summary>
 public sealed record ProcessTarget(int ProcessId, string Name, long StartedAtTicks = 0);
 
+/// <summary>
+/// 全核 CO 一次下发（RSMU 0x07，Zen4/5）。参数是单个有符号 step：
+/// 高 16 位必须为 0（不带核掩码），低 16 位是补码。无回读，调用方必须用 0xD5 逐核确认。
+/// </summary>
+public interface IAmdAllCoreCoProvider
+{
+    bool TryWriteAllCoreOffset(int offset, out string? error);
+}
+
 /// <summary>Curve Shaper 的 15 个点（行优先：频段 0→4 的低/中/高）。单位是无量纲 step。</summary>
 public sealed record CurveShaperValues(IReadOnlyList<int> Values)
 {
