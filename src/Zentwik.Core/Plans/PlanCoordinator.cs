@@ -390,7 +390,7 @@ public sealed class PlanCoordinator
                 return (null, "当前调校通道不支持 FMax 写入。");
             }
 
-            return fmax.TryWriteFMax(FMaxRange.Clamp(value), out var error) == FMaxWriteResult.Applied
+            return fmax.TryWriteFMax(value, out var error) == FMaxWriteResult.Applied
                    && fmax.TryReadFMax(out var actual, out _)
                 ? (actual.ToString(CultureInfo.InvariantCulture), null)
                 : (null, error ?? "FMax 写入未被接受。");
@@ -1141,7 +1141,8 @@ public sealed class PlanCoordinator
         if (needsAmd && plan.FMaxLimitMhz is { } desiredFMax)
         {
             // 用户给的是绝对频率；越界钳到支持范围后再写，账本记钳制后的期望值与回读的真实值。
-            var effectiveFMax = FMaxRange.Clamp(desiredFMax);
+            // 不再钳制：用户写多少就发多少，越界由固件裁决，回读给出真实值（2026-11-28 决策）。
+            var effectiveFMax = desiredFMax;
             if (_tuning is not IFMaxTuningProvider fmax)
             {
                 outcomes.Add(new TargetOutcome(
@@ -2216,7 +2217,7 @@ public sealed class PlanCoordinator
                 return (null, "前值不是整数频率。");
             }
 
-            if (fmax.TryWriteFMax(FMaxRange.Clamp(prevMhz), out var error) != FMaxWriteResult.Applied)
+            if (fmax.TryWriteFMax(prevMhz, out var error) != FMaxWriteResult.Applied)
             {
                 return (null, error);
             }

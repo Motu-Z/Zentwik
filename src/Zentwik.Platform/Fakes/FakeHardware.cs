@@ -127,9 +127,14 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
             return FMaxWriteResult.Unsupported;
         }
 
-        // 与真实提供者一致：越界钳到支持范围，不拒绝；真实生效值由回读给出。
-        var clamped = FMaxRange.Clamp(limitMhz);
-        var rounded = FMaxStepMhz > 1 ? clamped / FMaxStepMhz * FMaxStepMhz : clamped;
+        // 与真实提供者一致：只挡非正值，其余原样下发，真实生效值由回读给出。
+        if (limitMhz <= 0)
+        {
+            error = $"FMax 必须是正整数（MHz），收到 {limitMhz}。";
+            return FMaxWriteResult.Failed;
+        }
+
+        var rounded = FMaxStepMhz > 1 ? limitMhz / FMaxStepMhz * FMaxStepMhz : limitMhz;
         FMaxMhz = rounded;
         error = null;
         return FMaxWriteResult.Applied;

@@ -893,7 +893,13 @@ internal sealed class AgentSession : IAsyncDisposable
                     }
                 }
 
-                // FMax 是用户指定的绝对频率；越界不在协议层拒绝，交由应用层钳制后写入。
+                // FMax 是用户指定的绝对频率：只拒绝非正值，正数一律放行（不替固件猜上限），
+                // 写入结果由 0x6E 回读给出。
+                if (cpu.FMaxLimitMhz is { } fmaxMhz && fmaxMhz <= 0)
+                {
+                    throw new CoreException(ErrorCodes.PlanInvalid, $"FMax 必须是正整数（MHz），收到 {fmaxMhz}。");
+                }
+
                 if (cpu.IntelVoltageOffsetMillivolts is { } mv && !IntelVoltageOffsetBounds.IsWithinRange(mv))
                 {
                     throw new CoreException(ErrorCodes.PlanInvalid, IntelVoltageOffsetBounds.FormatRejection(mv));

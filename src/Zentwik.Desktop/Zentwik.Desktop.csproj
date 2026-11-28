@@ -12,6 +12,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Zentwik.Desktop.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Zentwik.Contracts\Zentwik.Contracts.csproj" />
     <ProjectReference Include="..\Zentwik.Domain\Zentwik.Domain.csproj" />
     <ProjectReference Include="..\Zentwik.Localization\Zentwik.Localization.csproj" />

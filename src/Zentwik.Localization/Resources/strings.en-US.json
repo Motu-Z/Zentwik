@@ -53,6 +53,8 @@
   "plans.name": "Plan name",
   "plans.kind": "Kind",
   "plans.spec": "Spec (e.g. 0=-20 or proc=0xF:High)",
+  "plans.fmax": "FMax limit (MHz)",
+  "plans.intel_voltage": "Intel voltage offset (mV)",
   "scenes.title": "Scenes",
   "scenes.empty": "No scenes yet",
   "scenes.priority": "Priority",
@@ -235,5 +237,7 @@
   "status.tuning.firmware_persistent": "firmware persistent",
   "status.tuning.session_only": "session only",
   "status.intel_tuning_detail": "voltage offset {0} mV · turbo 1C {1}x / 8C {2}x",
-  "plans.summary.settings_count": "{0} settings"
+  "plans.summary.settings_count": "{0} settings",
+  "error.plan.fmax_integer": "FMax must be a positive integer (MHz).",
+  "error.plan.intel_voltage_integer": "Intel voltage offset must be an integer (mV)."
 }

@@ -200,9 +200,13 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
 
     public FMaxWriteResult TryWriteFMax(int limitMhz, out string? error)
     {
-        // 用户给的是绝对频率；越界不拒绝，钳到工具支持范围后再写，真实生效值由回读给出。
-        var requested = limitMhz;
-        limitMhz = FMaxRange.Clamp(limitMhz);
+        // 用户给的是绝对频率：只挡「确定没有意义」的非正值，其余原样下发。
+        // 固件接受多少、钳到多少，由 0x6E 回读给出——不替固件猜边界（2026-11-28 决策）。
+        if (limitMhz <= 0)
+        {
+            error = $"FMax 必须是正整数（MHz），收到 {limitMhz}。";
+            return FMaxWriteResult.Failed;
+        }
 
         lock (_gate)
         {
@@ -247,7 +251,7 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
             var actual = (int)(scratch[0] & 0xFFFF_FFFFL);
             if (Math.Abs(actual - limitMhz) > IFMaxTuningProvider.ToleranceMhz)
             {
-                error = $"FMax 回读 {actual} MHz，与写入 {limitMhz} MHz 相差超过 {IFMaxTuningProvider.ToleranceMhz} MHz（用户指定 {requested} MHz，写前基线 {baseline} MHz）。";
+                error = $"FMax 回读 {actual} MHz，与写入 {limitMhz} MHz 相差超过 {IFMaxTuningProvider.ToleranceMhz} MHz（写前基线 {baseline} MHz）。";
                 return FMaxWriteResult.Failed;
             }
 

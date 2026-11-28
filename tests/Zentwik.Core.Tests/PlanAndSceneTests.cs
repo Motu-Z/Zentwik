@@ -1019,8 +1019,9 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ApplyCpu_Clamps_FMax_And_Records_Readback_Value()
+    public async Task ApplyCpu_Sends_FMax_As_Given_Without_Clamping()
     {
+        // 2026-11-28 决策：不再用工具自定的 [1000,7000] 钳制，用户写多少发多少，回读为准。
         var plan = new CpuTuningPlan
         {
             Id = "cpu-fmax-clamp",
@@ -1036,9 +1037,29 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         var target = Assert.Single(outcome.Targets);
-        Assert.Equal("7000", target.Desired);
-        Assert.Equal("7000", target.Actual);
-        Assert.Equal(7000, _tuning.FMaxMhz);
+        Assert.Equal("9000", target.Desired);
+        Assert.Equal("9000", target.Actual);
+        Assert.Equal(9000, _tuning.FMaxMhz);
+    }
+
+    [Fact]
+    public async Task ApplyCpu_Rejects_Non_Positive_FMax()
+    {
+        var plan = new CpuTuningPlan
+        {
+            Id = "cpu-fmax-zero",
+            Name = "CPU FMax Zero",
+            Revision = 1,
+            FMaxLimitMhz = 0,
+            CreatedAt = DateTimeOffset.Now,
+            UpdatedAt = DateTimeOffset.Now,
+        };
+        await _store.UpdateAsync(document => document with { Plans = [plan] });
+
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        Assert.Equal(PlanApplyState.Failed, outcome.State);
+        Assert.Contains(outcome.Targets, static target => target.Failure is not null && target.Failure.Contains("正整数"));
     }
 
     [Fact]

@@ -76,6 +76,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _newPlanId = string.Empty;
     private string _newPlanName = string.Empty;
     private string _newPlanSpec = string.Empty;
+    private string _newPlanFMax = string.Empty;
+    private string _newPlanIntelVoltage = string.Empty;
 
     private bool _isCreateSceneOpen;
     private string _newSceneId = string.Empty;
@@ -482,7 +484,15 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public string NewPlanKind
     {
         get => _newPlanKind;
-        set => Set(ref _newPlanKind, value);
+        set
+        {
+            if (Set(ref _newPlanKind, value))
+            {
+                // 切类型时清掉只属于 CPU 调校的两项，避免带到别的方案类型上变成脏值。
+                NewPlanFMax = string.Empty;
+                NewPlanIntelVoltage = string.Empty;
+            }
+        }
     }
 
     public string NewPlanId
@@ -501,6 +511,20 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     {
         get => _newPlanSpec;
         set => Set(ref _newPlanSpec, value);
+    }
+
+    /// <summary>FMax 上限（MHz，绝对值）。空表示本方案不改；只校验正整数，不设上限。</summary>
+    public string NewPlanFMax
+    {
+        get => _newPlanFMax;
+        set => Set(ref _newPlanFMax, value);
+    }
+
+    /// <summary>Intel 电压偏移（mV）。空表示不改；范围由后端校验。</summary>
+    public string NewPlanIntelVoltage
+    {
+        get => _newPlanIntelVoltage;
+        set => Set(ref _newPlanIntelVoltage, value);
     }
 
     public bool IsCreateSceneOpen
@@ -1414,6 +1438,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             NewPlanId = string.Empty;
             NewPlanName = string.Empty;
             NewPlanSpec = string.Empty;
+            NewPlanFMax = string.Empty;
+            NewPlanIntelVoltage = string.Empty;
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.plan.saved", saved.Name, saved.Revision), isError: false);
         }
@@ -1423,7 +1449,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private Plan BuildPlanFromForm()
+    internal Plan BuildPlanFromForm()
     {
         var id = NewPlanId.Trim();
         var name = NewPlanName.Trim();
@@ -1494,7 +1520,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                     cores.Add(new CoreTuning { CoreIndex = core, Offset = offset });
                 }
 
-                if (defaultCo is null && ccdOffsets.Count == 0 && cores.Count == 0)
+                var fmax = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer"));
+                var intelVoltage = ParseOptionalInteger(NewPlanIntelVoltage, T("plans.intel_voltage"), T("error.plan.intel_voltage_integer"));
+
+                // 放宽守卫：只要 CO / FMax / Intel 电压任一有值就能建方案，不再强制 CO。
+                if (defaultCo is null && ccdOffsets.Count == 0 && cores.Count == 0 && fmax is null && intelVoltage is null)
                 {
                     throw new ArgumentException(T("error.plan.co_required"));
                 }
@@ -1506,6 +1536,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                     DefaultOffset = defaultCo,
                     CcdOffsets = ccdOffsets.Count == 0 ? null : ccdOffsets,
                     Cores = cores,
+                    FMaxLimitMhz = fmax,
+                    IntelVoltageOffsetMillivolts = intelVoltage,
                     CreatedAt = now,
                     UpdatedAt = now,
                 };
@@ -2013,6 +2045,36 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         RestorePowerBackupCommand.RaiseCanExecuteChanged();
         RefreshLogCommand.RaiseCanExecuteChanged();
         RefreshDoctorCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>只做整数解析；范围交给后端（Intel 电压由 IntelVoltageOffsetBounds 校验）。</summary>
+    private int? ParseOptionalInteger(string raw, string label, string invalidMessage)
+    {
+        var trimmed = raw.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        if (!int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            throw new FormatException(invalidMessage);
+        }
+
+        _ = label;
+        return value;
+    }
+
+    /// <summary>FMax 是绝对频率：只要求正整数，不设上限（固件裁决，回读为准）。</summary>
+    private int? ParseOptionalPositive(string raw, string label, string invalidMessage)
+    {
+        var value = ParseOptionalInteger(raw, label, invalidMessage);
+        if (value is { } mhz && mhz <= 0)
+        {
+            throw new FormatException(invalidMessage);
+        }
+
+        return value;
     }
 
     private int? ParseOptionalInt(string raw, string label)

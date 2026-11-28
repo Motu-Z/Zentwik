@@ -53,6 +53,8 @@
   "plans.name": "方案名稱",
   "plans.kind": "類型",
   "plans.spec": "參數（如 0=-20 或 處理程序=0xF:High）",
+  "plans.fmax": "FMax 上限 (MHz)",
+  "plans.intel_voltage": "Intel 電壓偏移 (mV)",
   "scenes.title": "場景",
   "scenes.empty": "尚無場景",
   "scenes.priority": "優先順序",
@@ -235,5 +237,7 @@
   "status.tuning.firmware_persistent": "韌體持久",
   "status.tuning.session_only": "工作階段有效",
   "status.intel_tuning_detail": "電壓偏移 {0} mV · 睿頻 1C {1}x / 8C {2}x",
-  "plans.summary.settings_count": "設定 {0} 項"
+  "plans.summary.settings_count": "設定 {0} 項",
+  "error.plan.fmax_integer": "FMax 必須是正整數（MHz）。",
+  "error.plan.intel_voltage_integer": "Intel 電壓偏移必須是整數（mV）。"
 }

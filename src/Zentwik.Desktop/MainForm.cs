@@ -90,6 +90,10 @@ public sealed class MainForm : Form
     private readonly Label _planIdCaption = Caption();
     private readonly Label _planNameCaption = Caption();
     private readonly Label _planSpecCaption = Caption();
+    private readonly Label _planFMaxCaption = Caption();
+    private readonly TextBox _planFMaxBox = new() { Dock = DockStyle.Fill };
+    private readonly Label _planIntelVoltageCaption = Caption();
+    private readonly TextBox _planIntelVoltageBox = new() { Dock = DockStyle.Fill };
 
     // 场景
     private readonly DataGridView _scenesGrid = NewGrid(60, 25, 60, 25, 25, 80);
@@ -402,17 +406,19 @@ public sealed class MainForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange([_applyPlanButton, _revertPlanButton, _deletePlanButton, _togglePlanFormButton]);
 
-        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, AutoSize = true };
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7, AutoSize = true };
         form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddRow(form, 0, _planKindCaption, _planKindCombo);
         AddRow(form, 1, _planIdCaption, _planIdBox);
         AddRow(form, 2, _planNameCaption, _planNameBox);
         AddRow(form, 3, _planSpecCaption, _planSpecBox);
+        AddRow(form, 4, _planFMaxCaption, _planFMaxBox);
+        AddRow(form, 5, _planIntelVoltageCaption, _planIntelVoltageBox);
         form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var formButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         formButtons.Controls.AddRange([_savePlanButton, _cancelPlanButton]);
-        form.Controls.Add(formButtons, 1, 4);
+        form.Controls.Add(formButtons, 1, 6);
         _planFormBox.Controls.Add(form);
         _planForm.Controls.Add(_planFormBox);
 
@@ -865,11 +871,14 @@ public sealed class MainForm : Form
             if (_planKindCombo.SelectedIndex >= 0)
             {
                 _vm.NewPlanKind = _vm.PlanKinds[_planKindCombo.SelectedIndex];
+                UpdatePlanFormVisibility();
             }
         };
         _planIdBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanId = _planIdBox.Text; } };
         _planNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanName = _planNameBox.Text; } };
         _planSpecBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanSpec = _planSpecBox.Text; } };
+        _planFMaxBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanFMax = _planFMaxBox.Text; } };
+        _planIntelVoltageBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanIntelVoltage = _planIntelVoltageBox.Text; } };
 
         _sceneIdBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewSceneId = _sceneIdBox.Text; } };
         _sceneNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewSceneName = _sceneNameBox.Text; } };
@@ -959,6 +968,8 @@ public sealed class MainForm : Form
         Register(_planNameCaption, "plans.name");
         Register(_planKindCaption, "plans.kind");
         Register(_planSpecCaption, "plans.spec");
+        Register(_planFMaxCaption, "plans.fmax");
+        Register(_planIntelVoltageCaption, "plans.intel_voltage");
         Register(_planFormBox, "plans.create");
 
         Register(_activateSceneButton, "scenes.activate");
@@ -1266,6 +1277,16 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>FMax 与 Intel 电压只属于 CPU 调校方案，别的类型下隐藏（行高自动收成 0）。</summary>
+    private void UpdatePlanFormVisibility()
+    {
+        var visible = string.Equals(_vm.NewPlanKind, "cpuTuning", StringComparison.Ordinal);
+        _planFMaxCaption.Visible = visible;
+        _planFMaxBox.Visible = visible;
+        _planIntelVoltageCaption.Visible = visible;
+        _planIntelVoltageBox.Visible = visible;
+    }
+
     private void SyncPlanForm()
     {
         _syncing = true;
@@ -1274,8 +1295,11 @@ public sealed class MainForm : Form
             if (_planIdBox.Text != _vm.NewPlanId) { _planIdBox.Text = _vm.NewPlanId; }
             if (_planNameBox.Text != _vm.NewPlanName) { _planNameBox.Text = _vm.NewPlanName; }
             if (_planSpecBox.Text != _vm.NewPlanSpec) { _planSpecBox.Text = _vm.NewPlanSpec; }
+            if (_planFMaxBox.Text != _vm.NewPlanFMax) { _planFMaxBox.Text = _vm.NewPlanFMax; }
+            if (_planIntelVoltageBox.Text != _vm.NewPlanIntelVoltage) { _planIntelVoltageBox.Text = _vm.NewPlanIntelVoltage; }
             var index = _vm.PlanKinds.ToList().IndexOf(_vm.NewPlanKind);
             if (index >= 0 && _planKindCombo.SelectedIndex != index) { _planKindCombo.SelectedIndex = index; }
+            UpdatePlanFormVisibility();
         }
         finally
         {
