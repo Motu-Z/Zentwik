@@ -114,6 +114,8 @@ public static class Help
                       get                         读取当前生效上限与出厂熔断值
                       set --fast <W> --slow <W>   写入功耗上限，至少给一项
                           [--tdc <A>] [--edc <A>]
+                      baseline --tdc <A> --edc <A> 声明 TDC/EDC 基线（请求值，非回读值）
+                          [--clear]               清除已声明的基线
 
                     当前值来自 PM 表；FAST/SLOW 写入后回读校验，TDC/EDC 无回读通道，只表示 SMU 已接受。
                     请求值与回读值不符时两个数都会列出：固件可能把写入值折算成 CPU 份额，以回读值为准。

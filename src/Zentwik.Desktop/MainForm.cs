@@ -176,6 +176,17 @@ public sealed class MainForm : Form
     private readonly CheckBox _closeToTrayCheck = new() { AutoSize = true };
     private readonly Label _startupHintLabel = new() { AutoSize = true, MaximumSize = new Size(760, 0) };
 
+    // 设置页：TDC/EDC 声明基线（无回读通道，声明的是请求值）
+    private readonly GroupBox _baselineBox = new() { Dock = DockStyle.Fill, AutoSize = true };
+    private readonly Label _baselineSummaryLabel = new() { AutoSize = true };
+    private readonly Label _baselineTdcCaption = Caption();
+    private readonly Label _baselineEdcCaption = Caption();
+    private readonly TextBox _baselineTdcBox = new() { Dock = DockStyle.Fill };
+    private readonly TextBox _baselineEdcBox = new() { Dock = DockStyle.Fill };
+    private readonly Label _baselineHintLabel = new() { AutoSize = true, MaximumSize = new Size(760, 0) };
+    private Button _declareBaselineButton = null!;
+    private Button _clearBaselineButton = null!;
+
     // 进程（第一批：只读枚举与手动刷新；单次下发与掩码库后置）
     private readonly DataGridView _processGrid = NewGrid(40, 120, 240, 70, 70, 80, 50, 140);
     private readonly DataGridView _maskGrid = NewGrid(60, 80, 60, 80);
@@ -726,15 +737,41 @@ public sealed class MainForm : Form
 
         _settingsBox.Controls.Add(form);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(_settingsBox, 0, 0);
-        root.Controls.Add(_modulesBox, 0, 1);
+        root.Controls.Add(_baselineBox, 0, 1);
+        root.Controls.Add(_modulesBox, 0, 2);
         _settingsPage.Controls.Add(root);
 
+        BuildBaselineGroup();
         BuildModulesGroup();
+    }
+
+    private void BuildBaselineGroup()
+    {
+        _declareBaselineButton = new Button { AutoSize = true };
+        _clearBaselineButton = new Button { AutoSize = true };
+
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 5 };
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        AddRow(form, 0, new Label { AutoSize = true }, _baselineSummaryLabel);
+        AddRow(form, 1, _baselineTdcCaption, _baselineTdcBox);
+        AddRow(form, 2, _baselineEdcCaption, _baselineEdcBox);
+
+        var hintPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        hintPanel.Controls.Add(_baselineHintLabel);
+        form.Controls.Add(hintPanel, 1, 3);
+
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        buttons.Controls.AddRange([_declareBaselineButton, _clearBaselineButton]);
+        form.Controls.Add(buttons, 1, 4);
+
+        _baselineBox.Controls.Add(form);
     }
 
     // ---------------------------------------------------------------- 事件挂接
@@ -839,6 +876,11 @@ public sealed class MainForm : Form
         _tdcAmpsBox.TextChanged += (_, _) => { if (!_syncing) { _vm.TdcAmpsInput = _tdcAmpsBox.Text; } };
         _edcAmpsBox.TextChanged += (_, _) => { if (!_syncing) { _vm.EdcAmpsInput = _edcAmpsBox.Text; } };
         _powerSchemeNewNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.PowerSchemeNewName = _powerSchemeNewNameBox.Text; } };
+
+        Bind(_declareBaselineButton, _vm.DeclareBaselineCommand);
+        Bind(_clearBaselineButton, _vm.ClearBaselineCommand);
+        _baselineTdcBox.TextChanged += (_, _) => { if (!_syncing) { _vm.BaselineTdcInput = _baselineTdcBox.Text; } };
+        _baselineEdcBox.TextChanged += (_, _) => { if (!_syncing) { _vm.BaselineEdcInput = _baselineEdcBox.Text; } };
 
         _languageCombo.Format += (_, e) =>
         {
@@ -968,6 +1010,12 @@ public sealed class MainForm : Form
         Register(_autostartCheck, "settings.autostart");
         Register(_closeToTrayCheck, "settings.close_to_tray");
         Register(_startupHintLabel, "settings.startup_hint");
+        Register(_baselineBox, "settings.baseline_title");
+        Register(_baselineTdcCaption, "settings.baseline_tdc");
+        Register(_baselineEdcCaption, "settings.baseline_edc");
+        Register(_baselineHintLabel, "settings.baseline_hint");
+        Register(_declareBaselineButton, "settings.baseline_declare");
+        Register(_clearBaselineButton, "settings.baseline_clear");
         Register(_modulesBox, "modules.title");
 
         AddHeaders(_capsGrid, "caps.id", "caps.state", "caps.detail");
@@ -1110,6 +1158,12 @@ public sealed class MainForm : Form
                 break;
             case nameof(MainViewModel.DoctorSummary):
                 _doctorSummaryLabel.Text = _vm.DoctorSummary;
+        _baselineSummaryLabel.Text = _vm.BaselineSummary;
+        _baselineTdcBox.Text = _vm.BaselineTdcInput;
+        _baselineEdcBox.Text = _vm.BaselineEdcInput;
+                break;
+            case nameof(MainViewModel.BaselineSummary):
+                _baselineSummaryLabel.Text = _vm.BaselineSummary;
                 break;
             case nameof(MainViewModel.PowerSchemeNewName):
                 SyncPowerSchemeName();

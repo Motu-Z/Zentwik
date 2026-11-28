@@ -160,6 +160,17 @@ public sealed class AgentConnection : IAsyncDisposable
     public async Task<PowerLimitStateDto> ReadPowerLimitsAsync(CancellationToken ct = default) =>
         await InvokeAsync(Ops.PowerLimitRead, ZentwikJson.Default.PowerLimitStateDto, ct).ConfigureAwait(false);
 
+    public async Task<PowerLimitStateDto> DeclarePowerLimitBaselineAsync(
+        PowerLimitBaselineRequest request,
+        CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.PowerLimitBaseline,
+                request,
+                ZentwikJson.Default.PowerLimitBaselineRequest,
+                ZentwikJson.Default.PowerLimitStateDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<IReadOnlyList<ProcessEntryDto>> ListProcessesAsync(int? selectedPid = null, CancellationToken ct = default) =>
         await InvokeAsync(
                 Ops.ProcessList,

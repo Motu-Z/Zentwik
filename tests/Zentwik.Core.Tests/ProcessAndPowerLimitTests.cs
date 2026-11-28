@@ -23,6 +23,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     private FakeCpuTuningProvider _tuning = null!;
     private FakePowerLimitProvider _limits = null!;
     private PlanCoordinator _plans = null!;
+    private FakeBootInfo _boot = null!;
     private bool _moduleEnabled = true;
 
     public async Task InitializeAsync()
@@ -33,6 +34,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
 
         _tuning = new FakeCpuTuningProvider(4);
         _limits = new FakePowerLimitProvider();
+        _boot = new FakeBootInfo(DateTimeOffset.UtcNow);
         _plans = new PlanCoordinator(
             _store,
             _tuning,
@@ -42,7 +44,8 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
             intel: null,
             powerStatus: null,
             powerLimits: _limits,
-            powerLimitsEnabled: () => _moduleEnabled);
+            powerLimitsEnabled: () => _moduleEnabled,
+            boot: _boot);
     }
 
     public Task DisposeAsync()
@@ -190,6 +193,84 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         Assert.All(rows, static row => Assert.NotNull(row.CpuPercent));
     }
 
+    [Fact]
+    public async Task Declared_Baseline_Becomes_Previous_And_Shadow_Advances()
+    {
+        var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, 40));
+        await _plans.DeclarePowerBaselineAsync(108, 90);
+
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        var tdc = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc");
+        Assert.Equal("108", tdc.PreviousValue);
+        Assert.Equal("60", tdc.DesiredValue);
+        Assert.True(tdc.Restorable);
+        Assert.Equal(LedgerStatus.Unknown, tdc.Status);
+        Assert.DoesNotContain(outcome.Targets, static target => target.Target == "cpu.power.limit" && target.Status == LedgerStatus.Skipped);
+
+        // 写入后影子推进到本次请求值；PreviousValue 保持写前基线。
+        Assert.Equal(60, _plans.PowerBaseline?.TdcAmps);
+        Assert.Equal(40, _plans.PowerBaseline?.EdcAmps);
+        Assert.Equal("108", _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc").PreviousValue);
+    }
+
+    [Fact]
+    public async Task Revert_Unverified_Releases_Ownership_And_Keeps_The_Note()
+    {
+        var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
+        await _plans.DeclarePowerBaselineAsync(108, null);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        var reverted = await _plans.RevertPlanAsync(plan.Id);
+
+        var tdc = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc");
+        Assert.Equal(LedgerStatus.Reverted, tdc.Status);
+        Assert.False(StateLedger.IsHeld(tdc));
+        Assert.False(tdc.Restorable);
+        Assert.Equal("108", tdc.ActualValue);
+        Assert.Equal("已写回基线值，但该项无回读通道，无法确认生效。", tdc.Failure);
+
+        // 条目不再被持有：方案可删、巡检可降频。
+        Assert.DoesNotContain(_plans.Entries, static entry => StateLedger.IsHeld(entry));
+        Assert.Contains(reverted, static target => target.Target == "cpu.power.limit.tdc" && target.Status == LedgerStatus.Reverted);
+
+        // 回退写回基线值后，影子也跟着回到基线。
+        Assert.Equal(108, _plans.PowerBaseline?.TdcAmps);
+    }
+
+    [Fact]
+    public async Task Stale_Baseline_Is_Cleared_After_Reboot()
+    {
+        await _plans.DeclarePowerBaselineAsync(108, 90);
+        Assert.NotNull(_plans.PowerBaseline);
+
+        var nextBoot = new PlanCoordinator(
+            _store,
+            _tuning,
+            new FakePowerPolicyService(),
+            new FakeProcessScheduler(),
+            _log,
+            powerLimits: _limits,
+            powerLimitsEnabled: () => true,
+            boot: new FakeBootInfo(_boot.BootTimeUtc.AddHours(2)));
+
+        Assert.Null(nextBoot.PowerBaseline);
+        Assert.True(await nextBoot.ClearStalePowerBaselineAsync());
+        Assert.Null(_store.Current.PowerLimitBaseline);
+    }
+
+    [Fact]
+    public async Task Baseline_Survives_State_Roundtrip()
+    {
+        await _plans.DeclarePowerBaselineAsync(108, 90);
+
+        var store = new StateStore(_directory, _log);
+        await store.LoadAsync();
+
+        Assert.Equal(108, store.Current.PowerLimitBaseline?.TdcAmps);
+        Assert.Equal(90, store.Current.PowerLimitBaseline?.EdcAmps);
+    }
+
     private async Task<CpuTuningPlan> SeedAsync(PowerLimitRequest limits, int? co = null)
     {
         var plan = new CpuTuningPlan
@@ -204,5 +285,10 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
         return plan;
+    }
+
+    private sealed class FakeBootInfo(DateTimeOffset bootTime) : IBootInfo
+    {
+        public DateTimeOffset BootTimeUtc { get; } = bootTime;
     }
 }

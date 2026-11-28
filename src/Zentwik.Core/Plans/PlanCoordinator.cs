@@ -43,6 +43,15 @@ public sealed class PlanCoordinator
     private readonly IPowerStatus? _powerStatus;
     private readonly IPowerLimitProvider? _powerLimits;
     private readonly Func<bool>? _powerLimitsEnabled;
+    private readonly IBootInfo? _boot;
+
+    /// <summary>TDC/EDC 的影子基线（请求值）。与账本分开存：它既不是前值也不是账本事实。</summary>
+    private PowerLimitBaseline? _powerBaseline;
+
+    private static readonly TimeSpan BootTolerance = TimeSpan.FromMinutes(2);
+
+    /// <summary>无回读通道的回退只能这样表述：写下去了，但确认不了。</summary>
+    private const string UnverifiedRevertNote = "已写回基线值，但该项无回读通道，无法确认生效。";
     private readonly DiagnosticLog _log;
     private readonly StateLedger _ledger;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -60,7 +69,8 @@ public sealed class PlanCoordinator
         IIntelTuningProvider? intel = null,
         IPowerStatus? powerStatus = null,
         IPowerLimitProvider? powerLimits = null,
-        Func<bool>? powerLimitsEnabled = null)
+        Func<bool>? powerLimitsEnabled = null,
+        IBootInfo? boot = null)
     {
         _store = store;
         _tuning = tuning;
@@ -70,11 +80,16 @@ public sealed class PlanCoordinator
         _powerStatus = powerStatus;
         _powerLimits = powerLimits;
         _powerLimitsEnabled = powerLimitsEnabled;
+        _boot = boot;
+        _powerBaseline = store.Current.PowerLimitBaseline;
         _log = log;
         _ledger = StateLedger.Restore(store.Current.Ledger);
     }
 
     public StateLedger Ledger => _ledger;
+
+    /// <summary>当前有效的 TDC/EDC 影子基线（请求值）；跨开机周期或未声明时为 null。</summary>
+    public PowerLimitBaseline? PowerBaseline => CurrentBaseline();
 
     /// <summary>
     /// 账本里是否还有需要维持的记录。为空表示当前没有要守住的状态，持续轮询可以降频。
@@ -1284,19 +1299,20 @@ public sealed class PlanCoordinator
             wanted.Add(("cpu.power.limit.slow", "slow", slow, FormatInt(before.SlowWatts)));
         }
 
-        // TDC/EDC 没有 PM 表读数：前值未知，账本记 null，回退时如实报「无基线」。
+        // TDC/EDC 没有 PM 表读数：只有用户声明过基线才有前值，否则账本记 null、回退如实报「无基线」。
+        var shadow = CurrentBaseline();
         if (limits.TdcAmps is int tdc)
         {
-            wanted.Add(("cpu.power.limit.tdc", "tdc", tdc, null));
+            wanted.Add(("cpu.power.limit.tdc", "tdc", tdc, FormatInt(shadow?.TdcAmps)));
         }
 
         if (limits.EdcAmps is int edc)
         {
-            wanted.Add(("cpu.power.limit.edc", "edc", edc, null));
+            wanted.Add(("cpu.power.limit.edc", "edc", edc, FormatInt(shadow?.EdcAmps)));
         }
 
         var outcomes = new List<TargetOutcome>(wanted.Count);
-        var acquired = new List<(string Target, string Key, string? Previous)>(wanted.Count);
+        var acquired = new List<(string Target, string Key, int Value, string? Previous)>(wanted.Count);
 
         foreach (var item in wanted)
         {
@@ -1314,7 +1330,7 @@ public sealed class PlanCoordinator
                 continue;
             }
 
-            acquired.Add((item.Target, item.Key, item.Previous));
+            acquired.Add((item.Target, item.Key, item.Value, item.Previous));
         }
 
         if (acquired.Count == 0)
@@ -1366,10 +1382,15 @@ public sealed class PlanCoordinator
 
             if (item.Previous is null)
             {
-                // TDC/EDC 没有 PM 表当前值：可以写，但没有可回退的基线，不能让 revert 假装能恢复。
+                // 没有声明基线：可以写，但没有可回退的起点，不能让 revert 假装能恢复。
                 // 两条信息都要留：写入了什么，以及为什么不能回退。
                 var accepted = (write.Detail ?? "写入已接受").TrimEnd('。', '.');
                 _ledger.MarkNotRestorable(item.Target, $"{accepted}；该项没有可回退的基线读数。");
+            }
+            else if (IsUnverifiedPowerLimit(item.Target) && write.State != PowerLimitWriteState.Rejected)
+            {
+                // 有基线且写下去了：影子推进到本次请求值。PreviousValue 不动，否则 revert 会把本次写入当基线。
+                AdvanceBaseline(item.Key, item.Value);
             }
 
             outcomes.Add(OutcomeFromLedger(item.Target));
@@ -1435,6 +1456,123 @@ public sealed class PlanCoordinator
         }
 
         return (null, $"回退后回读仍不等于 {target}（最后一次请求 {request}）。");
+    }
+
+    /// <summary>
+    /// 写一次基线值就结束：TDC/EDC 没有回读通道，返回值里没有「实际值」可给。
+    /// 未被拒即视为写下去了（由 Restore 记「未确认」），被拒则如实报错并保留条目等待重试。
+    /// </summary>
+    private (string? Actual, string? Error) RestoreUnconfirmedPowerLimit(string field, int value)
+    {
+        if (_powerLimits is null)
+        {
+            return (null, "未装配硬件功耗墙通道。");
+        }
+
+        if (_powerLimitsEnabled is not null && !_powerLimitsEnabled())
+        {
+            return (null, "可选模块 power-limits 未启用。");
+        }
+
+        var result = _powerLimits.ApplyPowerLimits(RequestFor(field, value));
+        if (result.RejectedReason is { } rejected)
+        {
+            return (null, rejected);
+        }
+
+        var write = result.Items.FirstOrDefault(item => string.Equals(item.Item, field, StringComparison.OrdinalIgnoreCase));
+        if (write is null)
+        {
+            return (null, "提供者没有回报该项结果。");
+        }
+
+        if (write.State == PowerLimitWriteState.Rejected)
+        {
+            return (null, write.Detail ?? "写入被拒。");
+        }
+
+        // 写下去了但没有回读：影子基线跟着走，下次 apply 才有前值。
+        AdvanceBaseline(field, value);
+        return (null, null);
+    }
+
+    private static bool IsUnverifiedPowerLimit(string target) =>
+        string.Equals(target, "cpu.power.limit.tdc", StringComparison.Ordinal)
+        || string.Equals(target, "cpu.power.limit.edc", StringComparison.Ordinal);
+
+    /// <summary>当前有效的影子基线。跨整机重启后视为不存在——固件已复位，旧基线不代表当前状态。</summary>
+    private PowerLimitBaseline? CurrentBaseline()
+    {
+        if (_powerBaseline is not { } baseline || baseline.IsEmpty)
+        {
+            return null;
+        }
+
+        if (_boot is not null && (baseline.BootTimeUtc - _boot.BootTimeUtc).Duration() > BootTolerance)
+        {
+            return null;
+        }
+
+        return baseline;
+    }
+
+    private void AdvanceBaseline(string field, int value)
+    {
+        var current = _powerBaseline ?? new PowerLimitBaseline(null, null, _boot?.BootTimeUtc ?? DateTimeOffset.UtcNow);
+        _powerBaseline = field switch
+        {
+            "tdc" => current with { TdcAmps = value },
+            "edc" => current with { EdcAmps = value },
+            _ => current,
+        };
+    }
+
+    /// <summary>
+    /// 声明 TDC/EDC 的基线。声明的是<b>请求值</b>：无回读通道，固件是否折算/钳制无法确认，
+    /// 所以不能表述为「当前生效值」。两项都为 null 即清空。
+    /// </summary>
+    public async Task<PowerLimitBaseline?> DeclarePowerBaselineAsync(
+        int? tdcAmps,
+        int? edcAmps,
+        CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var baseline = new PowerLimitBaseline(tdcAmps, edcAmps, _boot?.BootTimeUtc ?? DateTimeOffset.UtcNow);
+            _powerBaseline = baseline.IsEmpty ? null : baseline;
+            await _store.UpdateAsync(document => document with { PowerLimitBaseline = _powerBaseline }, ct).ConfigureAwait(false);
+
+            _log.Info(
+                $"声明 TDC/EDC 基线：TDC {FormatInt(tdcAmps) ?? "-"} A，EDC {FormatInt(edcAmps) ?? "-"} A（请求值，非回读值）。");
+            return _powerBaseline;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 启动时清理上一开机周期的影子基线。必须在 <c>SceneEngine.RecoverAsync</c> 之前调用：
+    /// 它会覆写 <c>LastBootTimeUtc</c>，之后再比对就永远相等。这里比的是基线自带的开机时间，不依赖那个字段。
+    /// </summary>
+    public async Task<bool> ClearStalePowerBaselineAsync(CancellationToken ct = default)
+    {
+        if (_powerBaseline is not { } baseline || _boot is null)
+        {
+            return false;
+        }
+
+        if ((baseline.BootTimeUtc - _boot.BootTimeUtc).Duration() <= BootTolerance)
+        {
+            return false;
+        }
+
+        _powerBaseline = null;
+        await _store.UpdateAsync(document => document with { PowerLimitBaseline = null }, ct).ConfigureAwait(false);
+        _log.Info("检测到整机重启：TDC/EDC 影子基线已清空（固件已复位，旧基线不再有效）。");
+        return true;
     }
 
     private static TargetOutcome PowerLimitSkipped(string reason) =>
@@ -1858,6 +1996,24 @@ public sealed class PlanCoordinator
         foreach (var entry in entries)
         {
             var (actual, error) = RestoreTarget(entry);
+
+            // 无回读通道的回退：写下去了但确认不了。必须释放所有权，否则条目永久被持有、
+            // 方案删不掉、巡检也降不了频；备注留痕，不谎称已核实。
+            if (error is null && IsUnverifiedPowerLimit(entry.Target))
+            {
+                var restoredValue = entry.PreviousValue ?? string.Empty;
+                _ledger.MarkRevertedUnverified(entry.Target, restoredValue, UnverifiedRevertNote);
+                _log.Info($"回退 {entry.Target}：{UnverifiedRevertNote}");
+                outcomes.Add(new TargetOutcome(
+                    entry.Target,
+                    entry.PreviousValue,
+                    entry.DesiredValue,
+                    restoredValue,
+                    LedgerStatus.Reverted,
+                    UnverifiedRevertNote));
+                continue;
+            }
+
             var success = error is null && string.Equals(actual, entry.PreviousValue, StringComparison.Ordinal);
             _ledger.MarkReverted(entry.Target, actual ?? string.Empty, success, error);
 
@@ -1949,7 +2105,10 @@ public sealed class PlanCoordinator
                 return (null, "功耗墙前值未知，无法回退。");
             }
 
-            return RestorePowerLimit(limitField, prevLimit);
+            // TDC/EDC 没有回读通道：写一次基线值就结束，结果由 Restore 按「未确认」记账。
+            return IsUnverifiedPowerLimit(entry.Target)
+                ? RestoreUnconfirmedPowerLimit(limitField, prevLimit)
+                : RestorePowerLimit(limitField, prevLimit);
         }
 
         if (string.Equals(entry.Target, "power.active", StringComparison.Ordinal))
@@ -2281,6 +2440,7 @@ public sealed class PlanCoordinator
             {
                 Plans = document.Plans.Select(plan => plan.Id == updated.Id ? updated : plan).ToArray(),
                 Ledger = [.. _ledger.Entries],
+                PowerLimitBaseline = _powerBaseline,
             },
             ct);
 
@@ -2293,7 +2453,9 @@ public sealed class PlanCoordinator
             ct);
 
     private Task PersistLedgerAsync(CancellationToken ct) =>
-        _store.UpdateAsync(document => document with { Ledger = [.. _ledger.Entries] }, ct);
+        _store.UpdateAsync(
+            document => document with { Ledger = [.. _ledger.Entries], PowerLimitBaseline = _powerBaseline },
+            ct);
 }
 /// <summary>系统恢复后的核对结果：确认、重写、用户接管与无法确认分别计数。</summary>
 public sealed record ResumeReconcileResult(

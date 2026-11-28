@@ -1,5 +1,6 @@
 using Zentwik.Domain.Ownership;
 using Zentwik.Domain.Plans;
+using Zentwik.Domain.Power;
 using Zentwik.Domain.Scenes;
 using Zentwik.Domain.Settings;
 
@@ -26,4 +27,10 @@ public sealed record StateDocument
     public IReadOnlyList<string> EnabledOptionalModules { get; init; } = [];
 
     public DateTimeOffset? LastBootTimeUtc { get; init; }
+
+    /// <summary>
+    /// TDC/EDC 的影子基线（无硬件回读通道，只能记请求值）。旧 state.json 没有该字段，反序列化为 null。
+    /// 跨整机重启后由 PlanCoordinator 比对 BootTimeUtc 清空。
+    /// </summary>
+    public PowerLimitBaseline? PowerLimitBaseline { get; init; }
 }

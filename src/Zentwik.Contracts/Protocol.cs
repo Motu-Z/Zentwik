@@ -65,6 +65,9 @@ public static class Ops
     public const string PowerLimitRead = "hardware.power.limit.read";
     public const string PowerLimitApply = "hardware.power.limit.apply";
 
+    /// <summary>声明 TDC/EDC 的基线（请求值）。无回读通道，只能由用户声明当前值。</summary>
+    public const string PowerLimitBaseline = "hardware.power.limit.baseline";
+
     public const string DiagnosticsDoctor = "diagnostics.doctor";
     public const string DiagnosticsLog = "diagnostics.log";
 }

@@ -376,6 +376,30 @@ internal sealed class AgentSession : IAsyncDisposable
                 return Ok(request, JsonSerializer.SerializeToElement(state, ZentwikJson.Default.PowerLimitStateDto));
             }
 
+            case Ops.PowerLimitBaseline:
+            {
+                RequireModule(ModuleIds.PowerLimits);
+                var body = RequirePayload(request, ZentwikJson.Default.PowerLimitBaselineRequest);
+
+                if (body.TdcAmps is int tdcBaseline && tdcBaseline is < PowerLimitBounds.MinAmps or > PowerLimitBounds.MaxAmps)
+                {
+                    throw new CoreException(
+                        ErrorCodes.PowerLimitInvalid,
+                        $"TDC 基线 {tdcBaseline} A 超出 [{PowerLimitBounds.MinAmps}, {PowerLimitBounds.MaxAmps}]。");
+                }
+
+                if (body.EdcAmps is int edcBaseline && edcBaseline is < PowerLimitBounds.MinAmps or > PowerLimitBounds.MaxAmps)
+                {
+                    throw new CoreException(
+                        ErrorCodes.PowerLimitInvalid,
+                        $"EDC 基线 {edcBaseline} A 超出 [{PowerLimitBounds.MinAmps}, {PowerLimitBounds.MaxAmps}]。");
+                }
+
+                await _server.Plans.DeclarePowerBaselineAsync(body.TdcAmps, body.EdcAmps, ct).ConfigureAwait(false);
+                var state = ReadPowerLimits(PowerLimits());
+                return Ok(request, JsonSerializer.SerializeToElement(state, ZentwikJson.Default.PowerLimitStateDto));
+            }
+
             case Ops.PowerLimitApply:
             {
                 RequireModule(ModuleIds.PowerLimits);
@@ -995,6 +1019,9 @@ internal sealed class AgentSession : IAsyncDisposable
             ? fusedRead
             : null;
 
+        // TDC/EDC 没有硬件回读通道：这里给的是用户声明的基线（请求值），不是观测值。
+        var baseline = _server.Plans.PowerBaseline;
+
         return new PowerLimitStateDto(
             supported,
             current?.HasAny == true,
@@ -1006,7 +1033,9 @@ internal sealed class AgentSession : IAsyncDisposable
             fused?.SlowWatts,
             fused?.TdcAmps,
             fused?.Detail,
-            _server.Options.UseFake);
+            _server.Options.UseFake,
+            baseline?.TdcAmps,
+            baseline?.EdcAmps);
     }
 
     private static PowerSchemeDto ToDto(PowerSchemeState state) =>

@@ -228,3 +228,16 @@ public static class PowerLimitReadBack
             + "比例由固件决定，本工具不代为换算——同型号也可能因固件版本而变，换算会掩盖真实上限。";
     }
 }
+
+/// <summary>
+/// TDC/EDC 的影子基线：没有回读通道，只能记住「我们请求过的值」。
+/// BootTimeUtc 用于跨整机重启失效——重启后固件已复位，旧基线不再代表当前状态。
+/// </summary>
+/// <remarks>
+/// 记的是请求值，不是观测值：固件是否折算、是否静默钳制都无从确认。
+/// 因此对外表述只能是「声明的基线」，不能写成「当前生效值」。
+/// </remarks>
+public sealed record PowerLimitBaseline(int? TdcAmps, int? EdcAmps, DateTimeOffset BootTimeUtc)
+{
+    public bool IsEmpty => TdcAmps is null && EdcAmps is null;
+}

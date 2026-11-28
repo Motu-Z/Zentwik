@@ -286,6 +286,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             "get" or "show" => await PowerLimitGetAsync(ct),
             "set" or "apply" => await PowerLimitSetAsync(ct),
+            "baseline" => await PowerLimitBaselineAsync(ct),
             _ => throw new CliUsageException($"未知子命令：powerlimit {sub}"),
         };
     }
@@ -314,6 +315,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
         Console.WriteLine($"current      FAST {FormatLimit(state.FastWatts, "W")}  SLOW {FormatLimit(state.SlowWatts, "W")}  STAPM {FormatLimit(state.StapmWatts, "W")}");
         Console.WriteLine($"fused        FAST {FormatLimit(state.FusedFastWatts, "W")}  SLOW {FormatLimit(state.FusedSlowWatts, "W")}  TDC {FormatLimit(state.FusedTdcAmps, "A")}");
+        Console.WriteLine($"baseline     TDC {FormatLimit(state.BaselineTdcAmps, "A")}  EDC {FormatLimit(state.BaselineEdcAmps, "A")}  {DescribeBaseline(state)}");
 
         if (state.Error is { } error)
         {
@@ -322,6 +324,41 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
         return state.Available ? ExitCodes.Ok : ExitCodes.Failed;
     }
+
+    /// <summary>
+    /// 声明 TDC/EDC 基线。声明的是<b>请求值</b>：这两项没有回读通道，固件是否折算、是否静默钳制都无从确认。
+    /// 跨整机重启后由服务端自动清空。
+    /// </summary>
+    private async Task<int> PowerLimitBaselineAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--tdc", "--edc", "--clear");
+
+        if (args.Flag("--clear"))
+        {
+            var cleared = await connection.DeclarePowerLimitBaselineAsync(new PowerLimitBaselineRequest(null, null), ct);
+            output.JsonValue(cleared, ZentwikJson.Default.PowerLimitStateDto);
+            output.Line("baseline     cleared");
+            return ExitCodes.Ok;
+        }
+
+        var tdc = OptionalInt("--tdc");
+        var edc = OptionalInt("--edc");
+        if (tdc is null && edc is null)
+        {
+            throw new CliUsageException("powerlimit baseline 需要 --tdc、--edc 或 --clear。");
+        }
+
+        var state = await connection.DeclarePowerLimitBaselineAsync(new PowerLimitBaselineRequest(tdc, edc), ct);
+        output.JsonValue(state, ZentwikJson.Default.PowerLimitStateDto);
+        output.Line($"baseline     TDC {FormatLimit(state.BaselineTdcAmps, "A")}  EDC {FormatLimit(state.BaselineEdcAmps, "A")}");
+        output.Line("  声明的是请求值：固件是否折算未知；跨重启后清空。");
+        return ExitCodes.Ok;
+    }
+
+    private static string DescribeBaseline(PowerLimitStateDto state) =>
+        state.BaselineTdcAmps is null && state.BaselineEdcAmps is null
+            ? "(未声明；这两项无回读通道)"
+            : "(声明的请求值，非回读值)";
 
     private async Task<int> PowerLimitSetAsync(CancellationToken ct)
     {

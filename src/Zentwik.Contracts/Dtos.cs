@@ -209,7 +209,13 @@ public sealed record PowerLimitStateDto(
     int? FusedSlowWatts,
     int? FusedTdcAmps,
     string? FusedDetail,
-    bool Simulated);
+    bool Simulated,
+    // TDC/EDC 没有硬件回读通道：这里是用户声明的基线（请求值），不是观测到的当前生效值。
+    int? BaselineTdcAmps = null,
+    int? BaselineEdcAmps = null);
+
+/// <summary>声明 TDC/EDC 基线。null 表示该项未声明；两项都为 null 即清空。</summary>
+public sealed record PowerLimitBaselineRequest(int? TdcAmps, int? EdcAmps);
 
 /// <summary>功耗墙写入请求，null 表示该项不改；功率 W、电流 A。</summary>
 public sealed record PowerLimitApplyRequest(int? FastWatts, int? SlowWatts, int? TdcAmps, int? EdcAmps);

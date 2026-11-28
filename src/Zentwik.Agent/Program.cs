@@ -106,11 +106,15 @@ var capabilities = new CapabilityService(
             () => modules.IsEnabled(ModuleIds.PowerLimits),
             cpuSensors)
         .Append(new CpuSetsCapabilityProbe(scheduler)));
-var plans = new PlanCoordinator(store, tuning, power, scheduler, log, intel, powerStatus, powerLimits, () => modules.IsEnabled(ModuleIds.PowerLimits));
+// 同一个开机时间实例给协调器与场景引擎：两者都靠它判断「是否跨整机重启」。
+var bootInfo = new SystemBootInfo();
+var plans = new PlanCoordinator(store, tuning, power, scheduler, log, intel, powerStatus, powerLimits, () => modules.IsEnabled(ModuleIds.PowerLimits), bootInfo);
 var processQuery = new ProcessQueryService(processInventory, scheduler, plans.Ledger);
 var powerSchemes = new PowerSchemeService(power, new PowerSchemeBackupStore(options.DataDirectory, log), log);
-var scenes = new SceneEngine(store, plans, scheduler, powerStatus, log, new SystemBootInfo());
+var scenes = new SceneEngine(store, plans, scheduler, powerStatus, log, bootInfo);
 
+// 必须在 RecoverAsync 之前：它会覆写 LastBootTimeUtc，之后再比对就永远相等。
+await plans.ClearStalePowerBaselineAsync().ConfigureAwait(false);
 var recovered = await scenes.RecoverAsync().ConfigureAwait(false);
 if (recovered.Count > 0)
 {

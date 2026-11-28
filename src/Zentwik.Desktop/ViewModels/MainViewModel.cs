@@ -34,6 +34,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _tuningSummary = "—";
     private string _intelTuningSummary = "—";
     private string _powerLimitsSummary = "—";
+    private string _baselineTdcInput = string.Empty;
+    private string _baselineEdcInput = string.Empty;
+    private string _baselineSummary = string.Empty;
     private string _doctorSummary = "—";
 
     private double _cpuPercent;
@@ -130,6 +133,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         BackupPowerSchemeCommand = new AsyncRelayCommand(BackupSelectedPowerSchemeAsync, () => IsConnected && SelectedPowerScheme is not null);
         DeletePowerSchemeCommand = new AsyncRelayCommand(DeleteSelectedPowerSchemeAsync, () => IsConnected && SelectedPowerScheme is { BuiltIn: false });
         RestorePowerBackupCommand = new AsyncRelayCommand(RestoreSelectedPowerBackupAsync, () => IsConnected && SelectedPowerBackup is not null);
+        DeclareBaselineCommand = new AsyncRelayCommand(DeclareBaselineAsync, () => IsConnected);
+        ClearBaselineCommand = new AsyncRelayCommand(ClearBaselineAsync, () => IsConnected);
 
         RefreshLogCommand = new AsyncRelayCommand(RefreshLogAsync, () => IsConnected);
         RefreshDoctorCommand = new AsyncRelayCommand(RefreshDoctorAsync, () => IsConnected);
@@ -206,6 +211,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public AsyncRelayCommand BackupPowerSchemeCommand { get; }
     public AsyncRelayCommand DeletePowerSchemeCommand { get; }
     public AsyncRelayCommand RestorePowerBackupCommand { get; }
+    public AsyncRelayCommand DeclareBaselineCommand { get; }
+    public AsyncRelayCommand ClearBaselineCommand { get; }
     public AsyncRelayCommand RefreshLogCommand { get; }
     public AsyncRelayCommand RefreshDoctorCommand { get; }
 
@@ -266,6 +273,25 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     {
         get => _powerLimitsSummary;
         private set => Set(ref _powerLimitsSummary, value);
+    }
+
+    /// <summary>TDC/EDC 声明基线：输入的是请求值，不是回读值。</summary>
+    public string BaselineTdcInput
+    {
+        get => _baselineTdcInput;
+        set => Set(ref _baselineTdcInput, value);
+    }
+
+    public string BaselineEdcInput
+    {
+        get => _baselineEdcInput;
+        set => Set(ref _baselineEdcInput, value);
+    }
+
+    public string BaselineSummary
+    {
+        get => _baselineSummary;
+        private set => Set(ref _baselineSummary, value);
     }
 
     public string DoctorSummary
@@ -429,6 +455,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             if (Set(ref _selectedPowerBackup, value))
             {
                 RestorePowerBackupCommand.RaiseCanExecuteChanged();
+        DeclareBaselineCommand.RaiseCanExecuteChanged();
+        ClearBaselineCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -900,6 +928,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 var pm = $"STAPM {FormatWatts(limits.StapmWatts)} / FAST {FormatWatts(limits.FastWatts)} / SLOW {FormatWatts(limits.SlowWatts)}";
                 var fused = $"Fused FAST {FormatWatts(limits.FusedFastWatts)} / SLOW {FormatWatts(limits.FusedSlowWatts)} / TDC {FormatAmps(limits.FusedTdcAmps)}";
                 PowerLimitsSummary = $"{pm}  |  {fused}{sim}";
+                UpdateBaselineSummary(limits);
             }, null);
         }
         catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
@@ -909,6 +938,88 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 PowerLimitsSummary = "unavailable";
                 ShowNotice(ex.DetailOrMessage(), isError: true);
             }, null);
+        }
+    }
+
+    private void UpdateBaselineSummary(PowerLimitStateDto limits)
+    {
+        BaselineSummary = limits.BaselineTdcAmps is null && limits.BaselineEdcAmps is null
+            ? T("settings.baseline_none")
+            : T("settings.baseline_current", FormatAmps(limits.BaselineTdcAmps), FormatAmps(limits.BaselineEdcAmps));
+    }
+
+    /// <summary>
+    /// 声明 TDC/EDC 基线。这两项没有回读通道，声明的是请求值；界面上不能写成「当前生效值」。
+    /// </summary>
+    private async Task DeclareBaselineAsync()
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        int? tdc;
+        int? edc;
+        try
+        {
+            tdc = ParseOptionalInt(BaselineTdcInput, T("settings.baseline_tdc"));
+            edc = ParseOptionalInt(BaselineEdcInput, T("settings.baseline_edc"));
+        }
+        catch (FormatException ex)
+        {
+            ShowNotice(ex.Message, isError: true);
+            return;
+        }
+
+        if (tdc is null && edc is null)
+        {
+            ShowNotice(T("settings.baseline_invalid"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var state = await connection
+                .DeclarePowerLimitBaselineAsync(new PowerLimitBaselineRequest(tdc, edc), _cts.Token)
+                .ConfigureAwait(false);
+
+            _ui.Post(_ =>
+            {
+                UpdateBaselineSummary(state);
+                ShowNotice(T("settings.baseline_declared"), isError: false);
+            }, null);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    private async Task ClearBaselineAsync()
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var state = await connection
+                .DeclarePowerLimitBaselineAsync(new PowerLimitBaselineRequest(null, null), _cts.Token)
+                .ConfigureAwait(false);
+
+            _ui.Post(_ =>
+            {
+                UpdateBaselineSummary(state);
+                BaselineTdcInput = string.Empty;
+                BaselineEdcInput = string.Empty;
+            }, null);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
     }
 

@@ -337,4 +337,27 @@ public sealed class StateLedger
                 UpdatedAt = _clock.GetUtcNow(),
             };
     }
+
+    /// <summary>
+    /// 回退了但无法确认（无回读通道）：释放所有权并标记已回退，备注留痕。
+    /// 与 <see cref="MarkReverted"/> 成功分支的唯一区别是 Failure 有值——不谎称已核实，
+    /// 但必须释放所有权，否则条目永久被持有、方案删不掉、巡检也降不了频。
+    /// </summary>
+    public void MarkRevertedUnverified(string target, string restoredValue, string note)
+    {
+        if (!_entries.TryGetValue(target, out var entry))
+        {
+            return;
+        }
+
+        _entries[target] = entry with
+        {
+            Owner = OwnerKind.None,
+            Status = LedgerStatus.Reverted,
+            ActualValue = restoredValue,
+            Failure = note,
+            Restorable = false,
+            UpdatedAt = _clock.GetUtcNow(),
+        };
+    }
 }
