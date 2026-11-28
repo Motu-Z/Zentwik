@@ -177,6 +177,8 @@
   "settings.baseline_current": "Declared: TDC {0} / EDC {1}",
   "settings.baseline_none": "Not declared",
   "settings.baseline_declared": "TDC/EDC baseline declared (requested values, not readback).",
+  "settings.baseline_cleared": "TDC/EDC baseline declaration cleared.",
+  "settings.baseline_invalid": "Declare at least one of TDC/EDC, each within 1-500 A.",
   "settings.baseline_hint": "TDC/EDC have no hardware readback: what you declare is the requested value, and whether firmware scales or clamps it cannot be confirmed. It is cleared after a full reboot.",
   "shell.show": "Show window",
   "shell.exit": "Exit",

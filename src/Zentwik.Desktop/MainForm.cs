@@ -1165,6 +1165,12 @@ public sealed class MainForm : Form
             case nameof(MainViewModel.BaselineSummary):
                 _baselineSummaryLabel.Text = _vm.BaselineSummary;
                 break;
+            case nameof(MainViewModel.BaselineTdcInput):
+                SyncBaselineInput(_baselineTdcBox, _vm.BaselineTdcInput);
+                break;
+            case nameof(MainViewModel.BaselineEdcInput):
+                SyncBaselineInput(_baselineEdcBox, _vm.BaselineEdcInput);
+                break;
             case nameof(MainViewModel.PowerSchemeNewName):
                 SyncPowerSchemeName();
                 break;
@@ -1197,6 +1203,25 @@ public sealed class MainForm : Form
         }
 
         RefreshCommandStates();
+    }
+
+    /// <summary>视图模型清空输入时把文本框同步回去；用户输入方向由 TextChanged 负责。</summary>
+    private void SyncBaselineInput(TextBox box, string value)
+    {
+        if (box.Text == value)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            box.Text = value;
+        }
+        finally
+        {
+            _syncing = false;
+        }
     }
 
     private void UpdateNotice()

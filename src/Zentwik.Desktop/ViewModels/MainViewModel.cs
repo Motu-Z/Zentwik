@@ -1015,6 +1015,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 UpdateBaselineSummary(state);
                 BaselineTdcInput = string.Empty;
                 BaselineEdcInput = string.Empty;
+                ShowNotice(T("settings.baseline_cleared"), isError: false);
             }, null);
         }
         catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)

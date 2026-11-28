@@ -177,6 +177,8 @@
   "settings.baseline_current": "已声明：TDC {0} / EDC {1}",
   "settings.baseline_none": "未声明",
   "settings.baseline_declared": "已声明 TDC/EDC 基线（请求值，非回读值）。",
+  "settings.baseline_cleared": "已清除 TDC/EDC 基线声明。",
+  "settings.baseline_invalid": "TDC/EDC 基线至少要填一项，取值 1–500 A。",
   "settings.baseline_hint": "TDC/EDC 没有硬件回读通道：这里声明的是请求值，固件是否折算或钳制无法确认；整机重启后自动清空。",
   "shell.show": "显示主窗口",
   "shell.exit": "退出",
