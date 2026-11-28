@@ -16,7 +16,18 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
 {
     private const int Pid = 7777;
 
+    /// <summary>可推进的时钟：退避按 2/4/8… 秒排期，测试里不能真的等。</summary>
+    private sealed class ManualClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 11, 29, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan delta) => _now += delta;
+    }
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"zentwik-enforce-{Guid.NewGuid():N}");
+    private readonly ManualClock _clock = new();
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeProcessScheduler _scheduler = null!;
@@ -34,7 +45,8 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
             new FakeCpuTuningProvider(4),
             new FakePowerPolicyService(),
             _scheduler,
-            _log);
+            _log,
+            clock: _clock);
     }
 
     public Task DisposeAsync()
@@ -75,6 +87,31 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
         await ApplyAsync(null, "0-3", "sets-plan");
 
         Assert.Contains(Pid, _scheduler.ClearedAffinity);
+    }
+
+    [Fact]
+    public async Task Failing_Write_Backs_Off_Instead_Of_Hammering_Every_Tick()
+    {
+        // 先成功应用一次：Enforce 只接管 LastApply 为 Applied/Partial 的方案。
+        await ApplyAsync("0xF", null, "mask-plan");
+        var baseline = _scheduler.ApplyAttempts;
+
+        // 进程被外部改回宽掩码（漂移），且此后写入一律被拒（模拟受保护进程）。
+        _scheduler.SetProcessState(Pid, cpuMask: "0x3");
+        _scheduler.FailWrites = true;
+
+        await _plans.EnforceSchedulingAsync(null);
+        var afterFirst = _scheduler.ApplyAttempts;
+        Assert.Equal(baseline + 1, afterFirst);
+
+        // 未到 2 秒：本轮应被退避跳过，不再打一次失败。
+        await _plans.EnforceSchedulingAsync(null);
+        Assert.Equal(afterFirst, _scheduler.ApplyAttempts);
+
+        // 过了 2 秒才允许再试。
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        await _plans.EnforceSchedulingAsync(null);
+        Assert.Equal(afterFirst + 1, _scheduler.ApplyAttempts);
     }
 
     [Fact]
