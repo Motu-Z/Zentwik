@@ -355,6 +355,11 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         return ExitCodes.Ok;
     }
 
+    /// <summary>拉高被拦时的提示。命令行的输出不参与界面本地化，与其余 CLI 文案一致用中文。</summary>
+    private const string RaiseHint =
+        "提示：确认要把电流墙抬到基准之上，再加 --allow-raise 重试。"
+        + "本工具没有电流回读通道，无法确认写入值是否生效，也不做供电/散热裕量校验，后果自负。";
+
     private static string DescribeBaseline(PowerLimitStateDto state) =>
         state.BaselineTdcAmps is null && state.BaselineEdcAmps is null
             ? "(未声明；这两项无回读通道)"
@@ -362,7 +367,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> PowerLimitSetAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe", "--fast", "--slow", "--tdc", "--edc");
+        args.EnsureOnly("--pipe", "--fast", "--slow", "--tdc", "--edc", "--allow-raise");
         var fast = OptionalLimit("--fast", PowerLimitBounds.MinWatts, PowerLimitBounds.MaxWatts, "W");
         var slow = OptionalLimit("--slow", PowerLimitBounds.MinWatts, PowerLimitBounds.MaxWatts, "W");
         var tdc = OptionalLimit("--tdc", PowerLimitBounds.MinAmps, PowerLimitBounds.MaxAmps, "A");
@@ -373,7 +378,20 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             throw new CliUsageException("powerlimit set 需要至少一项：--fast / --slow / --tdc / --edc。");
         }
 
-        var result = await connection.ApplyPowerLimitsAsync(new PowerLimitApplyRequest(fast, slow, tdc, edc), ct);
+        PowerLimitApplyDto result;
+        try
+        {
+            result = await connection.ApplyPowerLimitsAsync(
+                new PowerLimitApplyRequest(fast, slow, tdc, edc, args.Flag("--allow-raise")),
+                ct);
+        }
+        catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+        {
+            output.Error(ex.Code, ex.Detail ?? ex.Message);
+            Console.Error.WriteLine(RaiseHint);
+            return ExitCodes.Failed;
+        }
+
         output.JsonValue(result, ZentwikJson.Default.PowerLimitApplyDto);
 
         if (output.Json)
@@ -675,9 +693,21 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> PlanApplyAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe");
+        args.EnsureOnly("--pipe", "--allow-raise");
         var id = args.Positional(2, "plan id");
-        var result = await connection.ApplyPlanAsync(id, ct);
+
+        PlanApplyResultDto result;
+        try
+        {
+            result = await connection.ApplyPlanAsync(id, args.Flag("--allow-raise"), ct);
+        }
+        catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+        {
+            output.Error(ex.Code, ex.Detail ?? ex.Message);
+            Console.Error.WriteLine(RaiseHint);
+            return ExitCodes.Failed;
+        }
+
         output.JsonValue(result, ZentwikJson.Default.PlanApplyResultDto);
 
         if (!output.Json)

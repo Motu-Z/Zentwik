@@ -35,6 +35,34 @@ public sealed class MonitorFormatTests
     [InlineData("zh-CN")]
     [InlineData("zh-TW")]
     [InlineData("en-US")]
+    public void Raise_Warning_Keys_Exist_And_Format(string culture)
+    {
+        var catalog = LocalizationCatalog.CreateDefault();
+        catalog.CurrentCulture = culture;
+
+        Assert.False(string.IsNullOrWhiteSpace(catalog["power.limits.raise_title"]));
+        Assert.False(string.IsNullOrWhiteSpace(catalog["power.limits.raise_warning"]));
+        Assert.False(string.IsNullOrWhiteSpace(catalog["power.limits.raise_cancelled"]));
+
+        // 三个原因模板都要能吃下「字段名 / 请求值 / 基准值」三种参数。
+        var shadow = string.Format(CultureInfo.CurrentCulture, catalog["power.limits.raise_reason_shadow"], "TDC", 120, 108);
+        Assert.Contains("120", shadow);
+        Assert.Contains("108", shadow);
+
+        var fused = string.Format(CultureInfo.CurrentCulture, catalog["power.limits.raise_reason_fused"], "TDC", 200, 180);
+        Assert.Contains("200", fused);
+
+        var none = string.Format(CultureInfo.CurrentCulture, catalog["power.limits.raise_reason_none"], "EDC", 50);
+        Assert.Contains("50", none);
+
+        var plan = string.Format(CultureInfo.CurrentCulture, catalog["power.limits.raise_plan_detail"], "pl:tdc=120A");
+        Assert.Contains("pl:tdc=120A", plan);
+    }
+
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("zh-TW")]
+    [InlineData("en-US")]
     public void Monitor_And_Process_Captions_Exist(string culture)
     {
         var catalog = LocalizationCatalog.CreateDefault();

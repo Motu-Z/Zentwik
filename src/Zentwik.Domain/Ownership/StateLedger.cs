@@ -134,9 +134,13 @@ public sealed class StateLedger
             // 本方仍持有时沿用最初前值，避免链式恢复丢失基线；
             // 所有权已释放（回退/失败）则以本次读到的实际值为新基线，不能用陈旧快照覆盖用户此后的改动。
             var stillHeld = existing.Status is LedgerStatus.Applied or LedgerStatus.Unknown;
+
+            // 上一轮的实际值属于上一轮的写入：所有权已释放时不能带进新周期，
+            // 否则「无回读项」会把上一轮回退值当成本次结果报出去。
             _entries[target] = existing with
             {
                 PreviousValue = stillHeld || currentValue is null ? existing.PreviousValue : currentValue,
+                ActualValue = stillHeld ? existing.ActualValue : null,
                 DesiredValue = desiredValue,
                 PlanId = planId ?? existing.PlanId,
                 Source = source,

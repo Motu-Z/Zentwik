@@ -116,15 +116,29 @@ public sealed class PlanCoordinator
         string planId,
         string source,
         int priority,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowRaise = false)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var plan = FindPlan(planId);
+
+            // 显式入口（plans.apply）被拦就整条拒绝；场景触发不能弹窗，改由 ApplyCpu 把该项记 Skipped。
+            if (plan is CpuTuningPlan { PowerLimits: { } requestedLimits }
+                && !allowRaise
+                && !source.StartsWith("scene:", StringComparison.Ordinal))
+            {
+                var raise = CheckPowerLimitRaise(requestedLimits);
+                if (!raise.Allowed)
+                {
+                    throw new CoreException(ErrorCodes.PowerLimitRaiseConfirm, raise.Reason ?? "拉高电流墙需要显式确认。");
+                }
+            }
+
             var (targets, error) = plan switch
             {
-                CpuTuningPlan cpu => ApplyCpu(cpu, source, priority),
+                CpuTuningPlan cpu => ApplyCpu(cpu, source, priority, allowRaise),
                 PowerPlan power => ApplyPower(power, source, priority),
                 SchedulingPlan scheduling => ApplyScheduling(scheduling, source, priority),
                 _ => (Array.Empty<TargetOutcome>(), "未知方案类型。"),
@@ -274,6 +288,17 @@ public sealed class PlanCoordinator
             foreach (var entry in candidates)
             {
                 var equivalent = EquivalentFor(entry.Target);
+
+                // TDC/EDC 没有回读通道：核对只能记未知，不能判失败。
+                // 显式挡在这里，避免将来 ReadTarget 返回影子值时悄悄走到「重写失败」。
+                if (IsUnverifiedPowerLimit(entry.Target))
+                {
+                    _ledger.MarkUnknown(entry.Target, "该通道无回读，无法核对是否仍然生效。");
+                    unknown++;
+                    details.Add($"{entry.Target}: 无回读通道，未核对");
+                    continue;
+                }
+
                 var actual = ReadTarget(entry.Target, offsets);
                 if (actual is null)
                 {
@@ -960,7 +985,8 @@ public sealed class PlanCoordinator
     private (IReadOnlyList<TargetOutcome> Targets, string? Error) ApplyCpu(
         CpuTuningPlan plan,
         string source,
-        int priority)
+        int priority,
+        bool allowRaise)
     {
         var outcomes = new List<TargetOutcome>();
         var hasCo = CurveOptimizerConfig.HasAnyCo(plan);
@@ -1236,7 +1262,7 @@ public sealed class PlanCoordinator
 
         if (plan.PowerLimits is { } powerLimits)
         {
-            outcomes.AddRange(ApplyPowerLimits(plan, powerLimits, source, priority));
+            outcomes.AddRange(ApplyPowerLimits(plan, powerLimits, source, priority, allowRaise));
         }
 
         return (outcomes, outcomes.Count == 0 ? "方案没有核、FMax、Intel 电压偏移或功耗墙配置。" : null);
@@ -1255,7 +1281,8 @@ public sealed class PlanCoordinator
         CpuTuningPlan plan,
         PowerLimitRequest limits,
         string source,
-        int priority)
+        int priority,
+        bool allowRaise)
     {
         if (limits.IsEmpty)
         {
@@ -1301,17 +1328,40 @@ public sealed class PlanCoordinator
 
         // TDC/EDC 没有 PM 表读数：只有用户声明过基线才有前值，否则账本记 null、回退如实报「无基线」。
         var shadow = CurrentBaseline();
+        var skipped = new List<TargetOutcome>(2);
+
         if (limits.TdcAmps is int tdc)
         {
-            wanted.Add(("cpu.power.limit.tdc", "tdc", tdc, FormatInt(shadow?.TdcAmps)));
+            if (RaiseBlocked("tdc", tdc, allowRaise) is { } blockedTdc)
+            {
+                skipped.Add(blockedTdc);
+            }
+            else
+            {
+                wanted.Add(("cpu.power.limit.tdc", "tdc", tdc, FormatInt(shadow?.TdcAmps)));
+            }
         }
 
         if (limits.EdcAmps is int edc)
         {
-            wanted.Add(("cpu.power.limit.edc", "edc", edc, FormatInt(shadow?.EdcAmps)));
+            if (RaiseBlocked("edc", edc, allowRaise) is { } blockedEdc)
+            {
+                skipped.Add(blockedEdc);
+            }
+            else
+            {
+                wanted.Add(("cpu.power.limit.edc", "edc", edc, FormatInt(shadow?.EdcAmps)));
+            }
         }
 
-        var outcomes = new List<TargetOutcome>(wanted.Count);
+        var outcomes = new List<TargetOutcome>(wanted.Count + skipped.Count);
+        outcomes.AddRange(skipped);
+
+        if (wanted.Count == 0)
+        {
+            return outcomes;
+        }
+
         var acquired = new List<(string Target, string Key, int Value, string? Previous)>(wanted.Count);
 
         foreach (var item in wanted)
@@ -1573,6 +1623,97 @@ public sealed class PlanCoordinator
         await _store.UpdateAsync(document => document with { PowerLimitBaseline = null }, ct).ConfigureAwait(false);
         _log.Info("检测到整机重启：TDC/EDC 影子基线已清空（固件已复位，旧基线不再有效）。");
         return true;
+    }
+
+    /// <summary>
+    /// TDC/EDC 拉高判定：影子基线 → 出厂熔断（仅 TDC 有）→ 无基准。
+    /// 拉低与持平直接放行；拉高或无法判断基准时需要调用方显式确认。
+    /// </summary>
+    /// <remarks>
+    /// 基准是「我们认为当前是多少」，不是安全线：熔断值是芯片硬件上限，声明基线是用户自己填的。
+    /// 判定只拦「明显是往上加」的情况，不能替代供电与散热裕量评估。
+    /// </remarks>
+    public PowerLimitRaiseCheck CheckPowerLimitRaise(PowerLimitRequest limits)
+    {
+        FusedPowerLimits? fused = null;
+        var fusedRead = false;
+
+        if (limits.TdcAmps is int tdc)
+        {
+            if (CurrentBaseline()?.TdcAmps is int shadowTdc)
+            {
+                if (tdc > shadowTdc)
+                {
+                    return new PowerLimitRaiseCheck(false, "tdc", tdc, shadowTdc, "shadow",
+                        $"请求 TDC {tdc} A 高于声明基线 {shadowTdc} A。");
+                }
+            }
+            else
+            {
+                if (!fusedRead)
+                {
+                    fusedRead = true;
+                    fused = _powerLimits is not null && _powerLimits.TryReadFusedPowerLimits(out var read, out _)
+                        ? read
+                        : null;
+                }
+
+                if (fused?.TdcAmps is int fusedTdc)
+                {
+                    if (tdc > fusedTdc)
+                    {
+                        return new PowerLimitRaiseCheck(false, "tdc", tdc, fusedTdc, "fused",
+                            $"请求 TDC {tdc} A 高于出厂熔断 {fusedTdc} A（熔断值是芯片硬件上限，不是散热安全线）。");
+                    }
+                }
+                else
+                {
+                    return new PowerLimitRaiseCheck(false, "tdc", tdc, null, "none",
+                        $"未声明 TDC 基线且读不到熔断值，无法判断 {tdc} A 是否属于拉高。");
+                }
+            }
+        }
+
+        if (limits.EdcAmps is int edc)
+        {
+            if (CurrentBaseline()?.EdcAmps is int shadowEdc)
+            {
+                if (edc > shadowEdc)
+                {
+                    return new PowerLimitRaiseCheck(false, "edc", edc, shadowEdc, "shadow",
+                        $"请求 EDC {edc} A 高于声明基线 {shadowEdc} A。");
+                }
+            }
+            else
+            {
+                // 0xD9 是 SOC TDC、0xDB 是 VDD TDC，没有 VDD EDC 熔断命令：EDC 只能靠声明基线。
+                return new PowerLimitRaiseCheck(false, "edc", edc, null, "none",
+                    $"未声明 EDC 基线（该平台没有 EDC 熔断读数），无法判断 {edc} A 是否属于拉高。");
+            }
+        }
+
+        return new PowerLimitRaiseCheck(true, null, null, null, null, null);
+    }
+
+    /// <summary>被拦时返回一条 Skipped 结果；放行返回 null。</summary>
+    private TargetOutcome? RaiseBlocked(string field, int value, bool allowRaise)
+    {
+        if (allowRaise)
+        {
+            return null;
+        }
+
+        var single = field == "tdc"
+            ? new PowerLimitRequest(null, null, value, null)
+            : new PowerLimitRequest(null, null, null, value);
+        var check = CheckPowerLimitRaise(single);
+        if (check.Allowed)
+        {
+            return null;
+        }
+
+        var target = field == "tdc" ? "cpu.power.limit.tdc" : "cpu.power.limit.edc";
+        return new TargetOutcome(target, null, FormatInt(value), null, LedgerStatus.Skipped, check.Reason);
     }
 
     private static TargetOutcome PowerLimitSkipped(string reason) =>
@@ -2457,6 +2598,18 @@ public sealed class PlanCoordinator
             document => document with { Ledger = [.. _ledger.Entries], PowerLimitBaseline = _powerBaseline },
             ct);
 }
+/// <summary>
+/// TDC/EDC 拉高判定结果。<c>Reason</c> 给 CLI/日志；界面用结构字段拼三语文案。
+/// <c>ReferenceSource</c>：shadow（声明基线）/ fused（出厂熔断）/ none（无基准）。
+/// </summary>
+public sealed record PowerLimitRaiseCheck(
+    bool Allowed,
+    string? Field,
+    int? Requested,
+    int? Reference,
+    string? ReferenceSource,
+    string? Reason);
+
 /// <summary>系统恢复后的核对结果：确认、重写、用户接管与无法确认分别计数。</summary>
 public sealed record ResumeReconcileResult(
     int Verified,

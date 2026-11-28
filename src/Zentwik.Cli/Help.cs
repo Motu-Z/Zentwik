@@ -12,7 +12,8 @@ public static class Help
 
                       list                        列出方案
                       show <id>                   查看方案详情
-                      apply <id>                  应用方案并回读校验
+                      apply <id> [--allow-raise]  应用方案并回读校验
+                                                  含 TDC/EDC 且高于基准时须加 --allow-raise
                       revert <id>                 回退方案写入
                       delete <id>                 删除方案（被场景引用时拒绝）
                       save --file <path|->        从 JSON 保存方案
@@ -113,11 +114,13 @@ public static class Help
 
                       get                         读取当前生效上限与出厂熔断值
                       set --fast <W> --slow <W>   写入功耗上限，至少给一项
-                          [--tdc <A>] [--edc <A>]
+                          [--tdc <A>] [--edc <A>] [--allow-raise]
+                                                  TDC/EDC 高于基准时须加 --allow-raise
                       baseline --tdc <A> --edc <A> 声明 TDC/EDC 基线（请求值，非回读值）
                           [--clear]               清除已声明的基线
 
-                    当前值来自 PM 表；FAST/SLOW 写入后回读校验，TDC/EDC 无回读通道，只表示 SMU 已接受。
+                    当前值来自 PM 表；FAST/SLOW 写入后回读校验，TDC/EDC 无回读通道，只表示 SMU 已接受命令，
+                    无法确认值是否生效。把 TDC/EDC 抬到声明基线/熔断值之上需要 --allow-raise 显式确认。
                     请求值与回读值不符时两个数都会列出：固件可能把写入值折算成 CPU 份额，以回读值为准。
                     需先启用可选组件：zentwik modules enable power-limits
                     """);

@@ -233,6 +233,14 @@ public sealed class MainForm : Form
         _catalog = catalog;
         _autoConnect = autoConnect;
 
+        // 拉高电流墙的确认框：服务端返回错误码后才弹，与按钮绑定时的一次性确认（BindWithConfirm）不是一回事。
+        _vm.RaiseConfirmation = detail => MessageBox.Show(
+            this,
+            detail,
+            _catalog["power.limits.raise_title"],
+            MessageBoxButtons.OKCancel,
+            MessageBoxIcon.Warning) == DialogResult.OK;
+
         SuspendLayout();
 
         Text = "Zentwik";

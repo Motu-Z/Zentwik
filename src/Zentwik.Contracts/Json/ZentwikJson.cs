@@ -59,6 +59,7 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(PowerLimitStateDto))]
 [JsonSerializable(typeof(PowerLimitApplyRequest))]
 [JsonSerializable(typeof(PowerLimitBaselineRequest))]
+[JsonSerializable(typeof(PlanApplyRequest))]
 [JsonSerializable(typeof(PowerLimitBaseline))]
 [JsonSerializable(typeof(PowerLimitWriteDto[]))]
 [JsonSerializable(typeof(PowerLimitApplyDto))]

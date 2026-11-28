@@ -112,6 +112,9 @@ public sealed record EmptyPayload;
 
 public sealed record IdRequest(string Id);
 
+/// <summary>方案应用请求。AllowRaise 只对含 TDC/EDC 的 CPU 调校方案有意义。</summary>
+public sealed record PlanApplyRequest(string Id, bool AllowRaise = false);
+
 public sealed record LogRequest(int Limit);
 
 /// <summary>
@@ -218,7 +221,13 @@ public sealed record PowerLimitStateDto(
 public sealed record PowerLimitBaselineRequest(int? TdcAmps, int? EdcAmps);
 
 /// <summary>功耗墙写入请求，null 表示该项不改；功率 W、电流 A。</summary>
-public sealed record PowerLimitApplyRequest(int? FastWatts, int? SlowWatts, int? TdcAmps, int? EdcAmps);
+/// <summary>AllowRaise 为真表示调用方已确认「把 TDC/EDC 抬到基准之上」的风险。</summary>
+public sealed record PowerLimitApplyRequest(
+    int? FastWatts,
+    int? SlowWatts,
+    int? TdcAmps,
+    int? EdcAmps,
+    bool AllowRaise = false);
 
 public sealed record PowerLimitWriteDto(string Item, int Requested, int? Actual, string State, string? Detail);
 

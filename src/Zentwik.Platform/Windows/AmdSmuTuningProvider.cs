@@ -407,9 +407,14 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
 
     private void WriteLimit(uint message, string key, string label, int requested, int wireValue, List<PowerLimitWrite> items)
     {
-        if (TrySend(message, [wireValue], new long[MaxArgs], out var error))
+        if (TrySend(message, [wireValue], new long[MaxArgs], out var error, out _))
         {
-            items.Add(new PowerLimitWrite(key, requested, null, PowerLimitWriteState.Accepted, $"{label} 命令已接受，等待回读。"));
+            // 响应码 OK 只表示邮箱收下了命令。FAST/SLOW 还有 PM 表回读，TDC/EDC 没有——
+            // 后者不能写成「等待回读」，更不能用「已生效」。
+            var detail = key is "fast" or "slow"
+                ? $"{label} 命令已接受，等待回读。"
+                : $"{label} 命令已接受，无回读通道无法确认值生效。";
+            items.Add(new PowerLimitWrite(key, requested, null, PowerLimitWriteState.Accepted, detail));
             return;
         }
 
@@ -974,9 +979,18 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         true,
         false);
 
-    private bool TrySend(uint message, ReadOnlySpan<long> args, long[] result, out string? error)
+    private bool TrySend(uint message, ReadOnlySpan<long> args, long[] result, out string? error) =>
+        TrySend(message, args, result, out error, out _);
+
+    /// <summary>
+    /// 发送一条 SMU 命令。<paramref name="win32Code"/> 是 PawnIO 把 SMU 响应码转成的 Win32 错误码：
+    /// 31 = 0xFF 执行失败、87 = 0xFE 不支持、1359 = 0xFD 前置条件未满足、170 = 0xFC 暂忙、121 = 超时。
+    /// 成功时 <c>output[0]</c> 只是 ARG0 回显，不是响应码，不要拿它判断结果。
+    /// </summary>
+    private bool TrySend(uint message, ReadOnlySpan<long> args, long[] result, out string? error, out int win32Code)
     {
         error = null;
+        win32Code = 0;
         if (_session is null)
         {
             error = "SMU 会话未建立。";
@@ -1001,6 +1015,7 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
             var output = new long[MaxArgs];
             if (!_session.Execute(FunctionSendCommand, input, output, out var code))
             {
+                win32Code = code;
                 error = DescribeFailure(message, code);
                 return false;
             }
@@ -1074,9 +1089,10 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         var meaning = code switch
         {
             31 => "模块转述 SMU 返回 0xFF（命令执行失败）",
+            87 => "模块转述 SMU 返回 0xFE（命令不被该平台或邮箱支持）",
             170 => "模块转述 SMU 返回 0xFC（暂忙）",
             121 => "SMU 未在超时内应答",
-            1359 => "驱动报告已有在途操作（ERROR_ALREADY_EXISTS），稍后重试可恢复",
+            1359 => "模块转述 SMU 返回 0xFD（前置条件未满足；Win32 名 ERROR_INTERNAL_ERROR）",
             _ => "驱动返回错误",
         };
 

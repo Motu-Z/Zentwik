@@ -37,6 +37,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _baselineTdcInput = string.Empty;
     private string _baselineEdcInput = string.Empty;
     private string _baselineSummary = string.Empty;
+    private PowerLimitStateDto? _lastLimits;
     private string _doctorSummary = "—";
 
     private double _cpuPercent;
@@ -274,6 +275,12 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         get => _powerLimitsSummary;
         private set => Set(ref _powerLimitsSummary, value);
     }
+
+    /// <summary>
+    /// 拉高电流墙的确认回调。由视图层注入（弹系统警告框），视图模型不引用控件类型。
+    /// 参数是服务端给出的原因文本，返回 true 表示用户确认自担风险。
+    /// </summary>
+    public Func<string, bool>? RaiseConfirmation { get; set; }
 
     /// <summary>TDC/EDC 声明基线：输入的是请求值，不是回读值。</summary>
     public string BaselineTdcInput
@@ -928,6 +935,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 var pm = $"STAPM {FormatWatts(limits.StapmWatts)} / FAST {FormatWatts(limits.FastWatts)} / SLOW {FormatWatts(limits.SlowWatts)}";
                 var fused = $"Fused FAST {FormatWatts(limits.FusedFastWatts)} / SLOW {FormatWatts(limits.FusedSlowWatts)} / TDC {FormatAmps(limits.FusedTdcAmps)}";
                 PowerLimitsSummary = $"{pm}  |  {fused}{sim}";
+                _lastLimits = limits;
                 UpdateBaselineSummary(limits);
             }, null);
         }
@@ -1024,6 +1032,76 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 用本地化文案拼「为什么被拦」。基准与熔断值取自最近一次读取的状态，
+    /// 服务端才是权威判定；这里只负责让用户看懂要确认什么。
+    /// </summary>
+    private string BuildRaiseMessage(int? tdc, int? edc)
+    {
+        var state = _lastLimits;
+        var lines = new List<string>(2);
+
+        if (RaiseReason("TDC", tdc, state?.BaselineTdcAmps, state?.FusedTdcAmps) is { } tdcReason)
+        {
+            lines.Add(tdcReason);
+        }
+
+        if (RaiseReason("EDC", edc, state?.BaselineEdcAmps, null) is { } edcReason)
+        {
+            lines.Add(edcReason);
+        }
+
+        lines.Add(string.Empty);
+        lines.Add(T("power.limits.raise_warning"));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private string? RaiseReason(string field, int? requested, int? baseline, int? fused)
+    {
+        if (requested is not int value)
+        {
+            return null;
+        }
+
+        if (baseline is int reference)
+        {
+            return value > reference ? T("power.limits.raise_reason_shadow", field, value, reference) : null;
+        }
+
+        if (fused is int fusedLimit)
+        {
+            return value > fusedLimit ? T("power.limits.raise_reason_fused", field, value, fusedLimit) : null;
+        }
+
+        return T("power.limits.raise_reason_none", field, value);
+    }
+
+    /// <summary>
+    /// 方案应用的确认文案。方案里的 TDC/EDC 值不在 PlanRow 里，直接用服务端给出的原因，
+    /// 后面仍接本地化的风险说明。
+    /// </summary>
+    private string BuildRaiseMessageForPlan(string planId)
+    {
+        var detail = Plans.FirstOrDefault(plan => plan.Id == planId)?.Caption;
+        var head = string.IsNullOrWhiteSpace(detail)
+            ? T("power.limits.raise_title")
+            : string.Format(CultureInfo.CurrentCulture, T("power.limits.raise_plan_detail"), detail);
+        return head + Environment.NewLine + Environment.NewLine + T("power.limits.raise_warning");
+    }
+
+    /// <summary>在 UI 线程上弹确认框：服务端返回错误码时命令的续体可能在线程池上。</summary>
+    private bool ConfirmRaise(string detail)
+    {
+        if (RaiseConfirmation is not { } confirm)
+        {
+            return false;
+        }
+
+        var confirmed = false;
+        _ui.Send(_ => confirmed = confirm(detail), null);
+        return confirmed;
+    }
+
     private async Task ApplyPowerLimitsAsync()
     {
         var connection = _connection;
@@ -1044,7 +1122,26 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 throw new ArgumentException(T("error.power_limits_empty"));
             }
 
-            var result = await connection.ApplyPowerLimitsAsync(new PowerLimitApplyRequest(fast, slow, tdc, edc), _cts.Token).ConfigureAwait(false);
+            PowerLimitApplyDto result;
+            try
+            {
+                result = await connection
+                    .ApplyPowerLimitsAsync(new PowerLimitApplyRequest(fast, slow, tdc, edc), _cts.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+            {
+                if (!ConfirmRaise(BuildRaiseMessage(tdc, edc)))
+                {
+                    _ui.Post(_ => ShowNotice(T("power.limits.raise_cancelled"), isError: true), null);
+                    return;
+                }
+
+                result = await connection
+                    .ApplyPowerLimitsAsync(new PowerLimitApplyRequest(fast, slow, tdc, edc, AllowRaise: true), _cts.Token)
+                    .ConfigureAwait(false);
+            }
+
             await ReadPowerLimitsCoreAsync(connection, _cts.Token).ConfigureAwait(false);
 
             var hasError = !string.IsNullOrWhiteSpace(result.RejectedReason) || result.Items.Any(static i => i.State is "rejected");
@@ -1440,7 +1537,22 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
         try
         {
-            var result = await connection.ApplyPlanAsync(selected.Id, _cts.Token).ConfigureAwait(false);
+            PlanApplyResultDto result;
+            try
+            {
+                result = await connection.ApplyPlanAsync(selected.Id, allowRaise: false, _cts.Token).ConfigureAwait(false);
+            }
+            catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+            {
+                if (!ConfirmRaise(BuildRaiseMessageForPlan(selected.Id)))
+                {
+                    _ui.Post(_ => ShowNotice(T("power.limits.raise_cancelled"), isError: true), null);
+                    return;
+                }
+
+                result = await connection.ApplyPlanAsync(selected.Id, allowRaise: true, _cts.Token).ConfigureAwait(false);
+            }
+
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice($"{result.PlanId} ({result.State}): {result.Outcome}", isError: result.State is "failed");
         }

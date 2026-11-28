@@ -206,8 +206,13 @@ public sealed class AgentConnection : IAsyncDisposable
         await InvokeAsync(Ops.PlansDelete, new IdRequest(id), ZentwikJson.Default.IdRequest, ZentwikJson.Default.Boolean, ct)
             .ConfigureAwait(false);
 
-    public async Task<PlanApplyResultDto> ApplyPlanAsync(string id, CancellationToken ct = default) =>
-        await InvokeAsync(Ops.PlansApply, new IdRequest(id), ZentwikJson.Default.IdRequest, ZentwikJson.Default.PlanApplyResultDto, ct)
+    public async Task<PlanApplyResultDto> ApplyPlanAsync(string id, bool allowRaise = false, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.PlansApply,
+                new PlanApplyRequest(id, allowRaise),
+                ZentwikJson.Default.PlanApplyRequest,
+                ZentwikJson.Default.PlanApplyResultDto,
+                ct)
             .ConfigureAwait(false);
 
     public async Task<PlanApplyResultDto> RevertPlanAsync(string id, CancellationToken ct = default) =>

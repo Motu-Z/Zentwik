@@ -202,8 +202,10 @@ internal sealed class AgentSession : IAsyncDisposable
 
             case Ops.PlansApply:
             {
-                var id = RequirePayload(request, ZentwikJson.Default.IdRequest).Id;
-                var outcome = await _server.Plans.ApplyAsync(id, $"plan:{id}", int.MaxValue - 1, ct).ConfigureAwait(false);
+                var body = RequirePayload(request, ZentwikJson.Default.PlanApplyRequest);
+                var outcome = await _server.Plans
+                    .ApplyAsync(body.Id, $"plan:{body.Id}", int.MaxValue - 1, ct, body.AllowRaise)
+                    .ConfigureAwait(false);
                 return Ok(request, JsonSerializer.SerializeToElement(ToDto(outcome), ZentwikJson.Default.PlanApplyResultDto));
             }
 
@@ -409,6 +411,15 @@ internal sealed class AgentSession : IAsyncDisposable
                 if (PowerLimitBounds.Validate(limits) is { } invalid)
                 {
                     throw new CoreException(ErrorCodes.PowerLimitInvalid, invalid);
+                }
+
+                // 拉高 TDC/EDC 必须显式确认：整条请求拒绝，不是只跳过某一项。
+                var raise = _server.Plans.CheckPowerLimitRaise(limits);
+                if (!raise.Allowed && !body.AllowRaise)
+                {
+                    throw new CoreException(
+                        ErrorCodes.PowerLimitRaiseConfirm,
+                        raise.Reason ?? "拉高电流墙需要显式确认。");
                 }
 
                 var provider = PowerLimits();

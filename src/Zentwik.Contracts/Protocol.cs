@@ -111,6 +111,9 @@ public static class ErrorCodes
     public const string ModuleDisabled = "module.disabled";
 
     public const string PowerLimitRejected = "power.limit_rejected";
+
+    /// <summary>请求把 TDC/EDC 抬到基准之上（或没有基准）：需要调用方显式确认后重发。</summary>
+    public const string PowerLimitRaiseConfirm = "power.limit_raise_confirm";
     public const string PowerLimitInvalid = "power.limit_invalid";
     public const string PowerLimitUnsupported = "power.limit_unsupported";
 }
