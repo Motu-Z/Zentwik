@@ -82,6 +82,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _newPlanFMax = string.Empty;
     private string _newPlanIntelVoltage = string.Empty;
     private string _fMaxRangeHint = string.Empty;
+    private bool _isCurveShaperMode;
+    private bool _curveShaperSupported;
+    private string _curveShaperHint = string.Empty;
+    private int[] _curveShaperValues = new int[CurveShaperConfig.ValueCount];
 
     private bool _isCreateSceneOpen;
     private string _newSceneId = string.Empty;
@@ -554,6 +558,66 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         private set => Set(ref _fMaxRangeHint, value);
     }
 
+    /// <summary>
+    /// 方案表单的调校方式：true = Curve Shaper，false = Curve Optimizer。
+    /// 两者互斥（后端也会拒绝同时配置），切换时清空另一侧输入，避免带着脏值保存。
+    /// </summary>
+    public bool IsCurveShaperMode
+    {
+        get => _isCurveShaperMode;
+        set
+        {
+            if (!Set(ref _isCurveShaperMode, value))
+            {
+                return;
+            }
+
+            if (value)
+            {
+                NewPlanSpec = string.Empty;
+            }
+            else
+            {
+                CurveShaperValues = new int[CurveShaperConfig.ValueCount];
+            }
+        }
+    }
+
+    /// <summary>本机是否支持 Curve Shaper（0x84 探测结果）。</summary>
+    public bool CurveShaperSupported
+    {
+        get => _curveShaperSupported;
+        private set => Set(ref _curveShaperSupported, value);
+    }
+
+    /// <summary>Curve Shaper 的状态提示（不支持时的原因，或探测失败说明）。</summary>
+    public string CurveShaperHint
+    {
+        get => _curveShaperHint;
+        private set => Set(ref _curveShaperHint, value);
+    }
+
+    /// <summary>15 个待写入的值（行优先）。界面用 SetCurveShaperValue 逐格写入。</summary>
+    public int[] CurveShaperValues
+    {
+        get => _curveShaperValues;
+        // 数组按引用比较：SetCurveShaperValue 每次传新副本，变更才会触发通知。
+        private set => Set(ref _curveShaperValues, value);
+    }
+
+    public void SetCurveShaperValue(int tier, int band, int value)
+    {
+        var index = (tier * CurveShaperConfig.BandCount) + band;
+        if (index < 0 || index >= _curveShaperValues.Length || _curveShaperValues[index] == value)
+        {
+            return;
+        }
+
+        var copy = (int[])_curveShaperValues.Clone();
+        copy[index] = value;
+        CurveShaperValues = copy;
+    }
+
     /// <summary>Intel 电压偏移（mV）。空表示不改；范围由后端校验。</summary>
     public string NewPlanIntelVoltage
     {
@@ -751,8 +815,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         var amdTuning = await connection.ReadTuningAsync(ct).ConfigureAwait(false);
         var intelTuning = await connection.ReadIntelTuningAsync(ct).ConfigureAwait(false);
 
-        // 顺手取一次 FMax 窗口（服务端按会话缓存），只用于输入框提示，失败静默。
+        // 顺手取一次 FMax 窗口与 Curve Shaper 支持情况（服务端按会话缓存），只用于表单提示，失败静默。
         await LoadFMaxRangeHintAsync(connection, ct).ConfigureAwait(false);
+        await LoadCurveShaperSupportAsync(connection, ct).ConfigureAwait(false);
 
         _ui.Post(_ =>
         {
@@ -1029,6 +1094,30 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
         {
             _ui.Post(_ => FMaxRangeHint = string.Empty, null);
+        }
+    }
+
+    /// <summary>
+    /// 取一次 Curve Shaper 支持情况：不支持时表单把 CS 选项置灰，不弹错误、不影响 CO/FMax。
+    /// </summary>
+    private async Task LoadCurveShaperSupportAsync(AgentConnection connection, CancellationToken ct)
+    {
+        try
+        {
+            var cs = await connection.ProbeCurveShaperAsync(ct).ConfigureAwait(false);
+            _ui.Post(_ =>
+            {
+                CurveShaperSupported = cs.Supported;
+                CurveShaperHint = cs.Supported ? string.Empty : (cs.Detail ?? T("plans.cs_unsupported"));
+            }, null);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ =>
+            {
+                CurveShaperSupported = false;
+                CurveShaperHint = string.Empty;
+            }, null);
         }
     }
 
@@ -1597,6 +1686,33 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             case "cpuTuning":
             {
+                // CS 与 CO 互斥：选了 Curve Shaper 就完全忽略核心配置串，不去解析它。
+                if (IsCurveShaperMode)
+                {
+                    var csValues = (int[])CurveShaperValues.Clone();
+                    for (var i = 0; i < csValues.Length; i++)
+                    {
+                        if (!CurveOptimizerBounds.IsWithinL2(csValues[i]))
+                        {
+                            throw new ArgumentException(T("error.plan.cs_range", i + 1));
+                        }
+                    }
+
+                    return new CpuTuningPlan
+                    {
+                        Id = id,
+                        Name = name,
+                        CurveShaper = new CurveShaperConfig { Values = csValues },
+                        FMaxLimitMhz = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer")),
+                        IntelVoltageOffsetMillivolts = ParseOptionalInteger(
+                            NewPlanIntelVoltage,
+                            T("plans.intel_voltage"),
+                            T("error.plan.intel_voltage_integer")),
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    };
+                }
+
                 int? defaultCo = null;
                 var ccdOffsets = new Dictionary<int, int>();
                 var cores = new List<CoreTuning>();

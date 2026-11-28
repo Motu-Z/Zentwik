@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows.Forms;
 using System.Windows.Input;
 using Zentwik.Desktop.Services;
+using Zentwik.Domain.Plans;
 using Zentwik.Desktop.ViewModels;
 using Zentwik.Localization;
 
@@ -90,6 +91,19 @@ public sealed class MainForm : Form
     private readonly Label _planIdCaption = Caption();
     private readonly Label _planNameCaption = Caption();
     private readonly Label _planSpecCaption = Caption();
+    private readonly RadioButton _planModeCo = new() { AutoSize = true };
+    private readonly RadioButton _planModeCs = new() { AutoSize = true };
+    private readonly TableLayoutPanel _planCsGrid = new()
+    {
+        Dock = DockStyle.Fill,
+        ColumnCount = 4,
+        RowCount = CurveShaperConfig.TierCount + 1,
+        AutoSize = true,
+    };
+
+    private readonly NumericUpDown[,] _planCsCells =
+        new NumericUpDown[CurveShaperConfig.TierCount, CurveShaperConfig.BandCount];
+
     private readonly Label _planFMaxCaption = Caption();
     private readonly TextBox _planFMaxBox = new() { Dock = DockStyle.Fill };
     private readonly Label _planIntelVoltageCaption = Caption();
@@ -414,19 +428,30 @@ public sealed class MainForm : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange([_applyPlanButton, _revertPlanButton, _deletePlanButton, _togglePlanFormButton]);
 
-        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7, AutoSize = true };
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9, AutoSize = true };
         form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddRow(form, 0, _planKindCaption, _planKindCombo);
-        AddRow(form, 1, _planIdCaption, _planIdBox);
-        AddRow(form, 2, _planNameCaption, _planNameBox);
-        AddRow(form, 3, _planSpecCaption, _planSpecBox);
-        AddRow(form, 4, _planFMaxCaption, _planFMaxBox);
-        AddRow(form, 5, _planIntelVoltageCaption, _planIntelVoltageBox);
+
+        // 调校方式：CO 与 CS 互斥，用一对单选切换，同一位置只显示对应那一行。
+        _planModeCo.Text = "CO";
+        _planModeCs.Text = "CS";
+        _planModeCo.Checked = true;
+        var modeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        modeRow.Controls.AddRange([_planModeCo, _planModeCs]);
+        form.Controls.Add(modeRow, 1, 1);
+
+        AddRow(form, 2, _planIdCaption, _planIdBox);
+        AddRow(form, 3, _planNameCaption, _planNameBox);
+        AddRow(form, 4, _planSpecCaption, _planSpecBox);
+        BuildCurveShaperGrid();
+        form.Controls.Add(_planCsGrid, 1, 5);
+        AddRow(form, 6, _planFMaxCaption, _planFMaxBox);
+        AddRow(form, 7, _planIntelVoltageCaption, _planIntelVoltageBox);
         form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var formButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         formButtons.Controls.AddRange([_savePlanButton, _cancelPlanButton]);
-        form.Controls.Add(formButtons, 1, 6);
+        form.Controls.Add(formButtons, 1, 8);
         _planFormBox.Controls.Add(form);
         _planForm.Controls.Add(_planFormBox);
 
@@ -906,6 +931,28 @@ public sealed class MainForm : Form
         _planIdBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanId = _planIdBox.Text; } };
         _planNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanName = _planNameBox.Text; } };
         _planSpecBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanSpec = _planSpecBox.Text; } };
+
+        _planModeCo.CheckedChanged += (_, _) =>
+        {
+            if (_syncing || !_planModeCo.Checked)
+            {
+                return;
+            }
+
+            _vm.IsCurveShaperMode = false;
+            SyncPlanForm();
+        };
+
+        _planModeCs.CheckedChanged += (_, _) =>
+        {
+            if (_syncing || !_planModeCs.Checked)
+            {
+                return;
+            }
+
+            _vm.IsCurveShaperMode = true;
+            SyncPlanForm();
+        };
         _planFMaxBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanFMax = _planFMaxBox.Text; } };
         _planIntelVoltageBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanIntelVoltage = _planIntelVoltageBox.Text; } };
 
@@ -1227,6 +1274,10 @@ public sealed class MainForm : Form
         _baselineTdcBox.Text = _vm.BaselineTdcInput;
         _baselineEdcBox.Text = _vm.BaselineEdcInput;
                 break;
+            case nameof(MainViewModel.CurveShaperSupported):
+            case nameof(MainViewModel.IsCurveShaperMode):
+                UpdatePlanFormVisibility();
+                break;
             case nameof(MainViewModel.FMaxRangeHint):
                 _planFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
                 break;
@@ -1315,14 +1366,74 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>FMax 与 Intel 电压只属于 CPU 调校方案，别的类型下隐藏（行高自动收成 0）。</summary>
+    /// <summary>5 频段 × 3 温段的原生数字框，范围与后端一致 [-50, +30]。</summary>
+    private void BuildCurveShaperGrid()
+    {
+        _planCsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (var band = 0; band < CurveShaperConfig.BandCount; band++)
+        {
+            _planCsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        }
+
+        for (var band = 0; band < CurveShaperConfig.BandCount; band++)
+        {
+            var header = new Label { AutoSize = true };
+            Register(header, band switch { 0 => "plans.cs_band_low", 1 => "plans.cs_band_medium", _ => "plans.cs_band_high" });
+            _planCsGrid.Controls.Add(header, band + 1, 0);
+        }
+
+        for (var tier = 0; tier < CurveShaperConfig.TierCount; tier++)
+        {
+            var caption = new Label { AutoSize = true };
+            Register(caption, "plans.cs_tier_" + tier);
+            _planCsGrid.Controls.Add(caption, 0, tier + 1);
+
+            for (var band = 0; band < CurveShaperConfig.BandCount; band++)
+            {
+                var cell = new NumericUpDown
+                {
+                    Minimum = -50,
+                    Maximum = 30,
+                    Width = 60,
+                    Value = 0,
+                };
+
+                var (tierIndex, bandIndex) = (tier, band);
+                cell.ValueChanged += (_, _) =>
+                {
+                    if (!_syncing)
+                    {
+                        _vm.SetCurveShaperValue(tierIndex, bandIndex, (int)cell.Value);
+                    }
+                };
+
+                _planCsCells[tier, band] = cell;
+                _planCsGrid.Controls.Add(cell, band + 1, tier + 1);
+            }
+        }
+    }
+
+    /// <summary>
+    /// FMax / Intel 电压 / Curve Shaper 只属于 CPU 调校方案；CO 与 CS 互斥，只显示当前选中的那一行。
+    /// </summary>
     private void UpdatePlanFormVisibility()
     {
-        var visible = string.Equals(_vm.NewPlanKind, "cpuTuning", StringComparison.Ordinal);
-        _planFMaxCaption.Visible = visible;
-        _planFMaxBox.Visible = visible;
-        _planIntelVoltageCaption.Visible = visible;
-        _planIntelVoltageBox.Visible = visible;
+        var cpu = string.Equals(_vm.NewPlanKind, "cpuTuning", StringComparison.Ordinal);
+        var cs = cpu && _vm.IsCurveShaperMode;
+
+        _planFMaxCaption.Visible = cpu;
+        _planFMaxBox.Visible = cpu;
+        _planIntelVoltageCaption.Visible = cpu;
+        _planIntelVoltageBox.Visible = cpu;
+
+        // 核心配置串属于 CO；选了 CS 就整行收起，避免两套输入同时可见。
+        _planSpecCaption.Visible = cpu && !cs;
+        _planSpecBox.Visible = cpu && !cs;
+
+        _planModeCo.Enabled = cpu;
+        _planModeCs.Enabled = cpu && _vm.CurveShaperSupported;
+        _planCsGrid.Visible = cs;
+        _planCsGrid.Enabled = cs && _vm.CurveShaperSupported;
     }
 
     private void SyncPlanForm()
@@ -1335,6 +1446,20 @@ public sealed class MainForm : Form
             if (_planSpecBox.Text != _vm.NewPlanSpec) { _planSpecBox.Text = _vm.NewPlanSpec; }
             if (_planFMaxBox.Text != _vm.NewPlanFMax) { _planFMaxBox.Text = _vm.NewPlanFMax; }
             if (_planIntelVoltageBox.Text != _vm.NewPlanIntelVoltage) { _planIntelVoltageBox.Text = _vm.NewPlanIntelVoltage; }
+
+            var csMode = _vm.IsCurveShaperMode;
+            if (_planModeCs.Checked != csMode) { _planModeCs.Checked = csMode; }
+            if (_planModeCo.Checked == csMode) { _planModeCo.Checked = !csMode; }
+
+            for (var tier = 0; tier < CurveShaperConfig.TierCount; tier++)
+            {
+                for (var band = 0; band < CurveShaperConfig.BandCount; band++)
+                {
+                    var cell = _planCsCells[tier, band];
+                    var value = _vm.CurveShaperValues[(tier * CurveShaperConfig.BandCount) + band];
+                    if (cell.Value != value) { cell.Value = value; }
+                }
+            }
             var index = _vm.PlanKinds.ToList().IndexOf(_vm.NewPlanKind);
             if (index >= 0 && _planKindCombo.SelectedIndex != index) { _planKindCombo.SelectedIndex = index; }
             UpdatePlanFormVisibility();

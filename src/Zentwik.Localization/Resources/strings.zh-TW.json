@@ -248,5 +248,15 @@
   "status.intel_tuning_detail": "電壓偏移 {0} mV · 睿頻 1C {1}x / 8C {2}x",
   "plans.summary.settings_count": "設定 {0} 項",
   "error.plan.fmax_integer": "FMax 必須是正整數（MHz）。",
-  "error.plan.intel_voltage_integer": "Intel 電壓偏移必須是整數（mV）。"
+  "error.plan.intel_voltage_integer": "Intel 電壓偏移必須是整數（mV）。",
+  "plans.cs_band_low": "低溫",
+  "plans.cs_band_medium": "中溫",
+  "plans.cs_band_high": "高溫",
+  "plans.cs_tier_0": "最低",
+  "plans.cs_tier_1": "低",
+  "plans.cs_tier_2": "中",
+  "plans.cs_tier_3": "高",
+  "plans.cs_tier_4": "最高",
+  "plans.cs_unsupported": "本機不支援 Curve Shaper。",
+  "error.plan.cs_range": "Curve Shaper 第 {0} 項超出允許範圍 [-50, +30]。"
 }

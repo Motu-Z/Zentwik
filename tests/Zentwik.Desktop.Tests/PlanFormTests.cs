@@ -108,6 +108,39 @@ public sealed class PlanFormTests
     }
 
     [Fact]
+    public void Curve_Shaper_Mode_Builds_Cs_Plan_Without_Co()
+    {
+        var viewModel = NewForm();
+        viewModel.NewPlanSpec = "0=-10";   // 先填 CO
+        viewModel.IsCurveShaperMode = true; // 切到 CS：CO 输入应被清空
+
+        viewModel.SetCurveShaperValue(0, 0, -5);
+        viewModel.SetCurveShaperValue(4, 2, 3);
+
+        var plan = Assert.IsType<CpuTuningPlan>(viewModel.BuildPlanFromForm());
+
+        Assert.NotNull(plan.CurveShaper);
+        Assert.Equal(CurveShaperConfig.ValueCount, plan.CurveShaper!.Values.Count);
+        Assert.Equal(-5, plan.CurveShaper[0, 0]);
+        Assert.Equal(3, plan.CurveShaper[4, 2]);
+        Assert.Null(plan.DefaultOffset);
+        Assert.Empty(plan.Cores);
+        Assert.Equal(string.Empty, viewModel.NewPlanSpec);
+    }
+
+    [Fact]
+    public void Switching_Back_To_Co_Clears_Curve_Shaper()
+    {
+        var viewModel = NewForm();
+        viewModel.IsCurveShaperMode = true;
+        viewModel.SetCurveShaperValue(1, 1, -20);
+
+        viewModel.IsCurveShaperMode = false;
+
+        Assert.All(viewModel.CurveShaperValues, static value => Assert.Equal(0, value));
+    }
+
+    [Fact]
     public void Switching_Plan_Kind_Clears_Cpu_Only_Inputs()
     {
         var viewModel = NewForm();

@@ -248,5 +248,15 @@
   "status.intel_tuning_detail": "voltage offset {0} mV · turbo 1C {1}x / 8C {2}x",
   "plans.summary.settings_count": "{0} settings",
   "error.plan.fmax_integer": "FMax must be a positive integer (MHz).",
-  "error.plan.intel_voltage_integer": "Intel voltage offset must be an integer (mV)."
+  "error.plan.intel_voltage_integer": "Intel voltage offset must be an integer (mV).",
+  "plans.cs_band_low": "Low T",
+  "plans.cs_band_medium": "Med T",
+  "plans.cs_band_high": "High T",
+  "plans.cs_tier_0": "Min",
+  "plans.cs_tier_1": "Low",
+  "plans.cs_tier_2": "Med",
+  "plans.cs_tier_3": "High",
+  "plans.cs_tier_4": "Max",
+  "plans.cs_unsupported": "Curve Shaper is not supported on this machine.",
+  "error.plan.cs_range": "Curve Shaper item {0} is outside [-50, +30]."
 }
