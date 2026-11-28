@@ -263,6 +263,15 @@ public sealed class AgentConnection : IAsyncDisposable
                 ct)
             .ConfigureAwait(false);
 
+    public async Task<ProcessApplyResultDto> ApplyProcessAsync(ProcessApplyRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.ProcessApply,
+                request,
+                ZentwikJson.Default.ProcessApplyRequest,
+                ZentwikJson.Default.ProcessApplyResultDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<PowerSchemeDto> ActivatePowerSchemeAsync(Guid scheme, CancellationToken ct = default) =>
         await InvokeAsync(
                 Ops.PowerSchemeActivate,

@@ -307,4 +307,26 @@ public sealed record ProcessEntryDto(
     string? Affinity,
     string? CpuSets,
     double? CpuPercent,
-    string? Rule);
+    string? Rule,
+    long? StartTicks);
+
+/// <summary>
+/// 单次下发请求。StartTicks 必须回传列表里的值：PID 会在进程退出后被复用，
+/// 只按 PID 写等于把设置打到另一个进程上。
+/// </summary>
+public sealed record ProcessApplyRequest(
+    int Pid,
+    long StartTicks,
+    string? CpuMask,
+    string? Priority,
+    string? CpuSets,
+    bool Clear);
+
+/// <summary>单次下发结果。Success=false 时 Error 带原始原因（含 Win32 错误码）。</summary>
+public sealed record ProcessApplyResultDto(
+    int Pid,
+    string? CpuMask,
+    string? Priority,
+    string? CpuSets,
+    bool Success,
+    string? Error);

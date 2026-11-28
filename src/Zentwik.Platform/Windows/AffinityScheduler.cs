@@ -155,6 +155,32 @@ public sealed partial class AffinityScheduler : IProcessScheduler, IProcessCpuSe
         }
     }
 
+    public bool TryClearAffinity(int processId, out string? error)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (process.HasExited)
+            {
+                error = $"进程 {processId} 已退出。";
+                return false;
+            }
+
+            // 系统默认 = 组内全部逻辑处理器。多处理器组时亲和性本就只覆盖单组，这里与 TryApply 的拒绝口径一致。
+            var processors = Environment.ProcessorCount;
+            var all = processors >= 64 ? unchecked((nint)(-1)) : (nint)((1UL << processors) - 1);
+            process.ProcessorAffinity = all;
+
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            error = $"清除进程 {processId} 亲和性失败：{ex.Message}";
+            return false;
+        }
+    }
+
     public bool TryApply(int processId, string? cpuMask, string? priority, out string? error)
     {
         try

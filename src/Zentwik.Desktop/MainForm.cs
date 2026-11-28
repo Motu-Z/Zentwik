@@ -197,6 +197,14 @@ public sealed class MainForm : Form
     private readonly DataGridView _maskGrid = NewGrid(60, 80, 60, 80);
     private readonly Label _processNoteLabel = new() { AutoSize = true, MaximumSize = new Size(900, 0) };
     private Button _refreshProcessButton = null!;
+    private Button _applyProcessButton = null!;
+    private Button _clearProcessButton = null!;
+    private readonly Label _processMaskCaption = Caption();
+    private readonly TextBox _processMaskBox = new() { Width = 100 };
+    private readonly Label _processPriorityCaption = Caption();
+    private readonly ComboBox _processPriorityCombo = NewCombo();
+    private readonly Label _processCpuSetsCaption = Caption();
+    private readonly TextBox _processCpuSetsBox = new() { Width = 90 };
 
     // 页签（7 页）
     private readonly TabPage _monitorPage = new();
@@ -705,8 +713,20 @@ public sealed class MainForm : Form
         _processPage.Padding = new Padding(8);
 
         _refreshProcessButton = new Button { AutoSize = true };
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        buttons.Controls.Add(_refreshProcessButton);
+        _applyProcessButton = new Button { AutoSize = true };
+        _clearProcessButton = new Button { AutoSize = true };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        buttons.Controls.AddRange([
+            _refreshProcessButton,
+            _processMaskCaption,
+            _processMaskBox,
+            _processPriorityCaption,
+            _processPriorityCombo,
+            _processCpuSetsCaption,
+            _processCpuSetsBox,
+            _applyProcessButton,
+            _clearProcessButton,
+        ]);
 
         var notePanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         notePanel.Controls.Add(_processNoteLabel);
@@ -812,6 +832,10 @@ public sealed class MainForm : Form
         _vm.DoctorErrors.CollectionChanged += (_, _) => ReloadDoctorErrors();
 
         _capsGrid.SelectionChanged += (_, _) => { };
+        _processMaskBox.TextChanged += (_, _) => { if (!_syncing) { _vm.ProcessMaskInput = _processMaskBox.Text; } };
+        _processCpuSetsBox.TextChanged += (_, _) => { if (!_syncing) { _vm.ProcessCpuSetsInput = _processCpuSetsBox.Text; } };
+        _processPriorityCombo.TextChanged += (_, _) => { if (!_syncing) { _vm.ProcessPriorityInput = _processPriorityCombo.Text; } };
+
         _processGrid.SelectionChanged += (_, _) =>
         {
             if (!_syncing)
@@ -831,6 +855,11 @@ public sealed class MainForm : Form
         Bind(_refreshButton, _vm.RefreshCommand);
         Bind(_refreshHistoryButton, _vm.RefreshHistoryCommand);
         Bind(_refreshProcessButton, _vm.RefreshProcessesCommand);
+        Bind(_applyProcessButton, _vm.ApplyProcessCommand);
+        Bind(_clearProcessButton, _vm.ClearProcessCommand);
+
+        // 优先级用原生下拉，允许直接输入：token 与 CLI 一致。
+        _processPriorityCombo.Items.AddRange(["Idle", "BelowNormal", "Normal", "AboveNormal", "High", "RealTime"]);
         Bind(_applyPlanButton, _vm.ApplyPlanCommand);
         Bind(_revertPlanButton, _vm.RevertPlanCommand);
         Bind(_deletePlanButton, _vm.DeletePlanCommand);
@@ -999,6 +1028,11 @@ public sealed class MainForm : Form
         Register(_maskBox, "process.mask_title");
         Register(_processNoteLabel, "process.note");
         Register(_refreshProcessButton, "common.refresh");
+        Register(_processMaskCaption, "process.mask_input");
+        Register(_processPriorityCaption, "process.priority_input");
+        Register(_processCpuSetsCaption, "process.cpusets_input");
+        Register(_applyProcessButton, "process.apply");
+        Register(_clearProcessButton, "process.clear");
 
         Register(_refreshModulesButton, "common.refresh");
         Register(_enableModuleButton, "modules.enable");

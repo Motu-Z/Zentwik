@@ -52,6 +52,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private IReadOnlyList<double>? _processorUtilization;
 
     private ProcessRowView? _selectedProcess;
+    private string _processMaskInput = string.Empty;
+    private string _processPriorityInput = string.Empty;
+    private string _processCpuSetsInput = string.Empty;
 
     private string _selectedLanguage;
 
@@ -107,6 +110,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshCommand = new AsyncRelayCommand(RefreshAllAsync, () => IsConnected);
         RefreshHistoryCommand = new AsyncRelayCommand(RefreshHistoryAsync, () => IsConnected);
         RefreshProcessesCommand = new AsyncRelayCommand(RefreshProcessesAsync, () => IsConnected);
+        ApplyProcessCommand = new AsyncRelayCommand(ApplyProcessAsync, () => IsConnected && SelectedProcess is not null);
+        ClearProcessCommand = new AsyncRelayCommand(ClearProcessAsync, () => IsConnected && SelectedProcess is not null);
         DismissNoticeCommand = new RelayCommand(() => NoticeText = null);
 
         ToggleCreatePlanCommand = new RelayCommand(() => IsCreatePlanOpen = !IsCreatePlanOpen);
@@ -192,6 +197,27 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand RefreshHistoryCommand { get; }
     public AsyncRelayCommand RefreshProcessesCommand { get; }
+    public AsyncRelayCommand ApplyProcessCommand { get; }
+    public AsyncRelayCommand ClearProcessCommand { get; }
+
+    /// <summary>单次下发的三个输入。空表示该项不改。</summary>
+    public string ProcessMaskInput
+    {
+        get => _processMaskInput;
+        set => Set(ref _processMaskInput, value);
+    }
+
+    public string ProcessPriorityInput
+    {
+        get => _processPriorityInput;
+        set => Set(ref _processPriorityInput, value);
+    }
+
+    public string ProcessCpuSetsInput
+    {
+        get => _processCpuSetsInput;
+        set => Set(ref _processCpuSetsInput, value);
+    }
     public RelayCommand DismissNoticeCommand { get; }
     public RelayCommand ToggleCreatePlanCommand { get; }
     public AsyncRelayCommand CreatePlanCommand { get; }
@@ -794,6 +820,79 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 对选中进程做一次即时下发。记为用户接管，后台 watcher 不会再覆盖它。
+    /// </summary>
+    private async Task ApplyProcessAsync()
+    {
+        var connection = _connection;
+        var selected = SelectedProcess;
+        if (connection is null || selected is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await connection.ApplyProcessAsync(
+                new ProcessApplyRequest(
+                    selected.Pid,
+                    selected.StartTicks,
+                    NullIfBlank(ProcessMaskInput),
+                    NullIfBlank(ProcessPriorityInput),
+                    NullIfBlank(ProcessCpuSetsInput),
+                    Clear: false),
+                _cts.Token).ConfigureAwait(false);
+
+            _ui.Post(_ => ShowNotice(
+                result.Success ? T("notice.process.applied", selected.Pid) : (result.Error ?? T("error.process.apply_failed")),
+                isError: !result.Success), null);
+
+            if (result.Success)
+            {
+                await RefreshProcessesAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>清除绑定：写回系统默认并交还所有权，规则可以重新接管。</summary>
+    private async Task ClearProcessAsync()
+    {
+        var connection = _connection;
+        var selected = SelectedProcess;
+        if (connection is null || selected is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await connection.ApplyProcessAsync(
+                new ProcessApplyRequest(selected.Pid, selected.StartTicks, null, null, null, Clear: true),
+                _cts.Token).ConfigureAwait(false);
+
+            _ui.Post(_ => ShowNotice(
+                result.Success ? T("notice.process.cleared", selected.Pid) : (result.Error ?? T("error.process.apply_failed")),
+                isError: !result.Success), null);
+
+            if (result.Success)
+            {
+                await RefreshProcessesAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    private static string? NullIfBlank(string value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
     private async Task RefreshProcessesAsync()
     {
         var connection = _connection;
@@ -829,7 +928,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         row.Affinity ?? "—",
         row.CpuSets ?? "—",
         row.CpuPercent is { } percent ? $"{percent:0.0}%" : "—",
-        row.Rule ?? "—");
+        row.Rule ?? "—",
+        row.StartTicks ?? 0);
 
     private async Task RefreshModulesAsync()
     {
@@ -2259,7 +2359,8 @@ public sealed record ProcessRowView(
     string Affinity,
     string CpuSets,
     string CpuPercent,
-    string Rule);
+    string Rule,
+    long StartTicks);
 
 public sealed record TelemetryHistoryRow(string Time, string Cpu, string Memory, string Processes, string Temperature, string Power);
 

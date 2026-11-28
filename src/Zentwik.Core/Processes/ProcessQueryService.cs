@@ -17,7 +17,8 @@ public sealed record ProcessRow(
     string? Affinity,
     string? CpuSets,
     double? CpuPercent,
-    string? Rule);
+    string? Rule,
+    long? StartTicks);
 
 /// <summary>
 /// 进程列表的只读查询。全表来自一次系统快照（零 OpenProcess）；
@@ -57,6 +58,7 @@ public sealed class ProcessQueryService(
             var priority = ProcessPriorityTokens.DescribeBasePriority(entry.BasePriority);
             string? affinity = null;
             string? cpuSets = null;
+            long? startTicks = null;
 
             if (detail.Contains(entry.ProcessId))
             {
@@ -76,6 +78,12 @@ public sealed class ProcessQueryService(
                 {
                     cpuSets = sets;
                 }
+
+                // 创建时间只对明细行查：全表快照刻意零 OpenProcess，逐进程取创建时间会破坏这条边界。
+                if (scheduler.TryGetStartTicks(entry.ProcessId, out var ticks))
+                {
+                    startTicks = ticks;
+                }
             }
 
             rows.Add(new ProcessRow(
@@ -86,7 +94,8 @@ public sealed class ProcessQueryService(
                 affinity,
                 cpuSets,
                 entry.CpuPercent,
-                rules.GetValueOrDefault(entry.ProcessId)));
+                rules.GetValueOrDefault(entry.ProcessId),
+                startTicks));
         }
 
         // 与旧版默认排序一致：占用高的在前，读不到占用的排最后，同值按名字稳定排列。

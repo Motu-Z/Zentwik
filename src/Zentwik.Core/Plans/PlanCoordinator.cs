@@ -963,6 +963,113 @@ public sealed class PlanCoordinator
         return true;
     }
 
+    /// <summary>
+    /// 对单个进程做一次即时下发：不建方案、不进场景，成功后记为用户接管，
+    /// 后台 watcher 因 <c>Owner=User</c> 不会再覆盖（见 PrepareEnforceField）。
+    /// </summary>
+    /// <remarks>
+    /// 目标名必须与 watcher 用的一致（<c>sched.{pid}.affinity/priority/cpusets</c>），
+    /// 否则接管标记挡不住后台重施加。
+    /// </remarks>
+    public async Task<ProcessApplyResultDto> ApplyProcessOnceAsync(
+        ProcessApplyRequest request,
+        CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // PID 会在进程退出后被复用：创建时间对不上就是另一个进程，一律不写。
+            if (!_scheduler.TryGetStartTicks(request.Pid, out var ticks) || ticks != request.StartTicks)
+            {
+                throw new CoreException(
+                    ErrorCodes.ProcessStale,
+                    $"进程 {request.Pid} 已退出或 PID 已被复用，未写入。");
+            }
+
+            var cpuSetScheduler = _scheduler as IProcessCpuSetScheduler;
+            var affinityTarget = $"sched.{request.Pid}.affinity";
+            var priorityTarget = $"sched.{request.Pid}.priority";
+            var cpuSetsTarget = $"sched.{request.Pid}.cpusets";
+
+            if (request.Clear)
+            {
+                var cleared = _scheduler.TryClearAffinity(request.Pid, out var affinityError);
+                string? cpuSetsError = null;
+                var cpuSetsCleared = cpuSetScheduler is null
+                    || cpuSetScheduler.TryApplyCpuSets(request.Pid, null, out cpuSetsError);
+
+                if (!cleared)
+                {
+                    return new ProcessApplyResultDto(request.Pid, null, null, null, false, affinityError);
+                }
+
+                if (!cpuSetsCleared)
+                {
+                    return new ProcessApplyResultDto(request.Pid, null, null, null, false, cpuSetsError);
+                }
+
+                // 主动放弃接管：所有权交还，规则可以重新接管这个进程。
+                _ledger.ReleaseUserTakeover(affinityTarget);
+                _ledger.ReleaseUserTakeover(priorityTarget);
+                _ledger.ReleaseUserTakeover(cpuSetsTarget);
+                await PersistLedgerAsync(ct).ConfigureAwait(false);
+
+                return new ProcessApplyResultDto(request.Pid, null, null, null, true, null);
+            }
+
+            if (request.CpuMask is null && request.Priority is null && request.CpuSets is null)
+            {
+                return new ProcessApplyResultDto(request.Pid, null, null, null, false, "没有指定要写入的项。");
+            }
+
+            if (request.CpuSets is not null && cpuSetScheduler is null)
+            {
+                return new ProcessApplyResultDto(request.Pid, null, null, null, false, "当前平台不支持 CPU Sets。");
+            }
+
+            if ((request.CpuMask is not null || request.Priority is not null)
+                && !_scheduler.TryApply(request.Pid, request.CpuMask, request.Priority, out var applyError))
+            {
+                // 受保护进程会返回 Win32 错误 5，原样带出去让用户看到真实原因。
+                return new ProcessApplyResultDto(request.Pid, null, null, null, false, applyError);
+            }
+
+            if (request.CpuSets is not null
+                && !cpuSetScheduler!.TryApplyCpuSets(request.Pid, request.CpuSets, out var setsError))
+            {
+                return new ProcessApplyResultDto(request.Pid, null, null, null, false, setsError);
+            }
+
+            // 回读实际值再记接管：失败时不能把期望值写成"已接管"。
+            _scheduler.TryRead(request.Pid, out var actualMask, out var actualPriority, out _);
+            string? actualCpuSets = null;
+            cpuSetScheduler?.TryReadCpuSets(request.Pid, out actualCpuSets, out _);
+
+            if (request.CpuMask is not null && actualMask is not null)
+            {
+                _ledger.MarkUserTakeover(affinityTarget, actualMask);
+            }
+
+            if (request.Priority is not null && actualPriority is not null)
+            {
+                _ledger.MarkUserTakeover(priorityTarget, actualPriority);
+            }
+
+            if (request.CpuSets is not null && actualCpuSets is not null)
+            {
+                _ledger.MarkUserTakeover(cpuSetsTarget, actualCpuSets);
+            }
+
+            await PersistLedgerAsync(ct).ConfigureAwait(false);
+
+            return new ProcessApplyResultDto(request.Pid, actualMask, actualPriority, actualCpuSets, true, null);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<bool> ReleaseTakeoverAsync(string target, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);

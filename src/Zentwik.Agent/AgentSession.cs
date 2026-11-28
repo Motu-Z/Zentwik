@@ -346,6 +346,13 @@ internal sealed class AgentSession : IAsyncDisposable
             case Ops.SettingsSet:
                 return await ApplySettingsAsync(request, ct).ConfigureAwait(false);
 
+            case Ops.ProcessApply:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.ProcessApplyRequest);
+                var applied = await _server.Plans.ApplyProcessOnceAsync(body, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(applied, ZentwikJson.Default.ProcessApplyResultDto));
+            }
+
             case Ops.ProcessList:
             {
                 // 载荷可选：不传就只查账本内的 PID，不把「没选中任何行」当成请求错误。
@@ -363,7 +370,8 @@ internal sealed class AgentSession : IAsyncDisposable
                         row.Affinity,
                         row.CpuSets,
                         row.CpuPercent,
-                        row.Rule))
+                        row.Rule,
+                        row.StartTicks))
                     .ToArray();
 
                 return Ok(request, JsonSerializer.SerializeToElement(dtos, ZentwikJson.Default.ProcessEntryDtoArray));

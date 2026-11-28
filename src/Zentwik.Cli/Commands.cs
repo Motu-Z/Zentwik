@@ -29,6 +29,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "power" => await PowerAsync(ct),
             "powerlimit" => await PowerLimitAsync(ct),
             "fmax" => await FMaxAsync(ct),
+            "process" => await ProcessAsync(ct),
             "settings" => await SettingsAsync(ct),
             "doctor" => await DoctorAsync(ct),
             "logs" => await LogsAsync(ct),
@@ -278,6 +279,69 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return snapshot.Availability == "available" ? ExitCodes.Ok : ExitCodes.Unavailable;
+    }
+
+    private async Task<int> ProcessAsync(CancellationToken ct)
+    {
+        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : "list";
+        return sub switch
+        {
+            "list" => await ProcessListAsync(ct),
+            "apply" or "set" => await ProcessApplyAsync(ct),
+            _ => throw new CliUsageException($"未知子命令：process {sub}"),
+        };
+    }
+
+    private async Task<int> ProcessListAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--pid");
+        var pid = args.Value("--pid") is { } text ? int.Parse(text, CultureInfo.InvariantCulture) : (int?)null;
+
+        var rows = await connection.ListProcessesAsync(pid, ct);
+        output.JsonValue(rows.ToArray(), ZentwikJson.Default.ProcessEntryDtoArray);
+
+        if (!output.Json)
+        {
+            foreach (var row in rows)
+            {
+                var ticks = row.StartTicks is { } t ? t.ToString(CultureInfo.InvariantCulture) : "-";
+                Console.WriteLine($"{row.Pid,-7} {row.Name,-28} {row.Priority,-14} {row.Affinity ?? "-",-10} {row.CpuSets ?? "-",-10} ticks={ticks}");
+            }
+        }
+
+        return ExitCodes.Ok;
+    }
+
+    private async Task<int> ProcessApplyAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--pid", "--start-ticks", "--mask", "--priority", "--cpusets", "--clear");
+        var pid = int.Parse(args.Require("--pid"), CultureInfo.InvariantCulture);
+        var ticks = long.Parse(args.Require("--start-ticks"), CultureInfo.InvariantCulture);
+
+        var result = await connection.ApplyProcessAsync(
+            new ProcessApplyRequest(
+                pid,
+                ticks,
+                args.Value("--mask"),
+                args.Value("--priority"),
+                args.Value("--cpusets"),
+                args.Flag("--clear")),
+            ct);
+
+        output.JsonValue(result, ZentwikJson.Default.ProcessApplyResultDto);
+
+        if (!output.Json)
+        {
+            if (!result.Success)
+            {
+                Console.Error.WriteLine($"failed  {result.Error}");
+                return ExitCodes.Failed;
+            }
+
+            Console.WriteLine($"applied pid={result.Pid} mask={result.CpuMask ?? "-"} priority={result.Priority ?? "-"} cpusets={result.CpuSets ?? "-"}");
+        }
+
+        return result.Success ? ExitCodes.Ok : ExitCodes.Failed;
     }
 
     private async Task<int> FMaxAsync(CancellationToken ct)

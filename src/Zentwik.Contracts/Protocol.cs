@@ -63,6 +63,9 @@ public static class Ops
     /// <summary>只读进程枚举：全表 PID/名字/优先级，路径与 CPU% 只对账本内与选中的 PID 单查。</summary>
     public const string ProcessList = "process.list";
 
+    /// <summary>对单个进程做一次即时下发（掩码/优先级/CPU Sets），记为用户接管，不建临时方案。</summary>
+    public const string ProcessApply = "process.apply";
+
     public const string TuningRead = "hardware.tuning.read";
     public const string IntelTuningRead = "hardware.tuning.intel";
     public const string PowerLimitRead = "hardware.power.limit.read";
@@ -112,6 +115,9 @@ public static class ErrorCodes
     public const string PowerSchemeBackupNotFound = "power.scheme_backup_not_found";
     public const string PowerSchemeRestoreFailed = "power.scheme_restore_failed";
     public const string PowerSchemeActivateFailed = "power.scheme_activate_failed";
+
+    /// <summary>目标进程已退出或 PID 已被复用：请求针对的不是当初那个进程，拒绝写入。</summary>
+    public const string ProcessStale = "process.stale";
 
     public const string ModuleNotFound = "module.not_found";
     public const string ModuleNotOptional = "module.not_optional";

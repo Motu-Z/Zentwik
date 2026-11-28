@@ -593,6 +593,31 @@ public sealed class FakeProcessScheduler : IProcessScheduler, IProcessCpuSetSche
         return true;
     }
 
+    public bool TryClearAffinity(int processId, out string? error)
+    {
+        if (_exited.Contains(processId))
+        {
+            error = $"进程 {processId} 已退出。";
+            return false;
+        }
+
+        var (_, priority) = _states.TryGetValue(processId, out var state) ? state : ("0x3", "Normal");
+        _states[processId] = (AllProcessorsMask(), priority);
+        ClearedAffinity.Add(processId);
+        error = null;
+        return true;
+    }
+
+    /// <summary>记录被清除过亲和性的 PID，用来断言「切换类型先清另一侧」。</summary>
+    public List<int> ClearedAffinity { get; } = [];
+
+    private static string AllProcessorsMask()
+    {
+        var processors = Environment.ProcessorCount;
+        var all = processors >= 64 ? ulong.MaxValue : (1UL << processors) - 1;
+        return $"0x{all:X}";
+    }
+
     public bool TryApply(int processId, string? cpuMask, string? priority, out string? error)
     {
         if (_exited.Contains(processId))

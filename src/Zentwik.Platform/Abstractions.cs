@@ -203,6 +203,12 @@ public interface IProcessScheduler
 
     /// <summary>读取进程创建时间；进程不存在或已被复用为其他进程时返回 false。</summary>
     bool TryGetStartTicks(int processId, out long ticks);
+
+    /// <summary>
+    /// 清除本工具写入的硬亲和性：把掩码写回系统全处理器。
+    /// 只用于「从亲和性切到 CPU Sets」或用户主动解绑，不用于覆盖外部程序设的窄亲和性。
+    /// </summary>
+    bool TryClearAffinity(int processId, out string? error);
 }
 
 /// <summary>可选 CPU Sets 调度接口（Get/SetProcessDefaultCpuSets）。</summary>
