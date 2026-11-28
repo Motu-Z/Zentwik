@@ -54,6 +54,9 @@ public static class Ops
     public const string PowerSchemeBackups = "power.scheme.backups";
     public const string PowerSchemeRestore = "power.scheme.restore";
 
+    /// <summary>切换系统活动电源方案。用户主动操作，不写账本、不涉及方案所有权。</summary>
+    public const string PowerSchemeActivate = "power.scheme.activate";
+
     public const string SettingsGet = "settings.get";
     public const string SettingsSet = "settings.set";
 
@@ -105,6 +108,7 @@ public static class ErrorCodes
     public const string PowerSchemeBackupFailed = "power.scheme_backup_failed";
     public const string PowerSchemeBackupNotFound = "power.scheme_backup_not_found";
     public const string PowerSchemeRestoreFailed = "power.scheme_restore_failed";
+    public const string PowerSchemeActivateFailed = "power.scheme_activate_failed";
 
     public const string ModuleNotFound = "module.not_found";
     public const string ModuleNotOptional = "module.not_optional";

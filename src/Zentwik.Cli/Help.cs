@@ -96,6 +96,7 @@ public static class Help
                       list                        列出 Windows 电源方案
                       create --template <GUID|balanced|saver|performance|ultimate> --name <name>
                                                   以模板派生新方案
+                      activate --id <GUID>       切换系统活动方案（用户操作，不记账本）
                       rename --id <GUID> --name <name>
                                                   改方案显示名
                       delete --id <GUID> [--no-backup]

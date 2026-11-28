@@ -287,6 +287,13 @@ internal sealed class AgentSession : IAsyncDisposable
                 return Ok(request, JsonSerializer.SerializeToElement(ToDto(created), ZentwikJson.Default.PowerSchemeDto));
             }
 
+            case Ops.PowerSchemeActivate:
+            {
+                var payload = RequirePayload(request, ZentwikJson.Default.PowerSchemeTarget);
+                var activated = PowerSchemes().Activate(payload.Guid);
+                return Ok(request, JsonSerializer.SerializeToElement(ToDto(activated), ZentwikJson.Default.PowerSchemeDto));
+            }
+
             case Ops.PowerSchemeRename:
             {
                 var payload = RequirePayload(request, ZentwikJson.Default.PowerSchemeNameRequest);

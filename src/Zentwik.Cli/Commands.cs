@@ -450,6 +450,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             "list" or "schemes" => await PowerListAsync(ct),
             "create" => await PowerCreateAsync(ct),
+            "activate" or "set-active" => await PowerActivateAsync(ct),
             "rename" => await PowerRenameAsync(ct),
             "delete" => await PowerDeleteAsync(ct),
             "backup" => await PowerBackupAsync(ct),
@@ -496,6 +497,22 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         if (!output.Json)
         {
             Console.WriteLine($"created {created.Guid:D} {created.Name}");
+        }
+
+        return ExitCodes.Ok;
+    }
+
+    private async Task<int> PowerActivateAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--id");
+        var id = RequireGuid("--id");
+
+        var activated = await connection.ActivatePowerSchemeAsync(id, ct);
+        output.JsonValue(activated, ZentwikJson.Default.PowerSchemeDto);
+
+        if (!output.Json)
+        {
+            Console.WriteLine($"activated {activated.Guid:D} {activated.Name}");
         }
 
         return ExitCodes.Ok;

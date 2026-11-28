@@ -129,6 +129,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshPowerCommand = new AsyncRelayCommand(RefreshPowerAsync, () => IsConnected);
         ReadPowerLimitsCommand = new AsyncRelayCommand(ReadPowerLimitsAsync, () => IsConnected);
         ApplyPowerLimitsCommand = new AsyncRelayCommand(ApplyPowerLimitsAsync, () => IsConnected && HasAnyLimitInput);
+        ActivatePowerSchemeCommand = new AsyncRelayCommand(ActivateSelectedPowerSchemeAsync, () => IsConnected && SelectedPowerScheme is { Active: false });
         CreatePowerSchemeCommand = new AsyncRelayCommand(CreatePowerSchemeAsync, () => IsConnected && SelectedPowerScheme is not null && !string.IsNullOrWhiteSpace(PowerSchemeNewName));
         RenamePowerSchemeCommand = new AsyncRelayCommand(RenameSelectedPowerSchemeAsync, () => IsConnected && SelectedPowerScheme is { BuiltIn: false } && !string.IsNullOrWhiteSpace(PowerSchemeNewName));
         BackupPowerSchemeCommand = new AsyncRelayCommand(BackupSelectedPowerSchemeAsync, () => IsConnected && SelectedPowerScheme is not null);
@@ -208,6 +209,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public AsyncRelayCommand RefreshPowerCommand { get; }
     public AsyncRelayCommand ReadPowerLimitsCommand { get; }
     public AsyncRelayCommand ApplyPowerLimitsCommand { get; }
+    public AsyncRelayCommand ActivatePowerSchemeCommand { get; }
     public AsyncRelayCommand CreatePowerSchemeCommand { get; }
     public AsyncRelayCommand RenamePowerSchemeCommand { get; }
     public AsyncRelayCommand BackupPowerSchemeCommand { get; }
@@ -447,7 +449,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             if (Set(ref _selectedPowerScheme, value))
             {
-                CreatePowerSchemeCommand.RaiseCanExecuteChanged();
+                ActivatePowerSchemeCommand.RaiseCanExecuteChanged();
+                ActivatePowerSchemeCommand.RaiseCanExecuteChanged();
+        CreatePowerSchemeCommand.RaiseCanExecuteChanged();
                 RenamePowerSchemeCommand.RaiseCanExecuteChanged();
                 BackupPowerSchemeCommand.RaiseCanExecuteChanged();
                 DeletePowerSchemeCommand.RaiseCanExecuteChanged();
@@ -1157,6 +1161,30 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             _ui.Post(_ => ShowNotice(summary, isError: hasError), null);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>
+    /// 切换系统活动电源方案。用户主动操作，不写账本；成功后重拉列表让「活动」列立刻更新。
+    /// </summary>
+    private async Task ActivateSelectedPowerSchemeAsync()
+    {
+        var connection = _connection;
+        var selected = SelectedPowerScheme;
+        if (connection is null || selected is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var activated = await connection.ActivatePowerSchemeAsync(selected.Guid, _cts.Token).ConfigureAwait(false);
+            _ui.Post(_ => ShowNotice(T("notice.power.scheme.activated", activated.Name), isError: false), null);
+            await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }

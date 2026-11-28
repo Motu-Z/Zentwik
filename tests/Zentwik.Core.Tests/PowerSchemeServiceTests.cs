@@ -41,6 +41,37 @@ public sealed class PowerSchemeServiceTests : IDisposable
     }
 
     [Fact]
+    public void Activate_Switches_Active_Scheme()
+    {
+        var target = PowerSchemePresets.HighPerformance.Guid;
+
+        var state = _service.Activate(target);
+
+        Assert.Equal(target, state.Guid);
+        Assert.True(state.Active);
+        Assert.Equal(target, _service.List().Single(static scheme => scheme.Active).Guid);
+    }
+
+    [Fact]
+    public void Activate_Rejects_Unknown_Scheme()
+    {
+        var ex = Assert.Throws<CoreException>(() => _service.Activate(Guid.NewGuid()));
+
+        Assert.Equal(ErrorCodes.PowerSchemeNotFound, ex.Code);
+    }
+
+    [Fact]
+    public void Activate_Reports_System_Rejection_Separately()
+    {
+        _power.ActivateFails = true;
+
+        var ex = Assert.Throws<CoreException>(() => _service.Activate(PowerSchemePresets.HighPerformance.Guid));
+
+        // 与「方案不存在」分开：一个是 GUID 错，一个是系统拒绝。
+        Assert.Equal(ErrorCodes.PowerSchemeActivateFailed, ex.Code);
+    }
+
+    [Fact]
     public void Create_Duplicates_Template_And_Trims_Name()
     {
         var created = _service.Create(PowerSchemePresets.Balanced.Guid, "  我的方案  ");

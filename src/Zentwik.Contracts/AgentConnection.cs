@@ -260,6 +260,15 @@ public sealed class AgentConnection : IAsyncDisposable
                 ct)
             .ConfigureAwait(false);
 
+    public async Task<PowerSchemeDto> ActivatePowerSchemeAsync(Guid scheme, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.PowerSchemeActivate,
+                new PowerSchemeTarget(scheme),
+                ZentwikJson.Default.PowerSchemeTarget,
+                ZentwikJson.Default.PowerSchemeDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<PowerSchemeDto> RenamePowerSchemeAsync(Guid scheme, string name, CancellationToken ct = default) =>
         await InvokeAsync(
                 Ops.PowerSchemeRename,

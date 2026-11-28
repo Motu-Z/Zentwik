@@ -274,8 +274,17 @@ public sealed class FakePowerPolicyService : IPowerPolicyService
         return scheme == UltimatePerformance ? "卓越性能（模拟）" : scheme.ToString("D");
     }
 
+    /// <summary>模拟系统拒绝切换活动方案（例如方案被组策略锁定）。</summary>
+    public bool ActivateFails { get; set; }
+
     public bool TrySetActiveScheme(Guid scheme, out string? error)
     {
+        if (ActivateFails)
+        {
+            error = "模拟拒绝：系统不允许切换活动电源方案。";
+            return false;
+        }
+
         _active = scheme;
         error = null;
         return true;

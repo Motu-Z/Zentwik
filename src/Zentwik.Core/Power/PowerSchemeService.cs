@@ -108,6 +108,24 @@ public sealed class PowerSchemeService(
         return State(created, normalized);
     }
 
+    /// <summary>
+    /// 切换系统活动电源方案。这是用户主动操作：不写账本、不伪造方案或场景所有权。
+    /// 与「方案不存在」分开报错，避免用户把「GUID 错了」当成「系统拒绝切换」。
+    /// </summary>
+    public PowerSchemeState Activate(Guid scheme)
+    {
+        var entry = Find(scheme);
+
+        if (!power.TrySetActiveScheme(scheme, out var error))
+        {
+            throw new CoreException(
+                ErrorCodes.PowerSchemeActivateFailed,
+                error ?? $"切换到电源方案 {scheme:D} 失败。");
+        }
+
+        return State(entry.Guid, entry.FriendlyName);
+    }
+
     public PowerSchemeState Rename(Guid scheme, string name)
     {
         var normalized = NormalizeName(name);

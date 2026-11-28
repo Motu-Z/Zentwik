@@ -149,6 +149,7 @@ public sealed class MainForm : Form
     private Button _refreshPowerButton = null!;
     private Button _createPowerSchemeButton = null!;
     private Button _renamePowerSchemeButton = null!;
+    private Button _activatePowerSchemeButton = null!;
     private Button _backupPowerSchemeButton = null!;
     private Button _deletePowerSchemeButton = null!;
     private Button _restorePowerBackupButton = null!;
@@ -559,6 +560,7 @@ public sealed class MainForm : Form
         _refreshPowerButton = new Button { AutoSize = true };
         _createPowerSchemeButton = new Button { AutoSize = true };
         _renamePowerSchemeButton = new Button { AutoSize = true };
+        _activatePowerSchemeButton = new Button { AutoSize = true };
         _backupPowerSchemeButton = new Button { AutoSize = true };
         _deletePowerSchemeButton = new Button { AutoSize = true };
         _restorePowerBackupButton = new Button { AutoSize = true };
@@ -598,6 +600,7 @@ public sealed class MainForm : Form
             _powerSchemeNewNameBox,
             _createPowerSchemeButton,
             _renamePowerSchemeButton,
+            _activatePowerSchemeButton,
             _backupPowerSchemeButton,
             _deletePowerSchemeButton,
         ]);
@@ -845,6 +848,7 @@ public sealed class MainForm : Form
         BindWithConfirm(_applyPowerLimitsButton, _vm.ApplyPowerLimitsCommand, () => _catalog["power.limits_confirm"]);
         Bind(_createPowerSchemeButton, _vm.CreatePowerSchemeCommand);
         Bind(_renamePowerSchemeButton, _vm.RenamePowerSchemeCommand);
+        Bind(_activatePowerSchemeButton, _vm.ActivatePowerSchemeCommand);
         Bind(_backupPowerSchemeButton, _vm.BackupPowerSchemeCommand);
         BindWithConfirm(_deletePowerSchemeButton, _vm.DeletePowerSchemeCommand, () => string.Format(_catalog["power.scheme.confirm_delete"], _vm.SelectedPowerScheme?.Name ?? string.Empty));
         BindWithConfirm(_restorePowerBackupButton, _vm.RestorePowerBackupCommand, () => string.Format(_catalog["power.backup.confirm_restore"], _vm.SelectedPowerBackup?.Id ?? string.Empty));
@@ -1002,6 +1006,7 @@ public sealed class MainForm : Form
         Register(_refreshPowerButton, "common.refresh");
         Register(_createPowerSchemeButton, "power.scheme.create");
         Register(_renamePowerSchemeButton, "power.scheme.rename");
+        Register(_activatePowerSchemeButton, "power.scheme.activate");
         Register(_backupPowerSchemeButton, "power.scheme.backup");
         Register(_deletePowerSchemeButton, "power.scheme.delete");
         Register(_restorePowerBackupButton, "power.backup.restore");
