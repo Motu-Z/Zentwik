@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Zentwik.Domain.Power;
 
 /// <summary>
@@ -9,6 +11,7 @@ namespace Zentwik.Domain.Power;
 /// </remarks>
 public sealed record PowerLimitRequest(int? FastWatts, int? SlowWatts, int? TdcAmps, int? EdcAmps)
 {
+    [JsonIgnore]
     public bool IsEmpty => FastWatts is null && SlowWatts is null && TdcAmps is null && EdcAmps is null;
 }
 
@@ -239,5 +242,7 @@ public static class PowerLimitReadBack
 /// </remarks>
 public sealed record PowerLimitBaseline(int? TdcAmps, int? EdcAmps, DateTimeOffset BootTimeUtc)
 {
+    // 计算属性不进 state.json：它不是状态，写进去只会让读文件的人以为它是权威值。
+    [JsonIgnore]
     public bool IsEmpty => TdcAmps is null && EdcAmps is null;
 }
