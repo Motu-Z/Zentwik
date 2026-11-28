@@ -217,6 +217,9 @@ public sealed record PowerLimitStateDto(
     int? BaselineTdcAmps = null,
     int? BaselineEdcAmps = null);
 
+/// <summary>Curve Shaper 探测结果。Values 为 15 项（频段 0→4 的低/中/高），无回读时为空。</summary>
+public sealed record CurveShaperDto(bool Supported, int[]? Values, string? Detail);
+
 /// <summary>FMax 允许窗口。Supported=false 表示探测失败或平台不钳制，此时三个值无意义。</summary>
 public sealed record FMaxRangeDto(bool Supported, int? FloorMhz, int? CeilingMhz, int? CurrentMhz, string? Detail);
 

@@ -193,6 +193,26 @@ public interface IIntelTuningProvider
 /// <summary>进程创建时间（UTC ticks）用于区分 PID 复用：同一 PID 的新进程不是账本记录的那个。</summary>
 public sealed record ProcessTarget(int ProcessId, string Name, long StartedAtTicks = 0);
 
+/// <summary>Curve Shaper 的 15 个点（行优先：频段 0→4 的低/中/高）。单位是无量纲 step。</summary>
+public sealed record CurveShaperValues(IReadOnlyList<int> Values)
+{
+    /// <summary>第 tier 频段、第 band 温段（band：0 低 / 1 中 / 2 高）。</summary>
+    public int this[int tier, int band] => Values[(tier * 3) + band];
+}
+
+/// <summary>
+/// Curve Shaper 读写（RSMU 0x84 读 / 0xA6 写，Zen4/5）。
+/// 写入按频段一次下发 3 个温段，随后必须用 0x84 回读全部 15 项比对。
+/// </summary>
+public interface ICurveShaperProvider
+{
+    /// <summary>读当前 15 个点。命令未配置或平台不实现时返回 false，调用方按「不支持」降级。</summary>
+    bool TryProbeCurveShaper(out CurveShaperValues values, out string? error);
+
+    /// <summary>写一个频段的三个温段。成功后立即回读比对，不一致返回 false。</summary>
+    bool TryWriteCurveShaperTier(int tier, int low, int medium, int high, out string? error);
+}
+
 public interface IProcessScheduler
 {
     IReadOnlyList<ProcessTarget> Find(string name);

@@ -35,6 +35,7 @@ internal sealed class AgentSession : IAsyncDisposable
 
     /// <summary>FMax 允许窗口的探测结果。探测要写三次硬件，按会话缓存，不随每次刷新重探。</summary>
     private FMaxRangeDto? _fmaxRange;
+    private CurveShaperDto? _curveShaper;
 
     private CancellationTokenSource? _telemetryCts;
     private int _backlog;
@@ -394,6 +395,31 @@ internal sealed class AgentSession : IAsyncDisposable
                 RequireModule(ModuleIds.PowerLimits);
                 var state = ReadPowerLimits(PowerLimits());
                 return Ok(request, JsonSerializer.SerializeToElement(state, ZentwikJson.Default.PowerLimitStateDto));
+            }
+
+            case Ops.CurveShaperProbe:
+            {
+                if (_curveShaper is { } cachedCs)
+                {
+                    return Ok(request, JsonSerializer.SerializeToElement(cachedCs, ZentwikJson.Default.CurveShaperDto));
+                }
+
+                CurveShaperDto csDto;
+                if (_server.Tuning is not ICurveShaperProvider csProvider)
+                {
+                    csDto = new CurveShaperDto(false, null, "当前调校通道不支持 Curve Shaper。");
+                }
+                else if (csProvider.TryProbeCurveShaper(out var csValues, out var csError))
+                {
+                    csDto = new CurveShaperDto(true, [.. csValues.Values], null);
+                }
+                else
+                {
+                    csDto = new CurveShaperDto(false, null, csError);
+                }
+
+                _curveShaper = csDto;
+                return Ok(request, JsonSerializer.SerializeToElement(csDto, ZentwikJson.Default.CurveShaperDto));
             }
 
             case Ops.FMaxRange:
@@ -926,6 +952,34 @@ internal sealed class AgentSession : IAsyncDisposable
                     if (core.Offset is { } offset && !CurveOptimizerBounds.IsWithinL2(offset))
                     {
                         throw new CoreException(ErrorCodes.PlanInvalid, $"核 {core.CoreIndex} 的 {CurveOptimizerBounds.FormatL2Rejection(offset)}");
+                    }
+                }
+
+                if (cpu.CurveShaper is { } cs)
+                {
+                    if (cs.Values.Count != CurveShaperConfig.ValueCount)
+                    {
+                        throw new CoreException(
+                            ErrorCodes.PlanInvalid,
+                            $"Curve Shaper 需要 {CurveShaperConfig.ValueCount} 个值（5 频段 × 3 温段），收到 {cs.Values.Count} 个。");
+                    }
+
+                    for (var index = 0; index < cs.Values.Count; index++)
+                    {
+                        if (!CurveOptimizerBounds.IsWithinL2(cs.Values[index]))
+                        {
+                            throw new CoreException(
+                                ErrorCodes.PlanInvalid,
+                                $"Curve Shaper 第 {index + 1} 项的 {CurveOptimizerBounds.FormatL2Rejection(cs.Values[index])}");
+                        }
+                    }
+
+                    // CO 与 CS 是两种互斥的调校方式：同一方案里同时配置，应用时必然互相覆盖。
+                    if (cpu.DefaultOffset is not null || cpu.CcdOffsets is { Count: > 0 } || cpu.Cores.Count > 0)
+                    {
+                        throw new CoreException(
+                            ErrorCodes.PlanInvalid,
+                            "同一方案不能同时配置 Curve Optimizer 与 Curve Shaper，请二选一。");
                     }
                 }
 

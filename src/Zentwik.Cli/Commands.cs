@@ -29,6 +29,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "power" => await PowerAsync(ct),
             "powerlimit" => await PowerLimitAsync(ct),
             "fmax" => await FMaxAsync(ct),
+            "cs" => await CurveShaperAsync(ct),
             "process" => await ProcessAsync(ct),
             "settings" => await SettingsAsync(ct),
             "doctor" => await DoctorAsync(ct),
@@ -279,6 +280,43 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return snapshot.Availability == "available" ? ExitCodes.Ok : ExitCodes.Unavailable;
+    }
+
+    private async Task<int> CurveShaperAsync(CancellationToken ct)
+    {
+        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : "probe";
+        return sub switch
+        {
+            "probe" or "read" => await CurveShaperProbeAsync(ct),
+            _ => throw new CliUsageException($"未知子命令：cs {sub}"),
+        };
+    }
+
+    /// <summary>只读探测 Curve Shaper（0x84）。不写任何硬件。</summary>
+    private async Task<int> CurveShaperProbeAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe");
+        var cs = await connection.ProbeCurveShaperAsync(ct);
+        output.JsonValue(cs, ZentwikJson.Default.CurveShaperDto);
+
+        if (output.Json)
+        {
+            return ExitCodes.Ok;
+        }
+
+        if (!cs.Supported || cs.Values is not { Length: 15 } values)
+        {
+            Console.WriteLine($"unsupported  {cs.Detail ?? "该平台不支持 Curve Shaper"}");
+            return ExitCodes.Unavailable;
+        }
+
+        Console.WriteLine("tier  低   中   高");
+        for (var tier = 0; tier < 5; tier++)
+        {
+            Console.WriteLine($"{tier,-5} {values[tier * 3],3} {values[(tier * 3) + 1],3} {values[(tier * 3) + 2],3}");
+        }
+
+        return ExitCodes.Ok;
     }
 
     private async Task<int> ProcessAsync(CancellationToken ct)
@@ -894,7 +932,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> PlanCreateAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe", "--kind", "--id", "--name", "--default-co", "--ccd-co", "--core", "--fmax", "--intel-voltage", "--power-fast", "--power-slow", "--power-tdc", "--power-edc", "--scheme", "--set", "--rule");
+        args.EnsureOnly("--pipe", "--kind", "--id", "--name", "--default-co", "--ccd-co", "--core", "--fmax", "--intel-voltage", "--power-fast", "--power-slow", "--power-tdc", "--power-edc", "--cs", "--scheme", "--set", "--rule");
         var kind = args.Require("--kind");
         var id = args.Require("--id");
         var name = args.Require("--name");
@@ -986,6 +1024,27 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             intelVoltage = parsed;
         }
 
+        CurveShaperConfig? curveShaper = null;
+        if (args.Value("--cs") is { } csText)
+        {
+            var parts = csText.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != CurveShaperConfig.ValueCount)
+            {
+                throw new CliUsageException($"--cs 需要 {CurveShaperConfig.ValueCount} 个整数（频段 0→4 的低/中/高）。");
+            }
+
+            var values = new int[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[i]))
+                {
+                    throw new CliUsageException($"--cs 第 {i + 1} 个值不是整数：{parts[i]}。");
+                }
+            }
+
+            curveShaper = new CurveShaperConfig { Values = values };
+        }
+
         int? powerFast = OptionalInt("--power-fast");
         int? powerSlow = OptionalInt("--power-slow");
         int? powerTdc = OptionalInt("--power-tdc");
@@ -1001,9 +1060,10 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             }
         }
 
-        if (defaultCo is null && ccdOffsets.Count == 0 && cores.Count == 0 && fmax is null && intelVoltage is null && powerLimits is null)
+        if (defaultCo is null && ccdOffsets.Count == 0 && cores.Count == 0 && fmax is null && intelVoltage is null
+            && curveShaper is null && powerLimits is null)
         {
-            throw new CliUsageException("至少需要 --default-co、--ccd-co、--core、--fmax、--intel-voltage 或 --power-* 之一。");
+            throw new CliUsageException("至少需要 --default-co、--ccd-co、--core、--fmax、--intel-voltage、--cs 或 --power-* 之一。");
         }
 
         return new CpuTuningPlan
@@ -1015,6 +1075,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             Cores = cores,
             FMaxLimitMhz = fmax,
             IntelVoltageOffsetMillivolts = intelVoltage,
+            CurveShaper = curveShaper,
             PowerLimits = powerLimits,
             CreatedAt = DateTimeOffset.Now,
             UpdatedAt = DateTimeOffset.Now,

@@ -160,6 +160,9 @@ public sealed class AgentConnection : IAsyncDisposable
     public async Task<PowerLimitStateDto> ReadPowerLimitsAsync(CancellationToken ct = default) =>
         await InvokeAsync(Ops.PowerLimitRead, ZentwikJson.Default.PowerLimitStateDto, ct).ConfigureAwait(false);
 
+    public async Task<CurveShaperDto> ProbeCurveShaperAsync(CancellationToken ct = default) =>
+        await InvokeAsync(Ops.CurveShaperProbe, ZentwikJson.Default.CurveShaperDto, ct).ConfigureAwait(false);
+
     public async Task<FMaxRangeDto> ProbeFMaxRangeAsync(CancellationToken ct = default) =>
         await InvokeAsync(Ops.FMaxRange, ZentwikJson.Default.FMaxRangeDto, ct).ConfigureAwait(false);
 

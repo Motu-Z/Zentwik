@@ -9,7 +9,7 @@ namespace Zentwik.Platform.Windows;
 /// AMD Curve Optimizer 通道。命令族按 CPU family/model 选择，写入后必须回读一致才算成功；
 /// 只读失败不会伪造数据，写入失败不回退到「假定成功」。
 /// </summary>
-public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider
+public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider, ICurveShaperProvider
 {
     private const uint MessageTest = 0x01;
 
@@ -351,6 +351,117 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
             {
                 TryWriteFMaxRaw(baseline, out _, out _);
             }
+        }
+    }
+
+    private CurveShaperValues? _curveShaperCache;
+
+    public bool TryProbeCurveShaper(out CurveShaperValues values, out string? error)
+    {
+        lock (_gate)
+        {
+            if (_curveShaperCache is { } cached)
+            {
+                values = cached;
+                error = null;
+                return true;
+            }
+
+            if (!TryReadCurveShaperRaw(out values, out error))
+            {
+                return false;
+            }
+
+            _curveShaperCache = values;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 读 0x84：5 个 uint，每个按 8 位一段解出 3 个温段（低在 [15:8]、中在 [23:16]、高在 [31:24]，
+    /// 最低字节不用），每段是 sbyte 补码。与参考工具的解包方式逐行一致。
+    /// </summary>
+    private bool TryReadCurveShaperRaw(out CurveShaperValues values, out string? error)
+    {
+        values = new CurveShaperValues([]);
+
+        var status = EnsureSession(out error);
+        if (status.Availability != HardwareAvailability.Available || _session is null)
+        {
+            return false;
+        }
+
+        if (_commands.GetCurveShaper == 0)
+        {
+            error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 未配置 Curve Shaper 读取命令。";
+            return false;
+        }
+
+        var result = new long[MaxArgs];
+        if (!TrySend(_commands.GetCurveShaper, [0, 0, 0, 0, 0], result, out error))
+        {
+            return false;
+        }
+
+        var decoded = new int[CurveShaperConfig.ValueCount];
+        for (var tier = 0; tier < CurveShaperConfig.TierCount; tier++)
+        {
+            for (var band = 0; band < CurveShaperConfig.BandCount; band++)
+            {
+                var raw = (byte)((result[tier] >> (8 * (band + 1))) & 0xFF);
+                decoded[(tier * CurveShaperConfig.BandCount) + band] = unchecked((sbyte)raw);
+            }
+        }
+
+        values = new CurveShaperValues(decoded);
+        return true;
+    }
+
+    public bool TryWriteCurveShaperTier(int tier, int low, int medium, int high, out string? error)
+    {
+        if (tier is < 0 or >= CurveShaperConfig.TierCount)
+        {
+            error = $"Curve Shaper 频段 {tier} 超出范围 [0, {CurveShaperConfig.TierCount - 1}]。";
+            return false;
+        }
+
+        lock (_gate)
+        {
+            var status = EnsureSession(out error);
+            if (status.Availability != HardwareAvailability.Available || _session is null)
+            {
+                return false;
+            }
+
+            if (_commands.SetCurveShaper == 0)
+            {
+                error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 未配置 Curve Shaper 写入命令。";
+                return false;
+            }
+
+            // 参数序按 ZenStates 的 SetCurveShaperMargin(tier, low, medium, high) 约定；
+            // 顺序若错，下面的全量回读会立刻对不上，不会误报成功。
+            if (!TrySend(_commands.SetCurveShaper, [tier, low, medium, high], new long[MaxArgs], out error))
+            {
+                return false;
+            }
+
+            _curveShaperCache = null;
+            if (!TryReadCurveShaperRaw(out var actual, out error))
+            {
+                return false;
+            }
+
+            _curveShaperCache = actual;
+
+            if (actual[tier, 0] != low || actual[tier, 1] != medium || actual[tier, 2] != high)
+            {
+                error = $"Curve Shaper 频段 {tier} 回读 {actual[tier, 0]}/{actual[tier, 1]}/{actual[tier, 2]}"
+                    + $"（低/中/高），与写入 {low}/{medium}/{high} 不一致。";
+                return false;
+            }
+
+            return true;
         }
     }
 
@@ -1256,15 +1367,15 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         switch (family)
         {
             case 0x17:
-                commands = new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E);
+                commands = new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00);
                 return true;
             case 0x19:
                 commands = model is 0x61 or 0x74 or 0x78
-                    ? new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E)
-                    : new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E);
+                    ? new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6)
+                    : new CoCommands(family, model, 0x0A, 0x7C, SetFMax: 0x00, GetFMax: 0x6E, GetCurveShaper: 0x00, SetCurveShaper: 0x00);
                 return true;
             case 0x1A:
-                commands = new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E);
+                commands = new CoCommands(family, model, 0x06, 0xD5, SetFMax: 0x70, GetFMax: 0x6E, GetCurveShaper: 0x84, SetCurveShaper: 0xA6);
                 return true;
             default:
                 commands = default;
@@ -1289,7 +1400,15 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
         _coreMap = AmdCoreMap.Empty;
     }
 
-    private readonly record struct CoCommands(uint Family, uint Model, uint Set, uint Get, uint SetFMax, uint GetFMax);
+    private readonly record struct CoCommands(
+        uint Family,
+        uint Model,
+        uint Set,
+        uint Get,
+        uint SetFMax,
+        uint GetFMax,
+        uint GetCurveShaper,
+        uint SetCurveShaper);
 
     private readonly record struct PowerLimitCommands(uint Fast, uint Slow, uint Tdc, uint Edc);
 

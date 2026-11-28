@@ -71,6 +71,9 @@ public static class Ops
     public const string PowerLimitRead = "hardware.power.limit.read";
     public const string PowerLimitApply = "hardware.power.limit.apply";
 
+    /// <summary>只读探测 Curve Shaper（0x84）是否可用，以及当前 15 个点。</summary>
+    public const string CurveShaperProbe = "hardware.cs.probe";
+
     /// <summary>探测固件允许的 FMax 绝对频率窗口（写哨兵值→回读→还原）。</summary>
     public const string FMaxRange = "hardware.fmax.range";
 

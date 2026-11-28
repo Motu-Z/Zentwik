@@ -356,6 +356,7 @@ public sealed class PlanCoordinator
     private static bool IsResumeTarget(string target) =>
         target.StartsWith("cpu.co.", StringComparison.Ordinal)
         || string.Equals(target, "cpu.fmax", StringComparison.Ordinal)
+        || target.StartsWith("cs.tier.", StringComparison.Ordinal)
         || string.Equals(target, "cpu.intel.voltage", StringComparison.Ordinal)
         || target.StartsWith("cpu.power.limit.", StringComparison.Ordinal);
 
@@ -383,6 +384,19 @@ public sealed class PlanCoordinator
 
             return _tuning.TryWriteOffset(core, value, out var error)
                 ? (ReadCoreOffset(core), null)
+                : (null, error);
+        }
+
+        if (TryParseCurveShaperTarget(target, out var resumeTier))
+        {
+            if (_tuning is not ICurveShaperProvider csProvider
+                || !TryParseCurveShaperTriple(desired, out var low, out var medium, out var high))
+            {
+                return (null, "Curve Shaper 目标无法重放。");
+            }
+
+            return csProvider.TryWriteCurveShaperTier(resumeTier, low, medium, high, out var error)
+                ? (desired, null)
                 : (null, error);
         }
 
@@ -966,6 +980,30 @@ public sealed class PlanCoordinator
         }
     }
 
+    /// <summary>解析 <c>cs.tier.&lt;n&gt;</c>。</summary>
+    private static bool TryParseCurveShaperTarget(string target, out int tier)
+    {
+        tier = 0;
+        return target.StartsWith("cs.tier.", StringComparison.Ordinal)
+            && int.TryParse(target["cs.tier.".Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out tier);
+    }
+
+    /// <summary>解析账本里的 <c>低,中,高</c> 三元组。</summary>
+    private static bool TryParseCurveShaperTriple(string? text, out int low, out int medium, out int high)
+    {
+        low = medium = high = 0;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var parts = text.Split(',');
+        return parts.Length == 3
+            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out low)
+            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out medium)
+            && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out high);
+    }
+
     private bool PrepareEnforceField(
         string target,
         string source,
@@ -1181,7 +1219,7 @@ public sealed class PlanCoordinator
     {
         var outcomes = new List<TargetOutcome>();
         var hasCo = CurveOptimizerConfig.HasAnyCo(plan);
-        var needsAmd = hasCo || plan.FMaxLimitMhz is not null;
+        var needsAmd = hasCo || plan.FMaxLimitMhz is not null || plan.CurveShaper is not null;
         if (needsAmd)
         {
             var status = _tuning.Query();
@@ -1327,6 +1365,11 @@ public sealed class PlanCoordinator
                         () => ReadCoreOffset(item.CoreIndex)));
                 }
             }
+        }
+
+        if (needsAmd && plan.CurveShaper is { } curveShaper)
+        {
+            outcomes.AddRange(ApplyCurveShaper(curveShaper, plan.Id, source, priority));
         }
 
         if (needsAmd && plan.FMaxLimitMhz is { } desiredFMax)
@@ -2069,6 +2112,116 @@ public sealed class PlanCoordinator
         return (outcomes, activateError);
     }
 
+    /// <summary>
+    /// Curve Shaper：逐频段写 0xA6，随后用 0x84 回读全部 15 项比对。
+    /// 与 CO 互斥：写之前先把账本里其它来源持有的 <c>cpu.co.*</c> 回退掉（自动回退，界面与 CLI 都会声明）。
+    /// </summary>
+    private IReadOnlyList<TargetOutcome> ApplyCurveShaper(
+        CurveShaperConfig config,
+        string planId,
+        string source,
+        int priority)
+    {
+        var outcomes = new List<TargetOutcome>();
+
+        if (_tuning is not ICurveShaperProvider provider)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.cs",
+                null,
+                null,
+                null,
+                LedgerStatus.Skipped,
+                "当前调校通道不支持 Curve Shaper。"));
+            return outcomes;
+        }
+
+        if (!provider.TryProbeCurveShaper(out var current, out var probeError))
+        {
+            // 87/1359/31 都是平台能力边界：跳过本项，不影响同方案的 FMax 与功耗墙。
+            outcomes.Add(new TargetOutcome("cpu.cs", null, null, null, LedgerStatus.Skipped, probeError ?? "Curve Shaper 不可用。"));
+            return outcomes;
+        }
+
+        // 自动回退：CO 与 CS 只能有一个生效。
+        var released = ReleaseTargets(entry => entry.Target.StartsWith("cpu.co.", StringComparison.Ordinal));
+        if (released.Count > 0)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.cs.release-co",
+                null,
+                null,
+                null,
+                LedgerStatus.Applied,
+                $"已回退 {released.Count} 个 Curve Optimizer 目标后写入 Curve Shaper。"));
+        }
+
+        for (var tier = 0; tier < CurveShaperConfig.TierCount; tier++)
+        {
+            var target = $"cs.tier.{tier}";
+            var low = config[tier, 0];
+            var medium = config[tier, 1];
+            var high = config[tier, 2];
+            var desired = $"{low},{medium},{high}";
+            var previous = $"{current[tier, 0]},{current[tier, 1]},{current[tier, 2]}";
+
+            if (previous == desired)
+            {
+                _ledger.Acquire(target, source, priority, previous, desired, planId, OwnerFor(source), 0);
+                _ledger.Commit(target, desired);
+                outcomes.Add(new TargetOutcome(target, previous, desired, desired, LedgerStatus.Applied, null));
+                continue;
+            }
+
+            outcomes.Add(ApplyTarget(
+                target,
+                planId,
+                source,
+                priority,
+                previous,
+                desired,
+                () => provider.TryWriteCurveShaperTier(tier, low, medium, high, out var error) ? null : error,
+                () =>
+                {
+                    if (!provider.TryProbeCurveShaper(out var after, out _))
+                    {
+                        return null;
+                    }
+
+                    return $"{after[tier, 0]},{after[tier, 1]},{after[tier, 2]}";
+                },
+                static (actual, wanted) => string.Equals(actual, wanted, StringComparison.Ordinal)));
+        }
+
+        return outcomes;
+    }
+
+    /// <summary>按条件回退账本条目（用于互斥项：CO ↔ CS）。返回成功回退的目标名。</summary>
+    private List<string> ReleaseTargets(Func<LedgerEntry, bool> match)
+    {
+        var released = new List<string>();
+        foreach (var entry in _ledger.Entries.Where(match).ToArray())
+        {
+            if (!StateLedger.IsHeld(entry))
+            {
+                continue;
+            }
+
+            var (actual, error) = RestoreTarget(entry);
+            if (error is null)
+            {
+                _ledger.MarkReverted(entry.Target, actual ?? entry.PreviousValue ?? string.Empty, success: true);
+                released.Add(entry.Target);
+            }
+            else
+            {
+                _ledger.MarkReverted(entry.Target, entry.PreviousValue ?? string.Empty, success: false, error);
+            }
+        }
+
+        return released;
+    }
+
     private (IReadOnlyList<TargetOutcome> Targets, string? Error) ApplyScheduling(
         SchedulingPlan plan,
         string source,
@@ -2420,6 +2573,23 @@ public sealed class PlanCoordinator
             return fmax.TryReadFMax(out var actual, out _)
                 ? (actual.ToString(CultureInfo.InvariantCulture), null)
                 : (null, "回读失败。");
+        }
+
+        if (TryParseCurveShaperTarget(entry.Target, out var csTier))
+        {
+            if (!TryParseCurveShaperTriple(entry.PreviousValue, out var csLow, out var csMedium, out var csHigh))
+            {
+                return (null, "Curve Shaper 前值格式非法。");
+            }
+
+            if (_tuning is not ICurveShaperProvider csProvider)
+            {
+                return (null, "当前调校通道不支持 Curve Shaper。");
+            }
+
+            return csProvider.TryWriteCurveShaperTier(csTier, csLow, csMedium, csHigh, out var csError)
+                ? (entry.PreviousValue, null)
+                : (null, csError);
         }
 
         if (entry.Target.StartsWith("cpu.co.", StringComparison.Ordinal))

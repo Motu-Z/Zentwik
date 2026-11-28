@@ -40,6 +40,9 @@ public sealed record CpuTuningPlan : Plan
 
     public IReadOnlyList<CoreTuning> Cores { get; init; } = [];
 
+    // Curve Shaper：5 个频段 × 3 个温段 = 15 个无量纲 step。与 CO 互斥（同一方案只能选一种调校方式）。
+    public CurveShaperConfig? CurveShaper { get; init; }
+
     // Boost 频率上限的绝对频率（MHz），由用户直接指定；不是 FMax Override 的有符号偏移参数。
     public int? FMaxLimitMhz { get; init; }
 
@@ -49,6 +52,22 @@ public sealed record CpuTuningPlan : Plan
     // 硬件功耗墙（PPT FAST/SLOW、TDC、EDC）。null 表示本方案不管理功耗墙；各项内部 null 表示该项不改。
     // 按 PROJECT_BRIEF 的领域划分，电压/频率/功耗同属 CPU 调校，因此不另立第四类方案。
     public PowerLimitRequest? PowerLimits { get; init; }
+}
+
+/// <summary>
+/// Curve Shaper 的 15 个点：行优先，频段 0→4 各自依次是 低/中/高 温段。
+/// 单位是无量纲 step（不是 mV，也不是 MHz），工具侧钳制区间 [-50, +30]，与 CO 同口径。
+/// </summary>
+public sealed record CurveShaperConfig
+{
+    public const int TierCount = 5;
+    public const int BandCount = 3;
+    public const int ValueCount = TierCount * BandCount;
+
+    public IReadOnlyList<int> Values { get; init; } = [];
+
+    /// <summary>取第 tier 频段、第 band 温段的值（band：0 低 / 1 中 / 2 高）。</summary>
+    public int this[int tier, int band] => Values[(tier * BandCount) + band];
 }
 
 public sealed record PowerSettingEntry

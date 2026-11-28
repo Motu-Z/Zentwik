@@ -6,7 +6,7 @@ using Zentwik.Platform.Windows;
 namespace Zentwik.Platform.Fakes;
 
 /// <summary>仅用于开发与测试：不接触硬件，所有结果必须标记为模拟。</summary>
-public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider
+public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, ICurveShaperProvider
 {
     private readonly Dictionary<int, int> _offsets = new();
     private readonly Dictionary<int, int> _coreCcds = new();
@@ -85,6 +85,52 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
         }
 
         _offsets[core] = offset;
+        error = null;
+        return true;
+    }
+
+    /// <summary>模拟 Curve Shaper：15 个点，默认全 0（出厂未调校）。</summary>
+    public int[] CurveShaper { get; } = new int[15];
+
+    /// <summary>模拟平台是否实现 0x84/0xA6。</summary>
+    public bool CurveShaperSupported { get; set; } = true;
+
+    /// <summary>模拟写入后回读不生效（用来验证回读比对）。</summary>
+    public bool CurveShaperWriteIgnored { get; set; }
+
+    public List<(int Tier, int Low, int Medium, int High)> CurveShaperWrites { get; } = [];
+
+    public bool TryProbeCurveShaper(out CurveShaperValues values, out string? error)
+    {
+        if (!CurveShaperSupported)
+        {
+            values = new CurveShaperValues([]);
+            error = "模拟平台未实现 Curve Shaper（Win32 87）。";
+            return false;
+        }
+
+        values = new CurveShaperValues([.. CurveShaper]);
+        error = null;
+        return true;
+    }
+
+    public bool TryWriteCurveShaperTier(int tier, int low, int medium, int high, out string? error)
+    {
+        if (!CurveShaperSupported)
+        {
+            error = "模拟平台未实现 Curve Shaper（Win32 87）。";
+            return false;
+        }
+
+        CurveShaperWrites.Add((tier, low, medium, high));
+
+        if (!CurveShaperWriteIgnored)
+        {
+            CurveShaper[tier * 3] = low;
+            CurveShaper[(tier * 3) + 1] = medium;
+            CurveShaper[(tier * 3) + 2] = high;
+        }
+
         error = null;
         return true;
     }
