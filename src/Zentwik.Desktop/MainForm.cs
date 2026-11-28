@@ -1093,7 +1093,13 @@ public sealed class MainForm : Form
     {
         var current = _vm.NewSceneTriggerKind;
         _sceneTriggerCombo.Items.Clear();
-        _sceneTriggerCombo.Items.AddRange([.. _vm.TriggerKinds]);
+
+        // 显示走本地化，取值仍靠 TriggerKinds 的索引反查：两者顺序必须一一对应。
+        foreach (var kind in _vm.TriggerKinds)
+        {
+            _sceneTriggerCombo.Items.Add(_catalog["scenes.trigger." + kind.ToLowerInvariant()]);
+        }
+
         var index = _vm.TriggerKinds.ToList().IndexOf(current);
         _sceneTriggerCombo.SelectedIndex = index < 0 ? 0 : index;
     }

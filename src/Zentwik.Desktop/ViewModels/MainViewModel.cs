@@ -181,6 +181,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     [
         SceneTriggerKinds.Manual,
         SceneTriggerKinds.Process,
+        SceneTriggerKinds.ProcessExited,
         SceneTriggerKinds.PowerSource,
     ];
 
