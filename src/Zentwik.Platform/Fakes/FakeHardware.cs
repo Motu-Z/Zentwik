@@ -467,6 +467,12 @@ public sealed class FakeProcessScheduler : IProcessScheduler, IProcessCpuSetSche
 
     public bool CpuSetsSupported { get; set; } = true;
 
+    /// <summary>模拟受保护进程：写入一律返回失败（对应真机的 Win32 错误 5）。</summary>
+    public bool FailWrites { get; set; }
+
+    /// <summary>写入调用次数（含失败）。用来断言退避是否真的把重试压住了。</summary>
+    public int ApplyAttempts { get; private set; }
+
     /// <summary>模拟系统静默拒绝 CPU Sets 写入：接口返回成功但值不变，用于验证回读比对。</summary>
     public bool CpuSetsWriteIgnored { get; set; }
 
@@ -620,9 +626,17 @@ public sealed class FakeProcessScheduler : IProcessScheduler, IProcessCpuSetSche
 
     public bool TryApply(int processId, string? cpuMask, string? priority, out string? error)
     {
+        ApplyAttempts++;
+
         if (_exited.Contains(processId))
         {
             error = $"进程 {processId} 已退出。";
+            return false;
+        }
+
+        if (FailWrites)
+        {
+            error = "拒绝访问（模拟受保护进程，Win32 错误码 5）。";
             return false;
         }
 

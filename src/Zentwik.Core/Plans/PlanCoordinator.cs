@@ -40,6 +40,7 @@ public sealed class PlanCoordinator
     private readonly IIntelTuningProvider? _intel;
     private readonly IPowerPolicyService _power;
     private readonly IProcessScheduler _scheduler;
+    private readonly SchedulingRetryLedger _retry;
     private readonly IPowerStatus? _powerStatus;
     private readonly IPowerLimitProvider? _powerLimits;
     private readonly Func<bool>? _powerLimitsEnabled;
@@ -70,9 +71,11 @@ public sealed class PlanCoordinator
         IPowerStatus? powerStatus = null,
         IPowerLimitProvider? powerLimits = null,
         Func<bool>? powerLimitsEnabled = null,
-        IBootInfo? boot = null)
+        IBootInfo? boot = null,
+        TimeProvider? clock = null)
     {
         _store = store;
+        _retry = new SchedulingRetryLedger(clock ?? TimeProvider.System);
         _tuning = tuning;
         _intel = intel;
         _power = power;
@@ -680,32 +683,38 @@ public sealed class PlanCoordinator
                             startTicks,
                             ref changed);
 
-                        if (needMask)
+                        if (needMask && !_retry.ShouldSkip(affinityTarget, startTicks))
                         {
+                            ClearOppositeSide(process.ProcessId, rule, writingMask: true, cpuSetScheduler);
+
                             if (_scheduler.TryApply(process.ProcessId, rule.CpuMask, null, out var applyError))
                             {
                                 if (!_scheduler.TryRead(process.ProcessId, out var actualMask, out _, out _))
                                 {
+                                    // 读不到不等于失败：按红线不判失败，也不计入退避。
                                     _ledger.MarkUnknown(affinityTarget, "写入后读不到掩码，无法确认是否生效。");
                                 }
                                 else if (SameMask(actualMask, rule.CpuMask))
                                 {
                                     _ledger.Commit(affinityTarget, actualMask!);
+                                    _retry.Clear(affinityTarget, startTicks);
                                 }
                                 else
                                 {
                                     _ledger.Fail(affinityTarget, $"回读掩码 {actualMask} 与期望 {rule.CpuMask} 不一致。");
+                                    _retry.RecordFailure(affinityTarget, startTicks);
                                 }
                             }
                             else
                             {
                                 _ledger.Fail(affinityTarget, applyError ?? "应用失败。");
+                                _retry.RecordFailure(affinityTarget, startTicks);
                             }
 
                             changed = true;
                         }
 
-                        if (needPriority)
+                        if (needPriority && !_retry.ShouldSkip(priorityTarget, startTicks))
                         {
                             if (_scheduler.TryApply(process.ProcessId, null, rule.Priority, out var applyError))
                             {
@@ -716,15 +725,18 @@ public sealed class PlanCoordinator
                                 else if (string.Equals(actualPriority, rule.Priority, StringComparison.Ordinal))
                                 {
                                     _ledger.Commit(priorityTarget, actualPriority!);
+                                    _retry.Clear(priorityTarget, startTicks);
                                 }
                                 else
                                 {
                                     _ledger.Fail(priorityTarget, $"回读优先级 {actualPriority} 与期望 {rule.Priority} 不一致。");
+                                    _retry.RecordFailure(priorityTarget, startTicks);
                                 }
                             }
                             else
                             {
                                 _ledger.Fail(priorityTarget, applyError ?? "应用失败。");
+                                _retry.RecordFailure(priorityTarget, startTicks);
                             }
 
                             changed = true;
@@ -744,8 +756,10 @@ public sealed class PlanCoordinator
                                 startTicks,
                                 ref changed);
 
-                            if (needCpuSets)
+                            if (needCpuSets && !_retry.ShouldSkip(cpuSetsTarget, startTicks))
                             {
+                                ClearOppositeSide(process.ProcessId, rule, writingMask: false, cpuSetScheduler);
+
                                 if (cpuSetScheduler.TryApplyCpuSets(process.ProcessId, normalizedCpuSets, out var csError))
                                 {
                                     if (!cpuSetScheduler.TryReadCpuSets(process.ProcessId, out var actualCpuSets, out _))
@@ -755,10 +769,12 @@ public sealed class PlanCoordinator
                                     else if (SameCpuSets(actualCpuSets, normalizedCpuSets))
                                     {
                                         _ledger.Commit(cpuSetsTarget, actualCpuSets ?? string.Empty);
+                                        _retry.Clear(cpuSetsTarget, startTicks);
                                     }
                                     else
                                     {
                                         _ledger.Fail(cpuSetsTarget, $"回读 CPU Sets {actualCpuSets} 与期望 {normalizedCpuSets} 不一致。");
+                                        _retry.RecordFailure(cpuSetsTarget, startTicks);
                                     }
 
                                     WarnCoreParking(schedPlan.Id);
@@ -766,6 +782,7 @@ public sealed class PlanCoordinator
                                 else
                                 {
                                     _ledger.Fail(cpuSetsTarget, csError ?? "应用 CPU Sets 失败。");
+                                    _retry.RecordFailure(cpuSetsTarget, startTicks);
                                 }
 
                                 changed = true;
@@ -901,6 +918,52 @@ public sealed class PlanCoordinator
         _log.Warn(supported
             ? $"方案 {planId} 的 CPU Sets 规则无法解析，持续执行时跳过该字段。"
             : $"方案 {planId} 的 CPU Sets 规则在当前系统不可用，持续执行时跳过该字段（亲和性与优先级不受影响）。");
+    }
+
+    /// <summary>
+    /// D-02：切换类型先清另一侧（<c>AI_WORK_RULES.md:73</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 只在规则「没有同时指定两侧」时清。若一条规则同时给了 CpuMask 与 CpuSets，
+    /// 语义是两者叠加取交集；此时清任一侧都会导致两条路径每 2 秒互相擦除。
+    /// 外部程序设的窄亲和性不在此列：那不是本工具写的，清了就是覆盖别人的设置。
+    /// </remarks>
+    private void ClearOppositeSide(
+        int processId,
+        SchedulingRule rule,
+        bool writingMask,
+        IProcessCpuSetScheduler? cpuSetScheduler)
+    {
+        if (writingMask)
+        {
+            if (rule.CpuSets is not null || cpuSetScheduler is null)
+            {
+                return;
+            }
+
+            var target = $"sched.{processId}.cpusets";
+            if (_ledger.Get(target) is { } entry
+                && entry.Owner is OwnerKind.Plan or OwnerKind.Scene
+                && cpuSetScheduler.TryApplyCpuSets(processId, null, out _))
+            {
+                _ledger.MarkReverted(target, "已清除", success: true);
+            }
+
+            return;
+        }
+
+        if (rule.CpuMask is not null)
+        {
+            return;
+        }
+
+        var affinity = $"sched.{processId}.affinity";
+        if (_ledger.Get(affinity) is { } held
+            && held.Owner is OwnerKind.Plan or OwnerKind.Scene
+            && _scheduler.TryClearAffinity(processId, out _))
+        {
+            _ledger.MarkReverted(affinity, "已清除", success: true);
+        }
     }
 
     private bool PrepareEnforceField(
@@ -2069,6 +2132,8 @@ public sealed class PlanCoordinator
                 // 亲和性与优先级分开写入：一项失败时另一项的结果必须保留，不能合并成一个失败。
                 if (maskToApply is not null)
                 {
+                    ClearOppositeSide(process.ProcessId, rule, writingMask: true, cpuSetScheduler);
+
                     if (_scheduler.TryApply(process.ProcessId, maskToApply, null, out var applyError))
                     {
                         if (!_scheduler.TryRead(process.ProcessId, out var actualMask, out _, out _))
@@ -2151,6 +2216,8 @@ public sealed class PlanCoordinator
                     }
                     else
                     {
+                        ClearOppositeSide(process.ProcessId, rule, writingMask: false, cpuSetScheduler);
+
                         var cpuSetsOutcome = ApplyTarget(
                             cpuSetsTarget,
                             plan.Id,
