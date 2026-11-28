@@ -257,7 +257,7 @@
   "plans.cs_tier_2": "Med",
   "plans.cs_tier_3": "High",
   "plans.cs_tier_4": "Max",
-  "plans.cs_unsupported": "Curve Shaper is not supported on this machine.",
+  "plans.cs_unsupported": "This model requires Curve Shaper / OC to be enabled in BIOS; it cannot be written at runtime.",
   "error.plan.cs_range": "Curve Shaper item {0} is outside [-50, +30].",
   "plans.co_all_minus": "All -1",
   "plans.co_all_plus": "All +1",

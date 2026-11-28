@@ -360,8 +360,13 @@ public sealed class PlanCoordinator
         || string.Equals(target, "cpu.intel.voltage", StringComparison.Ordinal)
         || target.StartsWith("cpu.power.limit.", StringComparison.Ordinal);
 
-    private static Func<string, string, bool>? EquivalentFor(string target) =>
-        string.Equals(target, "cpu.fmax", StringComparison.Ordinal) ? FMaxTolerance.Within : null;
+    // 回读有量化误差的通道必须给容差，否则重启核对会把 1 mV 的定点舍入当成外部改动。
+    private static Func<string, string, bool>? EquivalentFor(string target) => target switch
+    {
+        "cpu.fmax" => FMaxTolerance.Within,
+        "cpu.intel.voltage" => IntelVoltageTolerance.Within,
+        _ => null,
+    };
 
     private (string? Actual, string? Error) ReapplyTarget(string target, string desired)
     {

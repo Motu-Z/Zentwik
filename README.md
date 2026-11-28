@@ -119,4 +119,6 @@ dotnet run --project src/Zentwik.Cli -- tuning --json
 - 服务异常终止后的 SCM 恢复动作尚未实测。
 - 真实休眠/唤醒回调、重启后保持、多处理器组绑定未验证。
 
-已实现并真机验证（不再列为未实现）：AMD 逐核 CO 读写与回退、FMax 写入闭环、CPU Sets/亲和性/优先级三路径、调度持续 enforce、场景接管与回退、Session 0 服务连接。
+已真机闭环（9955HX，2026-11-29 复核）：AMD 逐核 CO 读写与回退、FMax 写入闭环、FAST/SLOW 功耗墙写入、CPU Sets/亲和性/优先级三路径、调度持续 enforce、场景接管与回退、Session 0 服务连接。全核 CO `0x07` 也已于 2026-11-29 真机写入：16 核 `0xD5` 回读与请求一致，随后按账本前值逐核还原回原曲线；它与逐核 `0x06` 的路径选择由「纯 `DefaultOffset`、无 CCD/单核覆盖、无 `AutoOverride`」静态判定，日志不记录 SMU 命令号，故「走的是 `0x07`」属条件判定 + 回读一致，不是打点证据。
+
+仅单测 / 位域验证，尚未真机：Curve Shaper（`0x84` 读 / `0xA6` 写）与 Intel 全部通道（`0x150` 电压偏移、`0x1AD` 睿频上限）。Curve Shaper 在本机 Fire Range 9955HX 运行时被固件门控：`0x84` 返回 SMU `0xFD`（前置条件未满足，不是未知命令 `0xFE`），SMU Debug Tool 同样失败，可排除 Zentwik 实现问题；OC / CS 的使能落在 BIOS / APCB，需在 BIOS 中启用，因此 `0xA6` 写入在本机**永久阻塞**（拿不到可还原的基线，也没有回读可验证）。

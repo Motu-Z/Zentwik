@@ -613,6 +613,41 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Resume_Tolerates_Intel_Voltage_Quantization_But_Not_Real_Drift()
+    {
+        var intel = new FakeIntelTuningProvider();
+        var coordinator = new PlanCoordinator(_store, new UnavailableTuningProvider(), new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
+        var plan = new CpuTuningPlan
+        {
+            Id = "cpu-intel-quant",
+            Name = "CPU Intel quantized",
+            Revision = 1,
+            IntelVoltageOffsetMillivolts = -100,
+            CreatedAt = DateTimeOffset.Now,
+            UpdatedAt = DateTimeOffset.Now,
+        };
+        await _store.UpdateAsync(document => document with { Plans = [plan] });
+        await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+
+        // 1/1024 V 定点舍入：硬件停在 -101，属于量化误差而不是外部改动。
+        Assert.True(intel.TryWriteVoltageOffset(-101, out _));
+        var rounded = await coordinator.ReconcileAfterResumeAsync();
+        Assert.Equal(1, rounded.Verified);
+        Assert.Equal(0, rounded.TakenOver);
+        Assert.Equal(
+            LedgerStatus.Applied,
+            Assert.IsType<LedgerEntry>(coordinator.Ledger.Get("cpu.intel.voltage")).Status);
+
+        // 越过 ±2 mV 就不是量化，必须按用户接管处理。
+        Assert.True(intel.TryWriteVoltageOffset(-104, out _));
+        var drifted = await coordinator.ReconcileAfterResumeAsync();
+        Assert.Equal(1, drifted.TakenOver);
+        Assert.Equal(
+            OwnerKind.User,
+            Assert.IsType<LedgerEntry>(coordinator.Ledger.Get("cpu.intel.voltage")).Owner);
+    }
+
+    [Fact]
     public async Task ApplyCpu_Skips_OutOfRange_Intel_Voltage_And_Detects_Drift()
     {
         var intel = new FakeIntelTuningProvider();

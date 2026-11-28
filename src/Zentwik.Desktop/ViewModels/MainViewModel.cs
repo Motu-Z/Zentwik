@@ -543,7 +543,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         set => Set(ref _newPlanName, value);
     }
 
-    /// <summary>FMax 上限（MHz，绝对值）。空表示本方案不改；只校验正整数，不设上限。</summary>
     /// <summary>电源方案（GUID）与调度方案（进程=掩码:优先级）仍用一行文本输入。</summary>
     public string NewPlanSpec
     {
@@ -1154,7 +1153,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             _ui.Post(_ =>
             {
                 CurveShaperSupported = cs.Supported;
-                CurveShaperHint = cs.Supported ? string.Empty : (cs.Detail ?? T("plans.cs_unsupported"));
+                // Detail 是 SMU 原文（「0xFD … Win32 1359」），直接当提示会被读成程序缺陷；
+                // 提示一律走本地化文案（该机型需在 BIOS 启用），原文留给 CLI 诊断用。
+                CurveShaperHint = cs.Supported ? string.Empty : T("plans.cs_unsupported");
             }, null);
         }
         catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)

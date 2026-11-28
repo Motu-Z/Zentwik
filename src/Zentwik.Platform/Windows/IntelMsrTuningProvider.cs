@@ -111,7 +111,7 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
                 }
 
                 var readBack = IntelMsrBits.DecodeVoltageOffset(raw);
-                if (Math.Abs(readBack - expected) > 2)
+                if (!IntelVoltageTolerance.Within(readBack, expected))
                 {
                     error = $"电压偏移回读 {readBack} mV，与写入 {expected} mV 不一致；写入可能被微码忽略（UVP/CFG Lock）。";
                     return false;
