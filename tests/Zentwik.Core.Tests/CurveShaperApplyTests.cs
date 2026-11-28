@@ -143,6 +143,42 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Applying_Co_Auto_Reverts_Held_Cs()
+    {
+        var values = new int[15];
+        values[0] = -5;
+        var csPlan = CsPlan(values);
+        await _store.UpdateAsync(document => document with { Plans = [csPlan] });
+        await _plans.ApplyAsync(csPlan.Id, "plan:" + csPlan.Id, 0);
+        Assert.Equal(-5, _tuning.CurveShaper[0]);
+
+        var coPlan = new CpuTuningPlan
+        {
+            Id = "co-plan",
+            Name = "co",
+            DefaultOffset = -10,
+            CreatedAt = DateTimeOffset.Now,
+            UpdatedAt = DateTimeOffset.Now,
+        };
+        await _store.UpdateAsync(document => document with { Plans = [csPlan, coPlan] });
+        var outcome = await _plans.ApplyAsync(coPlan.Id, "plan:" + coPlan.Id, 0);
+
+        // CS 被自动回退：频段写回原值，账本条目释放；CO 真正生效。
+        Assert.Equal(0, _tuning.CurveShaper[0]);
+        Assert.Equal(-10, OffsetOf(0));
+        var csEntry = _plans.Ledger.Get("cs.tier.0");
+        Assert.True(csEntry is null || csEntry.Status == LedgerStatus.Reverted);
+
+        var coEntry = _plans.Ledger.Get("cpu.co.0");
+        Assert.NotNull(coEntry);
+        Assert.Equal(LedgerStatus.Applied, coEntry!.Status);
+
+        // 回退必须是可见的声明行，用户才知道 CO 顶掉了 CS。
+        var declaration = outcome.Targets.Single(target => target.Target == "cpu.co.release-cs");
+        Assert.Equal(LedgerStatus.Applied, declaration.Status);
+    }
+
+    [Fact]
     public async Task Revert_Writes_Back_Previous_Triple()
     {
         var values = new int[15];

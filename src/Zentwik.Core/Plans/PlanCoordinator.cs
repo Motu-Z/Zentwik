@@ -1279,6 +1279,20 @@ public sealed class PlanCoordinator
             }
             else
             {
+                // 自动回退：CO 与 CS 只能有一个生效。写 CO 前先回退持有的 Curve Shaper 频段，
+                // 与 ApplyCurveShaper 里回退 cpu.co.* 对称；否则先应用 CS 再应用 CO 会两边同时留在硬件上。
+                var releasedCs = ReleaseTargets(static entry => entry.Target.StartsWith("cs.tier.", StringComparison.Ordinal));
+                if (releasedCs.Count > 0)
+                {
+                    outcomes.Add(new TargetOutcome(
+                        "cpu.co.release-cs",
+                        null,
+                        null,
+                        null,
+                        LedgerStatus.Applied,
+                        $"已回退 {releasedCs.Count} 个 Curve Shaper 频段后写入 Curve Optimizer。"));
+                }
+
                 var byCore = offsets.ToDictionary(static offset => offset.Core, static offset => offset.Offset);
                 var hasLayerDefaults = plan.DefaultOffset is not null || plan.CcdOffsets is { Count: > 0 };
                 var candidateCores = hasLayerDefaults
