@@ -15,6 +15,13 @@ public sealed class AgentConnection : IAsyncDisposable
 {
     private readonly NamedPipeClientStream _pipe;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<ResponseEnvelope>> _pending = new();
+
+    /// <summary>
+    /// 帧写入必须串行：Frames.WriteAsync 分「4 字节长度 + 正文」两次写，
+    /// 并发请求不加锁会让两帧的头与正文交错，服务端解出的正文首字节变成另一帧的长度头
+    /// （实测表现为「'/' is an invalid start of a value」+「invalid frame length」）。
+    /// </summary>
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _reader;
     private long _nextId;
@@ -96,7 +103,15 @@ public sealed class AgentConnection : IAsyncDisposable
 
         try
         {
-            await Frames.WriteAsync(_pipe, body, ct).ConfigureAwait(false);
+            await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await Frames.WriteAsync(_pipe, body, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
         }
         catch (Exception ex)
         {
@@ -503,6 +518,7 @@ public sealed class AgentConnection : IAsyncDisposable
 
         await _pipe.DisposeAsync().ConfigureAwait(false);
         _cts.Dispose();
+        _writeGate.Dispose();
     }
 }
 

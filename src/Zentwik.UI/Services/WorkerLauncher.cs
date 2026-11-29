@@ -44,9 +44,16 @@ public static class WorkerLauncher
 
         try
         {
-            await using var connection = await AgentConnection
-                .ConnectAsync(ProtocolInfo.PipeName, timeout, cancellationToken)
+            // 复用 WorkerBridge 的常驻连接：另开一条并行连接会让服务端 accept 竞争（实测一成一败）。
+            var connection = await WorkerBridge.Instance
+                .GetConnectionAsync(timeout, cancellationToken)
                 .ConfigureAwait(false);
+            if (connection is null)
+            {
+                WorkerStatus.Instance.IsConnected = false;
+                return false;
+            }
+
             var status = await connection.GetStatusAsync(cancellationToken).ConfigureAwait(false);
 
             WorkerStatus.Instance.IsConnected = true;
