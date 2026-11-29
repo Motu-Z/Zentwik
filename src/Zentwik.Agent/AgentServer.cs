@@ -13,6 +13,7 @@ using Zentwik.Core.Processes;
 using Zentwik.Core.Scenes;
 using Zentwik.Core.State;
 using Zentwik.Core.Telemetry;
+using Zentwik.Domain.Ownership;
 using Zentwik.Platform;
 
 namespace Zentwik.Agent;
@@ -84,11 +85,9 @@ public sealed class AgentServer
 
     public async Task RunAsync(CancellationToken ct)
     {
-        _log.Info($"代理启动：管道 {_options.PipeName}，数据目录 {_options.DataDirectory}，协议 v{ProtocolInfo.Version}，服务模式 {_options.ServiceMode}。");
-
         _watcher.Start(ct);
         _scenes.Changed += OnSceneChanged;
-        StartPowerNotifications(ct);
+        LogStartup(StartPowerNotifications(ct));
 
         try
         {
@@ -193,27 +192,52 @@ public sealed class AgentServer
 
     internal DateTimeOffset StartedAt => _startedAt;
 
+    /// <summary>
+    /// 启动事实只写一行：版本/协议/管道/模式/数据目录 + 状态条数 + 唤醒核对是否挂上。
+    /// 以前这三件事各记一行，日志页一打开就是三行"启动自述"，真正要看的东西被挤下去。
+    /// </summary>
+    private void LogStartup(string power)
+    {
+        var state = _store.Current;
+        var held = state.Ledger.Count(StateLedger.IsHeld);
+        var line =
+            $"代理启动 v{typeof(AgentServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"}："
+            + $"协议 v{ProtocolInfo.Version}，管道 {_options.PipeName}，{(_options.ServiceMode ? "服务模式" : "控制台模式")}，数据目录 {_options.DataDirectory}；"
+            + $"状态 {_store.LoadState}（方案 {state.Plans.Count} / 场景 {state.Scenes.Count} / 账本 {state.Ledger.Count} 条，在管 {held}）；"
+            + $"唤醒核对 {power}";
+
+        // 唤醒核对挂不上是能力缺失，不是普通事实：整行提到 WARN，别让它淹没在 INFO 里。
+        if (power.StartsWith("不可用", StringComparison.Ordinal))
+        {
+            _log.Warn(line);
+        }
+        else
+        {
+            _log.Info(line);
+        }
+    }
+
     private void OnSceneChanged(SceneActivation activation) =>
         SceneChanged?.Invoke(activation);
 
     /// <summary>
     /// 唤醒后先核对账本再评估场景：重放前必须读到实际值，不能无条件重写历史写入。
+    /// 返回一句状态标记（"已启用"/"不可用（原因）"/"未接入"），由启动汇总行统一落笔。
     /// </summary>
-    private void StartPowerNotifications(CancellationToken ct)
+    private string StartPowerNotifications(CancellationToken ct)
     {
         if (_powerNotifications is null)
         {
-            return;
+            return "未接入";
         }
 
         if (!_powerNotifications.Start(out var error))
         {
-            _log.Warn($"系统挂起/恢复通知不可用：{error}");
-            return;
+            return $"不可用（{error}）";
         }
 
         _powerNotifications.Resumed += () => _ = Task.Run(() => ResumeAsync(ct), CancellationToken.None);
-        _log.Info("系统挂起/恢复通知已注册。");
+        return "已启用";
     }
 
     private async Task ResumeAsync(CancellationToken ct)

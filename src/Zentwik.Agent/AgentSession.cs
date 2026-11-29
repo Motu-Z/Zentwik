@@ -56,8 +56,9 @@ internal sealed class AgentSession : IAsyncDisposable
         // 连接生命周期只走 debug：旧版 Worker 只记操作事实与状态变更，从不记谁连上来。
         // 记成 Info 就是刷屏 —— 开关一次客户端、跑一次 zentwik status 都留下两条，
         // 日志页一打开满屏「客户端接入/断开」，真正要看的东西被挤出去。
-        // debug 仍写进日志文件供排查，但不进日志页缓冲。
-        _log.Debug($"客户端接入：pid {_caller.ProcessId}，会话 {_caller.SessionId}，用户 {_caller.UserSid}，完整性 {_caller.Integrity}");
+        // debug 仍写进文件供排查，但不进日志页缓冲；同一 pid 短时间反复连会由
+        // DiagnosticLog 合并成一行「重复 N 次」，不再是一屏一样的文本。
+        _log.Debug($"客户端接入 pid {_caller.ProcessId}");
 
         var writer = WriteLoopAsync(ct);
         try
@@ -107,7 +108,7 @@ internal sealed class AgentSession : IAsyncDisposable
             }
 
             long dropped = Interlocked.Read(ref _droppedSamples);
-            _log.Debug($"客户端断开：pid {_caller.ProcessId}（丢弃采样 {dropped} 帧）");
+            _log.Debug($"客户端断开 pid {_caller.ProcessId}");
 
             // 丢弃采样是真实问题（客户端跟不上推送），值得用户知道；正常断开不记。
             if (dropped > 0)

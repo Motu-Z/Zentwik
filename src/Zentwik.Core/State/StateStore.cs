@@ -25,6 +25,9 @@ public sealed class StateStore
 
     public StateDocument Current { get; private set; } = new();
 
+    /// <summary>载入结局的短标记，供启动汇总行使用（"新建"/"已加载"/"读取失败"）。</summary>
+    public string LoadState { get; private set; } = "未知";
+
     public string DataDirectory { get; }
 
     public string FilePath => _path;
@@ -36,7 +39,8 @@ public sealed class StateStore
         {
             if (!File.Exists(_path))
             {
-                _log.Info($"状态文件不存在，使用空状态：{_path}");
+                // 不单独记一行：启动汇总行会带上「状态 新建」，单列一条只是刷屏。
+                LoadState = "新建";
                 Current = new StateDocument();
                 return;
             }
@@ -45,7 +49,7 @@ public sealed class StateStore
             if (json.Contains("\"voltageOffsetMillivolts\"", StringComparison.Ordinal))
             {
                 json = json.Replace("\"voltageOffsetMillivolts\"", "\"offset\"", StringComparison.Ordinal);
-                _log.Info("状态文件含旧字段 voltageOffsetMillivolts，按 offset 读入。");
+                _log.Debug("状态文件含旧字段 voltageOffsetMillivolts，按 offset 读入。");
             }
 
             var document = JsonSerializer.Deserialize(json, ZentwikJson.Default.StateDocument);
@@ -71,10 +75,12 @@ public sealed class StateStore
                 Ledger = document.Ledger ?? [],
                 EnabledOptionalModules = document.EnabledOptionalModules ?? [],
             };
-            _log.Info($"已加载状态：方案 {Current.Plans.Count}，场景 {Current.Scenes.Count}，账本 {Current.Ledger.Count}。");
+            // 载入条目不单列一行：启动汇总行会报「状态 已加载（方案 x / 场景 y / 账本 z）」。
+            LoadState = "已加载";
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
+            LoadState = "读取失败";
             _log.Error($"读取状态失败，保留原文件：{ex.Message}");
             BackupCorruptFile();
             Current = new StateDocument();
