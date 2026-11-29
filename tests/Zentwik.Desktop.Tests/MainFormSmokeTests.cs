@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using Xunit;
 using Zentwik.Desktop.ViewModels;
@@ -93,6 +94,40 @@ public sealed class MainFormSmokeTests
         Assert.Null(failure);
     }
 
+    /// <summary>
+    /// 「归零」只改面板值、不写硬件。这里在真实控件树上走一遍，
+    /// 钉住两条：值确实归零，且布局不会因为 AutoSize 容器互相求解而卡死。
+    /// </summary>
+    [Fact]
+    public void Zero_Offsets_On_Built_Form_Returns_Without_Layout_Loop()
+    {
+        var failure = RunOnStaThread(() =>
+        {
+            var catalog = LocalizationCatalog.CreateDefault();
+            var viewModel = new MainViewModel(catalog);
+            using var form = new MainForm(viewModel, catalog, autoConnect: false);
+
+            for (var core = 0; core < 8; core++)
+            {
+                viewModel.CoreOffsets.Add(new CoreOffsetRow(core, -10, core / 4));
+            }
+
+            form.Show();
+            Application.DoEvents();
+
+            var shift = typeof(MainForm).GetMethod("ShiftDirectOffsets", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.NotNull(shift);
+            shift.Invoke(form, [null]);
+            Application.DoEvents();
+
+            Assert.Equal(0, viewModel.PlanCoreOffset(0));
+            Assert.Equal(0, viewModel.PlanCoreOffset(7));
+            form.Hide();
+        });
+
+        Assert.Null(failure);
+    }
+
     private static IEnumerable<T> Descendants<T>(Control root) where T : Control
     {
         foreach (Control child in root.Controls)
@@ -125,8 +160,13 @@ public sealed class MainFormSmokeTests
         });
 
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
-        thread.Join();
+        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        {
+            return new TimeoutException("STA 线程 30 秒未返回：布局或事件处理里出现死循环。");
+        }
+
         return failure;
     }
 }

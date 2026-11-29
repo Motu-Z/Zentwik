@@ -92,15 +92,12 @@ public sealed class MainForm : Form
     private readonly Label _planIdCaption = Caption();
     private readonly Label _planNameCaption = Caption();
     private readonly RadioButton _planModeCo = new() { AutoSize = true };
-    private readonly TableLayoutPanel _planCoPanel = new()
+    private readonly TableLayoutPanel _planCoGroups = new()
     {
         Dock = DockStyle.Top,
         ColumnCount = 1,
-        RowCount = 1,
         AutoSize = true,
     };
-
-    private readonly FlowLayoutPanel _planCoGroups = new() { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill };
     private readonly Dictionary<int, NumericUpDown> _planCoCells = [];
     private readonly RadioButton _planModeCs = new() { AutoSize = true };
     private readonly TableLayoutPanel _planCsGrid = new()
@@ -585,7 +582,6 @@ public sealed class MainForm : Form
         var modeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         modeRow.Controls.AddRange([_planModeCo, _planModeCs]);
 
-        BuildCoGrid();
         BuildCurveShaperGrid();
 
         var fmaxRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
@@ -593,7 +589,7 @@ public sealed class MainForm : Form
 
         var intelRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, AutoSize = true };
         intelRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        intelRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        intelRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         AddRow(intelRows, 0, _directIntelCoreCaption, _directIntelCoreBox);
         AddRow(intelRows, 1, _directIntelGtCaption, _directIntelGtBox);
         AddRow(intelRows, 2, _directIntelCacheCaption, _directIntelCacheBox);
@@ -604,7 +600,7 @@ public sealed class MainForm : Form
 
         var ocRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, AutoSize = true };
         ocRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        ocRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        ocRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var ocModeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         ocModeRow.Controls.AddRange([_directOcEnableButton, _directOcDisableButton]);
         ocRows.Controls.Add(ocModeRow, 1, 0);
@@ -616,7 +612,7 @@ public sealed class MainForm : Form
         _directOcBox.Controls.Add(_directOcStatusLabel);
 
         var csBox = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
-        csBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        csBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         csBox.Controls.Add(_directCsHint, 0, 0);
@@ -627,7 +623,7 @@ public sealed class MainForm : Form
         _amdPanel.AutoSize = true;
         _amdPanel.ColumnCount = 1;
         _amdPanel.RowCount = 6;
-        _amdPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _amdPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         for (var row = 0; row < 6; row++)
         {
             _amdPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -635,7 +631,7 @@ public sealed class MainForm : Form
 
         _amdPanel.Controls.Add(directToolbar, 0, 0);
         _amdPanel.Controls.Add(modeRow, 0, 1);
-        _amdPanel.Controls.Add(_planCoPanel, 0, 2);
+        _amdPanel.Controls.Add(_planCoGroups, 0, 2);
         _amdPanel.Controls.Add(csBox, 0, 3);
         _amdPanel.Controls.Add(fmaxRow, 0, 4);
         _amdPanel.Controls.Add(_directOcBox, 0, 5);
@@ -648,17 +644,17 @@ public sealed class MainForm : Form
             ColumnCount = 1,
             RowCount = 2,
         };
-        directRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        directRoot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         directRoot.Controls.Add(_amdPanel, 0, 0);
         directRoot.Controls.Add(_directIntelBox, 0, 1);
 
-        // GroupBox 本身不滚动；参数块叠起来会远超一屏，必须套一层可滚动的 Panel。
-        var directScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        directScroll.Controls.Add(directRoot);
+        // 参数块叠起来会远超一屏。直接让承载表自己滚动，避免 AutoSize 容器再套一层。
+        directRoot.Dock = DockStyle.Fill;
+        directRoot.AutoScroll = true;
         _coresBox.Controls.Clear();
-        _coresBox.Controls.Add(directScroll);
+        _coresBox.Controls.Add(directRoot);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange([_refreshTuningButton, _releaseButton]);
@@ -1585,22 +1581,19 @@ public sealed class MainForm : Form
     /// CO 网格：按 CCD 分组的原生数字框（每核一个），外加 All - / All + / All Zero。
     /// 拓扑来自设备回读的逐核 CCD 归属；读不到时全部归到「CCD -」一组，不影响输入。
     /// </summary>
-    private void BuildCoGrid()
-    {
-        // 工具条已经在左侧面板顶部，这里只放按 CCD 分组的逐核输入。
-        _planCoPanel.Controls.Add(_planCoGroups, 0, 0);
-    }
-
     /// <summary>按最新拓扑重建 CO 分组（刷新后调用）。</summary>
     private void RebuildCoGroups()
     {
         _planCoGroups.Controls.Clear();
+        _planCoGroups.RowStyles.Clear();
+        _planCoGroups.RowCount = 0;
         _planCoCells.Clear();
 
         var groups = _vm.CoreOffsets
             .GroupBy(static row => row.Ccd ?? -1)
             .OrderBy(static group => group.Key);
 
+        var rowIndex = 0;
         foreach (var group in groups)
         {
             var box = new GroupBox
@@ -1633,7 +1626,10 @@ public sealed class MainForm : Form
             }
 
             box.Controls.Add(grid);
-            _planCoGroups.Controls.Add(box);
+            _planCoGroups.RowCount = rowIndex + 1;
+            _planCoGroups.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _planCoGroups.Controls.Add(box, 0, rowIndex);
+            rowIndex++;
         }
     }
 
@@ -1691,7 +1687,7 @@ public sealed class MainForm : Form
     {
         var cs = _vm.IsCurveShaperMode;
 
-        _planCoPanel.Visible = !cs;
+        _planCoGroups.Visible = !cs;
         _planCsGrid.Visible = cs;
 
         _planModeCo.Enabled = true;
@@ -1721,6 +1717,16 @@ public sealed class MainForm : Form
             if (_planIdBox.Text != _vm.NewPlanId) { _planIdBox.Text = _vm.NewPlanId; }
             if (_planNameBox.Text != _vm.NewPlanName) { _planNameBox.Text = _vm.NewPlanName; }
             if (_planSpecBox.Text != _vm.NewPlanSpec) { _planSpecBox.Text = _vm.NewPlanSpec; }
+
+            // 归零 / 全部 ±1 只改 VM 的值，必须把逐核输入框一起刷新，否则界面停旧值。
+            foreach (var (core, cell) in _planCoCells)
+            {
+                var offset = _vm.PlanCoreOffset(core);
+                if (cell.Value != offset)
+                {
+                    cell.Value = offset;
+                }
+            }
 
             var csMode = _vm.IsCurveShaperMode;
             if (_planModeCs.Checked != csMode) { _planModeCs.Checked = csMode; }
