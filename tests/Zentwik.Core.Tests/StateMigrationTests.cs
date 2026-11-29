@@ -83,7 +83,7 @@ public sealed class StateMigrationTests : IDisposable
         Assert.Equal(-80, plan.Intel?.CoreMilliVolts);
         Assert.Null(plan.IntelVoltageOffsetMillivolts);
         Assert.Equal(-25, Assert.Single(plan.Cores).Offset);
-        Assert.Equal("已加载（旧字段已升级）", store.LoadState);
+        Assert.Equal("已升级", store.LoadState);
 
         var rewritten = await File.ReadAllTextAsync(Path.Combine(_directory, "state.json"));
         Assert.DoesNotContain("intelVoltageOffsetMillivolts", rewritten, StringComparison.Ordinal);

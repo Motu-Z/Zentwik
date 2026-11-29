@@ -77,7 +77,7 @@ public sealed class StateStore
                 EnabledOptionalModules = document.EnabledOptionalModules ?? [],
             };
             // 载入条目不单列一行：启动汇总行会报「状态 已加载（方案 x / 场景 y / 账本 z）」。
-            LoadState = migrated ? "已加载（旧字段已升级）" : "已加载";
+            LoadState = migrated ? "已升级" : "已加载";
 
             if (migrated)
             {
