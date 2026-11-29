@@ -250,8 +250,9 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
 
 public sealed class FakeIntelTuningProvider : IIntelTuningProvider
 {
-    private long _voltage;
-    private long _turbo = 0x002A_0026;   // 8 核 42x / 单核 38x
+    // 平面 → 已写入的毫伏值；倍频按 UXTU 口径从第 1 档排到第 8 档。
+    private readonly Dictionary<int, int> _planes = [];
+    private int[] _ratios = [42, 42, 40, 40, 38, 38, 38, 38];
 
     public CpuTuningStatus Query() => new(
         HardwareAvailability.Available,
@@ -264,17 +265,29 @@ public sealed class FakeIntelTuningProvider : IIntelTuningProvider
     public bool TryRead(out IntelTuningState state, out string? error)
     {
         error = null;
+        var ratios = (int[])_ratios.Clone();
         state = new IntelTuningState(
-            IntelMsrBits.DecodeVoltageOffset(_voltage),
-            IntelMsrBits.DecodeTurboRatio(_turbo, 1),
-            IntelMsrBits.DecodeTurboRatio(_turbo, 8));
+            Plane(IntelMsrBits.CorePlane),
+            ratios[0],
+            ratios[7],
+            Plane(IntelMsrBits.GraphicsPlane),
+            Plane(IntelMsrBits.CachePlane),
+            ratios);
         return true;
     }
+
+    private int Plane(int planeBit) => _planes.TryGetValue(planeBit, out var value) ? value : 0;
 
     /// <summary>模拟微码忽略写入（UVP/CFG Lock）：写入返回成功，但回读保持旧值。</summary>
     public bool IgnoreVoltageWrites { get; set; }
 
-    public bool TryWriteVoltageOffset(int millivolts, out string? error)
+    /// <summary>模拟 0x1AD 被固件忽略。</summary>
+    public bool IgnoreTurboWrites { get; set; }
+
+    public bool TryWriteVoltageOffset(int millivolts, out string? error) =>
+        TryWriteVoltagePlane(IntelMsrBits.CorePlane, millivolts, out error);
+
+    public bool TryWriteVoltagePlane(int planeBit, int millivolts, out string? error)
     {
         if (millivolts is < -150 or > 100)
         {
@@ -288,7 +301,30 @@ public sealed class FakeIntelTuningProvider : IIntelTuningProvider
             return true;
         }
 
-        _voltage = IntelMsrBits.BuildWriteCommand(millivolts);
+        _planes[planeBit] = millivolts;
+        error = null;
+        return true;
+    }
+
+    public bool TryWriteTurboRatios(IReadOnlyList<int> ratios, out string? error)
+    {
+        if (ratios.Count is < 1 or > 8)
+        {
+            error = $"睿频倍频需要 1..8 档，收到 {ratios.Count} 档。";
+            return false;
+        }
+
+        if (IgnoreTurboWrites)
+        {
+            error = null;
+            return true;
+        }
+
+        for (var i = 0; i < ratios.Count; i++)
+        {
+            _ratios[i] = ratios[i];
+        }
+
         error = null;
         return true;
     }

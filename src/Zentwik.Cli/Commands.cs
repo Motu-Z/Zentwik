@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Json;
@@ -34,6 +36,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "settings" => await SettingsAsync(ct),
             "doctor" => await DoctorAsync(ct),
             "logs" => await LogsAsync(ct),
+            "bundle" => await BundleAsync(ct),
             _ => throw new CliUsageException($"未知命令：{command}"),
         };
     }
@@ -1564,6 +1567,140 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return ExitCodes.Ok;
+    }
+
+    /// <summary>
+    /// 一键打包诊断材料：把当前状态、能力、方案、场景、账本、调校读数、诊断与最近日志
+    /// 打成单个 zip，另外尽量附上数据目录里的 state.json 与日志文件（读不到就写一行说明，不静默跳过）。
+    /// 只读，不触发任何硬件写入。
+    /// </summary>
+    private async Task<int> BundleAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--out");
+
+        var status = await connection.GetStatusAsync(ct);
+        var doctor = await connection.GetDoctorAsync(ct);
+        var capabilities = await connection.ListCapabilitiesAsync(ct);
+        var modules = await connection.ListModulesAsync(ct);
+        var plans = await connection.ListPlansAsync(ct);
+        var scenes = await connection.ListScenesAsync(ct);
+        var ledger = await connection.ListLedgerAsync(ct);
+        var tuning = await connection.ReadTuningAsync(ct);
+        var intel = await connection.ReadIntelTuningAsync(ct);
+        var logs = await connection.GetLogAsync(200, ct);
+
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var outPath = args.Value("--out")
+            ?? Path.Combine(Directory.GetCurrentDirectory(), $"zentwik-bundle-{stamp}.zip");
+        var fullOut = Path.GetFullPath(outPath);
+        var directory = Path.GetDirectoryName(fullOut);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        // FileMode.Create：重复指定同一个 --out 时直接覆盖，不因「已存在」报错。
+        using var archive = new ZipArchive(
+            new FileStream(fullOut, FileMode.Create, FileAccess.ReadWrite),
+            ZipArchiveMode.Create);
+
+        void AddJson(string name, object? value, System.Text.Json.Serialization.Metadata.JsonTypeInfo info)
+        {
+            var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+            using var stream = entry.Open();
+            JsonSerializer.Serialize(stream, value, info);
+        }
+
+        void AddText(string name, string text)
+        {
+            var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(text);
+        }
+
+        AddJson("status.json", status, ZentwikJson.Default.AgentStatusDto);
+        AddJson("doctor.json", doctor, ZentwikJson.Default.DoctorDto);
+        AddJson("capabilities.json", capabilities.ToArray(), ZentwikJson.Default.CapabilityDtoArray);
+        AddJson("modules.json", modules.ToArray(), ZentwikJson.Default.ModuleDtoArray);
+        AddJson("plans.json", plans.ToArray(), ZentwikJson.Default.PlanArray);
+        AddJson("scenes.json", scenes.ToArray(), ZentwikJson.Default.SceneSummaryDtoArray);
+        AddJson("ledger.json", ledger.ToArray(), ZentwikJson.Default.LedgerEntryArray);
+        AddJson("tuning.json", tuning, ZentwikJson.Default.TuningSnapshotDto);
+        AddJson("intel.json", intel, ZentwikJson.Default.IntelTuningSnapshotDto);
+
+        AddText("logs.txt", string.Join(
+            Environment.NewLine,
+            logs.Select(static entry => $"{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff} {entry.Level,-5} {entry.Message}")));
+
+        var summary = new StringBuilder();
+        summary.AppendLine($"zentwik bundle  {stamp}");
+        summary.AppendLine($"agent          {status.Version}  protocol v{status.ProtocolVersion}");
+        summary.AppendLine($"mode           service={status.RunningAsService}  elevated={status.Elevated}  simulated={status.Simulated}");
+        summary.AppendLine($"machine        {status.MachineName}");
+        summary.AppendLine($"processors     {status.PhysicalCoreCount} cores / {status.ProcessorCount} threads");
+        summary.AppendLine($"data           {status.DataDirectory}");
+        summary.AppendLine($"state file     {doctor.StatePath}");
+        summary.AppendLine($"log directory  {doctor.LogDirectory}");
+        summary.AppendLine($"plans={status.PlanCount} scenes={status.SceneCount} ledger={status.LedgerEntryCount}");
+
+        // 数据目录里的权威文件：服务以 LocalSystem 写，普通用户可能读不到，读不到要写清楚。
+        var skipped = new List<string>();
+        if (!TryAddFile(archive, doctor.StatePath, "state.json"))
+        {
+            skipped.Add(doctor.StatePath);
+        }
+
+        if (Directory.Exists(doctor.LogDirectory))
+        {
+            foreach (var file in Directory.EnumerateFiles(doctor.LogDirectory, "*.log").OrderBy(static path => path))
+            {
+                if (!TryAddFile(archive, file, $"agent-logs/{Path.GetFileName(file)}"))
+                {
+                    skipped.Add(file);
+                }
+            }
+        }
+        else
+        {
+            skipped.Add(doctor.LogDirectory);
+        }
+
+        if (skipped.Count > 0)
+        {
+            summary.AppendLine();
+            summary.AppendLine("以下文件没有打进包（权限不足或不存在）：");
+            foreach (var path in skipped)
+            {
+                summary.AppendLine($"  {path}");
+            }
+        }
+
+        AddText("summary.txt", summary.ToString());
+
+        Console.WriteLine(fullOut);
+        Console.WriteLine($"sections  9 json + logs + summary{(skipped.Count > 0 ? $"（{skipped.Count} 个文件未打包）" : string.Empty)}");
+        return ExitCodes.Ok;
+    }
+
+    private static bool TryAddFile(ZipArchive archive, string path, string entryName)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+            using var target = entry.Open();
+            source.CopyTo(target);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task<int> HistoryAsync(CancellationToken ct)

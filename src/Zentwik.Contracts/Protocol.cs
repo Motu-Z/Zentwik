@@ -74,6 +74,15 @@ public static class Ops
     /// <summary>只读探测 Curve Shaper（0x84）是否可用，以及当前 15 个点。</summary>
     public const string CurveShaperProbe = "hardware.cs.probe";
 
+    /// <summary>界面直接写 CO（不建方案）：写前读基线、写后 0xD5 回读，账本记 Owner=User。</summary>
+    public const string CoWrite = "hardware.co.write";
+
+    /// <summary>界面直接写 FMax：0x70 写、0x6E 回读，账本记 Owner=User。</summary>
+    public const string FMaxWrite = "hardware.fmax.write";
+
+    /// <summary>界面直接写 Intel 三平面电压与 8 档睿频，账本记 Owner=User。</summary>
+    public const string IntelWrite = "hardware.intel.write";
+
     /// <summary>探测固件允许的 FMax 绝对频率窗口（写哨兵值→回读→还原）。</summary>
     public const string FMaxRange = "hardware.fmax.range";
 

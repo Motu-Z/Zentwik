@@ -33,6 +33,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _hardwareSummary = "—";
     private string _tuningSummary = "—";
     private string _intelTuningSummary = "—";
+    private int? _fMaxCurrentMhz;
+    private bool _isIntelAvailable;
     private string _powerLimitsSummary = "—";
     private string _baselineTdcInput = string.Empty;
     private string _baselineEdcInput = string.Empty;
@@ -174,6 +176,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<ProcessRowView> Processes { get; } = [];
 
     public ObservableCollection<PlanRow> Plans { get; } = [];
+
+    /// <summary>调校页只显示 CPU 调校方案；Power/Scheduling 归各自页面（本批不改那两页，只做显示隔离）。</summary>
+    public ObservableCollection<PlanRow> TuningPlans { get; } = [];
 
     public ObservableCollection<SceneRow> Scenes { get; } = [];
 
@@ -563,6 +568,207 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         private set => Set(ref _fMaxRangeHint, value);
     }
 
+    // ------------------------------------------------------- 直写硬件（路径 A）
+    // 不建方案，后端落 Owner=User / Restorable=false / Source=ui:direct；
+    // 场景与漂移巡检遇 Owner=User 一律跳过，直到用户在账本页点「释放」。
+    // 界面上的待写值由视图持有（可编辑单元格），这里只负责下发与回读后的整体刷新。
+
+    /// <summary>最近一次 0x6E 回读的 FMax（MHz）。null 表示读不到。</summary>
+    public int? FMaxCurrentMhz
+    {
+        get => _fMaxCurrentMhz;
+        private set
+        {
+            if (Set(ref _fMaxCurrentMhz, value))
+            {
+                Raise(nameof(FMaxCurrentText));
+            }
+        }
+    }
+
+    /// <summary>FMax 输入框初值：用回读值，读不到就留空（不猜）。</summary>
+    public string FMaxCurrentText => FMaxCurrentMhz?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+
+    /// <summary>Intel 通道是否可用（本机 AMD 时恒为 false，界面据此置灰 Intel 输入组）。</summary>
+    public bool IsIntelAvailable
+    {
+        get => _isIntelAvailable;
+        private set => Set(ref _isIntelAvailable, value);
+    }
+
+    /// <summary>把逐核 CO 直接写到硬件。值由视图从可编辑网格收集，写后按回读刷新界面。</summary>
+    public async Task ApplyDirectCoAsync(IReadOnlyList<CoreOffsetDto> cores)
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await connection.WriteCoAsync(new CoWriteRequest(cores), _cts.Token).ConfigureAwait(false);
+            _ui.Post(_ =>
+            {
+                ShowNotice(
+                    result.Success
+                        ? T("notice.direct.co_applied", result.Cores.Count)
+                        : T("notice.direct.failed", result.Error ?? string.Empty),
+                    isError: !result.Success);
+            }, null);
+            await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>一键把 CO 全部写回 0（用户定义的「恢复基线」：只有 CO 归零，不动 FMax）。</summary>
+    public async Task ResetDirectCoAsync()
+    {
+        var cores = CoreOffsets.Select(static row => new CoreOffsetDto(row.Core, 0, row.Ccd)).ToArray();
+        if (cores.Length == 0)
+        {
+            _ui.Post(_ => ShowNotice(T("notice.direct.no_cores"), isError: true), null);
+            return;
+        }
+
+        await ApplyDirectCoAsync(cores).ConfigureAwait(false);
+    }
+
+    /// <summary>直接写 FMax：正整数原样下发，实际值以 0x6E 回读为准。</summary>
+    public async Task ApplyDirectFMaxAsync(string text)
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mhz) || mhz <= 0)
+        {
+            ShowNotice(T("error.plan.fmax_integer"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var result = await connection.WriteFMaxAsync(new FMaxWriteRequest(mhz), _cts.Token).ConfigureAwait(false);
+            _ui.Post(_ =>
+            {
+                ShowNotice(
+                    result.Success
+                        ? T("notice.direct.fmax_applied", result.ActualMhz ?? mhz)
+                        : T("notice.direct.failed", result.Error ?? string.Empty),
+                    isError: !result.Success);
+            }, null);
+            await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>
+    /// 直接写 Intel 三平面电压与 8 档倍频。文本为空表示该项不改；
+    /// 倍频用逗号分隔，按「1 核→8 核」顺序。本机 AMD 不可用，仅 Fake 覆盖。
+    /// </summary>
+    public async Task ApplyDirectIntelAsync(string core, string graphics, string cache, string turbo)
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        if (!TryParseOptionalInt(core, out var coreMv)
+            || !TryParseOptionalInt(graphics, out var gtMv)
+            || !TryParseOptionalInt(cache, out var cacheMv))
+        {
+            ShowNotice(T("error.direct.intel_integer"), isError: true);
+            return;
+        }
+
+        int[]? ratios = null;
+        if (!string.IsNullOrWhiteSpace(turbo))
+        {
+            var parts = turbo.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
+            ratios = new int[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out ratios[i]))
+                {
+                    ShowNotice(T("error.direct.intel_integer"), isError: true);
+                    return;
+                }
+            }
+        }
+
+        if (coreMv is null && gtMv is null && cacheMv is null && ratios is null)
+        {
+            ShowNotice(T("notice.direct.nothing"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var result = await connection
+                .WriteIntelAsync(new IntelWriteRequest(coreMv, gtMv, cacheMv, ratios), _cts.Token)
+                .ConfigureAwait(false);
+            _ui.Post(_ =>
+            {
+                ShowNotice(
+                    result.Success
+                        ? T("notice.direct.intel_applied")
+                        : T("notice.direct.failed", result.Error ?? string.Empty),
+                    isError: !result.Success);
+            }, null);
+            await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
+        }
+    }
+
+    /// <summary>「从当前硬件值另存为方案」：把回读到的逐核 CO 与当前 FMax 灌进方案表单。</summary>
+    public void FillPlanFormFromHardware()
+    {
+        _planCoreOffsets.Clear();
+        foreach (var core in CoreOffsets)
+        {
+            _planCoreOffsets[core.Core] = core.Offset;
+        }
+
+        _planCoreTouched = CoreOffsets.Count > 0;
+        NewPlanFMax = FMaxCurrentText;
+        Raise(nameof(CurveShaperValues));
+        Raise(nameof(PlanCoreOffsetsChanged));
+    }
+
+    private static bool TryParseOptionalInt(string text, out int? value)
+    {
+        value = null;
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+        {
+            return true;
+        }
+
+        if (!int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return false;
+        }
+
+        value = parsed;
+        return true;
+    }
+
+    /// <summary>方案表单被「另存为」改动后，让视图重填网格。</summary>
+    public event EventHandler? PlanCoreOffsetsChanged;
+
     /// <summary>
     /// 方案表单的调校方式：true = Curve Shaper，false = Curve Optimizer。
     /// 两者互斥（后端也会拒绝同时配置），切换时清空另一侧输入，避免带着脏值保存。
@@ -872,6 +1078,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
             Replace(Capabilities, capabilities.Select(static c => new CapabilityRow(c.Id, c.State, c.Detail ?? string.Empty)));
             Replace(Plans, plans.Select(BuildPlanRow));
+            Replace(TuningPlans, plans.Where(static p => p.Kind == PlanKind.CpuTuning).Select(BuildPlanRow));
+            FMaxCurrentMhz = amdTuning.FMaxMhz;
+            IsIntelAvailable = string.Equals(intelTuning.Availability, "available", StringComparison.Ordinal);
             Replace(Scenes, scenes.Select(BuildSceneRow));
             Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset, c.Ccd)));
             Replace(LedgerEntries, ledger.Select(BuildLedgerRow));
@@ -1682,6 +1891,8 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset, c.Ccd)));
                 Replace(LedgerEntries, ledger.Select(BuildLedgerRow));
+                FMaxCurrentMhz = amdTuning.FMaxMhz;
+                IsIntelAvailable = string.Equals(intelTuning.Availability, "available", StringComparison.Ordinal);
                 UpdateHardwareSummaries(status, amdTuning, intelTuning);
             }, null);
         }

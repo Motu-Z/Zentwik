@@ -166,6 +166,33 @@ public sealed class AgentConnection : IAsyncDisposable
     public async Task<FMaxRangeDto> ProbeFMaxRangeAsync(CancellationToken ct = default) =>
         await InvokeAsync(Ops.FMaxRange, ZentwikJson.Default.FMaxRangeDto, ct).ConfigureAwait(false);
 
+    public async Task<CoWriteResultDto> WriteCoAsync(CoWriteRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.CoWrite,
+                request,
+                ZentwikJson.Default.CoWriteRequest,
+                ZentwikJson.Default.CoWriteResultDto,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<FMaxWriteResultDto> WriteFMaxAsync(FMaxWriteRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.FMaxWrite,
+                request,
+                ZentwikJson.Default.FMaxWriteRequest,
+                ZentwikJson.Default.FMaxWriteResultDto,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<IntelWriteResultDto> WriteIntelAsync(IntelWriteRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.IntelWrite,
+                request,
+                ZentwikJson.Default.IntelWriteRequest,
+                ZentwikJson.Default.IntelWriteResultDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<PowerLimitStateDto> DeclarePowerLimitBaselineAsync(
         PowerLimitBaselineRequest request,
         CancellationToken ct = default) =>

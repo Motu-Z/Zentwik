@@ -354,6 +354,27 @@ internal sealed class AgentSession : IAsyncDisposable
                 return Ok(request, JsonSerializer.SerializeToElement(applied, ZentwikJson.Default.ProcessApplyResultDto));
             }
 
+            case Ops.CoWrite:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.CoWriteRequest);
+                var result = await _server.Plans.WriteCoOnceAsync(body, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.CoWriteResultDto));
+            }
+
+            case Ops.FMaxWrite:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.FMaxWriteRequest);
+                var result = await _server.Plans.WriteFMaxOnceAsync(body.Mhz, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.FMaxWriteResultDto));
+            }
+
+            case Ops.IntelWrite:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.IntelWriteRequest);
+                var result = await _server.Plans.WriteIntelOnceAsync(body, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.IntelWriteResultDto));
+            }
+
             case Ops.ProcessList:
             {
                 // 载荷可选：不传就只查账本内的 PID，不把「没选中任何行」当成请求错误。
@@ -840,6 +861,11 @@ internal sealed class AgentSession : IAsyncDisposable
             _ => "probeFailed",
         };
 
+        // FMax 用纯 0x6E 读，不依赖会写哨兵值的窗口探测。
+        int? fmaxMhz = _server.Tuning is IFMaxTuningProvider fmax && fmax.TryReadFMax(out var currentFMax, out _)
+            ? currentFMax
+            : null;
+
         return new TuningSnapshotDto(
             availability,
             readError ?? status.Detail,
@@ -847,7 +873,8 @@ internal sealed class AgentSession : IAsyncDisposable
             status.Platform,
             status.PersistsAcrossReboot,
             status.Simulated,
-            cores);
+            cores,
+            fmaxMhz);
     }
 
     private IntelTuningSnapshotDto ReadIntelTuning()

@@ -58,4 +58,36 @@ public static class IntelMsrBits
     /// <summary>毫伏换算成 1/1024 V 定点码，供写入与可表示性检查共用。</summary>
     public static int OffsetCode(int millivolts) =>
         (int)Math.Round(millivolts / MillivoltsPerStep, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// 8 档睿频倍频打成一个 64 位值写 0x1AD。**按 Intel SDM 的 MSR_TURBO_RATIO_LIMIT 布局**：
+    /// 第 1 档（1 核）在 [7:0]，第 8 档在 [63:56]，与本地 <see cref="DecodeTurboRatio"/> 的
+    /// `(coreCount-1)*8` 移位互为逆运算。
+    /// 参考实现 UXTU `Intel_Management.cs:172-205` 的数组顺序是「8 核→1 核」（先移入最高字节），
+    /// 与 SDM 相反；这里以 SDM 为准，调用方传的列表必须是「1 核→8 核」。
+    /// </summary>
+    public static long BuildTurboRatios(IReadOnlyList<int> ratios)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ratios.Count, 8);
+
+        long value = 0;
+        for (var i = 0; i < ratios.Count; i++)
+        {
+            value |= (long)(byte)Math.Clamp(ratios[i], 0, 255) << (8 * i);
+        }
+
+        return value;
+    }
+
+    /// <summary>0x1AD → 8 档倍频，第 1 档（1 核）在最前，与 <see cref="BuildTurboRatios"/> 互逆。</summary>
+    public static int[] DecodeTurboRatios(long msrValue)
+    {
+        var ratios = new int[8];
+        for (var i = 0; i < 8; i++)
+        {
+            ratios[i] = (int)((msrValue >> (8 * i)) & 0xFF);
+        }
+
+        return ratios;
+    }
 }

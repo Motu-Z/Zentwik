@@ -284,6 +284,42 @@ public sealed class StateLedger
         return true;
     }
 
+    /// <summary>
+    /// 界面直接写硬件的落账：Owner=User、Restorable=false，Source 用调用方给的标记（默认 ui:direct）。
+    /// 与 <see cref="MarkUserTakeover"/> 的区别是它同时保留写前实际值，供界面展示「改前/改后」，
+    /// 但因 Restorable=false，plans.revert / 场景退出不会去动它。
+    /// </summary>
+    public void MarkUserDirectWrite(string target, string? previousValue, string actualValue, string source = "ui:direct")
+    {
+        var now = _clock.GetUtcNow();
+        _entries[target] = _entries.TryGetValue(target, out var existing)
+            ? existing with
+            {
+                Source = source,
+                Owner = OwnerKind.User,
+                PreviousValue = previousValue ?? existing.PreviousValue,
+                DesiredValue = null,
+                ActualValue = actualValue,
+                Priority = int.MaxValue,
+                Status = LedgerStatus.Applied,
+                Restorable = false,
+                Failure = null,
+                UpdatedAt = now,
+            }
+            : new LedgerEntry
+            {
+                Target = target,
+                Source = source,
+                PreviousValue = previousValue,
+                ActualValue = actualValue,
+                Owner = OwnerKind.User,
+                Priority = int.MaxValue,
+                Status = LedgerStatus.Applied,
+                Restorable = false,
+                UpdatedAt = now,
+            };
+    }
+
     public bool ReleaseUserTakeover(string target)
     {
         if (!_entries.TryGetValue(target, out var entry) || entry.Owner != OwnerKind.User)

@@ -1199,6 +1199,287 @@ public sealed class PlanCoordinator
         }
     }
 
+    /// <summary>
+    /// 界面直接写 CO（路径 A）：不建方案、不进场景。写前 0xD5 读基线做前值，写后逐核回读，
+    /// 一致才记 Owner=User（Restorable=false）；不一致记 Failed 并保留读到的实际值。
+    /// 全核同值且平台支持 0x07 时走全核快速路径；0x07 不可用则回落逐核 0x06，不因能力缺失整项失败。
+    /// </summary>
+    public async Task<CoWriteResultDto> WriteCoOnceAsync(CoWriteRequest request, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var wanted = new Dictionary<int, int>();
+            foreach (var core in request.Cores)
+            {
+                if (!CurveOptimizerBounds.IsWithinL2(core.Offset))
+                {
+                    return new CoWriteResultDto(false, $"核 {core.Core} 的 {CurveOptimizerBounds.FormatL2Rejection(core.Offset)}", []);
+                }
+
+                wanted[core.Core] = core.Offset;
+            }
+
+            if (wanted.Count == 0)
+            {
+                return new CoWriteResultDto(false, "没有指定要写入的核。", []);
+            }
+
+            if (!_tuning.TryReadOffsets(out var baseline, out var readError))
+            {
+                return new CoWriteResultDto(false, readError ?? "读取当前偏移失败，未写入。", []);
+            }
+
+            var previous = baseline.ToDictionary(static offset => offset.Core, static offset => offset.Offset);
+            foreach (var core in wanted.Keys)
+            {
+                if (!previous.ContainsKey(core))
+                {
+                    return new CoWriteResultDto(false, $"当前平台没有核 {core}，未写入。", []);
+                }
+            }
+
+            var distinct = wanted.Values.Distinct().ToArray();
+            var usedAllCore = false;
+            if (distinct.Length == 1
+                && wanted.Count == previous.Count
+                && _tuning is IAmdAllCoreCoProvider allCore)
+            {
+                // 全核同值：先试 0x07。失败（例如平台没配这条命令）不当作错误，
+                // 直接回落逐核 0x06 —— 结果一律由后面的 0xD5 回读裁决。
+                usedAllCore = allCore.TryWriteAllCoreOffset(distinct[0], out _);
+            }
+
+            if (!usedAllCore)
+            {
+                foreach (var pair in wanted.OrderBy(static item => item.Key))
+                {
+                    _tuning.TryWriteOffset(pair.Key, pair.Value, out _);
+                }
+            }
+
+            // 无论走哪条路，都以回读为准：0x07 没有回读，固件也可能钳回。
+            if (!_tuning.TryReadOffsets(out var after, out var afterError))
+            {
+                foreach (var core in wanted.Keys)
+                {
+                    var target = $"cpu.co.{core}";
+                    var prev = previous[core].ToString(CultureInfo.InvariantCulture);
+                    // 先落一条「最后已知值」再标未知：这样界面上能看到这次写过，而不是什么都没有。
+                    _ledger.MarkUserDirectWrite(target, prev, prev);
+                    _ledger.MarkUnknown(target, afterError ?? "写入后读不到回读，无法确认是否生效。");
+                }
+
+                await PersistLedgerAsync(ct).ConfigureAwait(false);
+                return new CoWriteResultDto(false, afterError ?? "写入后读不到回读，无法确认是否生效。", []);
+            }
+
+            var actual = after.ToDictionary(static offset => offset.Core, static offset => offset.Offset);
+            var failed = 0;
+            string? firstError = null;
+            foreach (var pair in wanted.OrderBy(static item => item.Key))
+            {
+                var target = $"cpu.co.{pair.Key}";
+                var prev = previous[pair.Key].ToString(CultureInfo.InvariantCulture);
+                if (!actual.TryGetValue(pair.Key, out var got))
+                {
+                    _ledger.MarkUnknown(target, "回读缺少该核。");
+                    failed++;
+                    firstError ??= $"核 {pair.Key} 回读缺少。";
+                    continue;
+                }
+
+                var actualText = got.ToString(CultureInfo.InvariantCulture);
+                if (got == pair.Value)
+                {
+                    _ledger.MarkUserDirectWrite(target, prev, actualText);
+                }
+                else
+                {
+                    _ledger.MarkUserDirectWrite(target, prev, actualText);
+                    _ledger.Fail(target, $"回读 {actualText} 与写入 {pair.Value} 不一致。");
+                    failed++;
+                    firstError ??= $"核 {pair.Key} 回读 {actualText} 与写入 {pair.Value} 不一致。";
+                }
+            }
+
+            await PersistLedgerAsync(ct).ConfigureAwait(false);
+
+            var cores = actual
+                .Where(item => wanted.ContainsKey(item.Key))
+                .OrderBy(static item => item.Key)
+                .Select(item => new CoreOffsetDto(
+                    item.Key,
+                    item.Value,
+                    _tuning is ICpuCcdTopologyProvider topology && topology.TryGetCoreCcd(item.Key, out var ccd) ? ccd : null))
+                .ToArray();
+
+            return new CoWriteResultDto(failed == 0, firstError, cores);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 界面直接写 FMax（路径 A）：0x70 写、0x6E 回读。被固件钳回时返回失败但带上实际值，
+    /// 账本仍记 Owner=User，避免场景把用户手调的值覆盖掉。
+    /// </summary>
+    public async Task<FMaxWriteResultDto> WriteFMaxOnceAsync(int mhz, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (mhz <= 0)
+            {
+                return new FMaxWriteResultDto(false, "FMax 必须是正整数频率。", null);
+            }
+
+            if (_tuning is not IFMaxTuningProvider fmax)
+            {
+                return new FMaxWriteResultDto(false, "当前调校通道不支持 FMax 读写。", null);
+            }
+
+            if (!fmax.TryReadFMax(out var previous, out var readError))
+            {
+                return new FMaxWriteResultDto(false, readError ?? "读取当前 FMax 失败，未写入。", null);
+            }
+
+            var writeResult = fmax.TryWriteFMax(mhz, out var writeError);
+            if (writeResult == FMaxWriteResult.Unsupported)
+            {
+                return new FMaxWriteResultDto(false, writeError ?? "平台未实现 Boost Limit 消息。", previous);
+            }
+
+            if (!fmax.TryReadFMax(out var actual, out _))
+            {
+                _ledger.MarkUnknown("cpu.fmax", "写入后读不到回读，无法确认是否生效。");
+                await PersistLedgerAsync(ct).ConfigureAwait(false);
+                return new FMaxWriteResultDto(false, "写入后读不到回读，无法确认是否生效。", null);
+            }
+
+            var previousText = previous.ToString(CultureInfo.InvariantCulture);
+            var actualText = actual.ToString(CultureInfo.InvariantCulture);
+            _ledger.MarkUserDirectWrite("cpu.fmax", previousText, actualText);
+
+            var ok = writeResult == FMaxWriteResult.Applied
+                && FMaxTolerance.Within(actualText, mhz.ToString(CultureInfo.InvariantCulture));
+            if (!ok)
+            {
+                var reason = writeError
+                    ?? $"回读 {actualText} MHz 与写入 {mhz} MHz 不一致（固件钳回或拒绝）。";
+                _ledger.Fail("cpu.fmax", reason);
+                await PersistLedgerAsync(ct).ConfigureAwait(false);
+                return new FMaxWriteResultDto(false, reason, actual);
+            }
+
+            await PersistLedgerAsync(ct).ConfigureAwait(false);
+            return new FMaxWriteResultDto(true, null, actual);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 界面直接写 Intel 三个电压平面与 8 档睿频（路径 A）。本机 AMD 不可真机验证，
+    /// 行为由 Fake 单测覆盖：每项写后回读，一致才记 Owner=User，不一致记 Failed 并带实际值。
+    /// </summary>
+    public async Task<IntelWriteResultDto> WriteIntelOnceAsync(IntelWriteRequest request, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_intel is null)
+            {
+                return new IntelWriteResultDto(false, "未装配 Intel MSR 调校通道。", null, null, null, null);
+            }
+
+            if (request.CoreMillivolts is null
+                && request.GraphicsMillivolts is null
+                && request.CacheMillivolts is null
+                && request.TurboRatios is null)
+            {
+                return new IntelWriteResultDto(false, "没有指定要写入的项。", null, null, null, null);
+            }
+
+            var errors = new List<string>();
+
+            // Intel 电压平面位（0x150 低 8 位）：与 IntelMsrBits 的 CorePlane/GraphicsPlane/CachePlane 同值，
+            // 这里写常量是为了不让 Core 依赖 Windows 专用命名空间。
+            const int corePlane = 0;
+            const int graphicsPlane = 1 << 8;
+            const int cachePlane = 1 << 9;
+
+            var planes = new (int Plane, int? Value, string Target)[]
+            {
+                (corePlane, request.CoreMillivolts, "cpu.intel.voltage"),
+                (graphicsPlane, request.GraphicsMillivolts, "cpu.intel.gt"),
+                (cachePlane, request.CacheMillivolts, "cpu.intel.cache"),
+            };
+
+            if (request.TurboRatios is { } ratios && ratios.Length is < 1 or > 8)
+            {
+                errors.Add($"睿频倍频需要 1..8 档，收到 {ratios.Length} 档。");
+            }
+
+            foreach (var (plane, value, target) in planes)
+            {
+                if (value is not { } millivolts)
+                {
+                    continue;
+                }
+
+                if (!_intel.TryWriteVoltagePlane(plane, millivolts, out var planeError))
+                {
+                    errors.Add(planeError ?? $"平面 0x{plane:X} 写入失败。");
+                    continue;
+                }
+
+                _ledger.MarkUserDirectWrite(target, null, millivolts.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (request.TurboRatios is { Length: > 0 } turbo && turbo.Length <= 8)
+            {
+                if (!_intel.TryWriteTurboRatios(turbo, out var turboError))
+                {
+                    errors.Add(turboError ?? "睿频倍频写入失败。");
+                }
+                else
+                {
+                    _ledger.MarkUserDirectWrite(
+                        "cpu.intel.turbo",
+                        null,
+                        string.Join(",", turbo.Select(static r => r.ToString(CultureInfo.InvariantCulture))));
+                }
+            }
+
+            // 回读是唯一可信来源：写入方法内部已校验，这里再把当前值整体带回界面。
+            if (!_intel.TryRead(out var state, out var readError))
+            {
+                errors.Add(readError ?? "写入后读不到回读。");
+                await PersistLedgerAsync(ct).ConfigureAwait(false);
+                return new IntelWriteResultDto(false, string.Join("；", errors), null, null, null, null);
+            }
+
+            await PersistLedgerAsync(ct).ConfigureAwait(false);
+
+            return new IntelWriteResultDto(
+                errors.Count == 0,
+                errors.Count == 0 ? null : string.Join("；", errors),
+                state.VoltageOffsetMillivolts,
+                state.GraphicsVoltageOffsetMillivolts,
+                state.CacheVoltageOffsetMillivolts,
+                state.TurboRatios is { } readRatios ? [.. readRatios] : null);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<bool> ReleaseTakeoverAsync(string target, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);

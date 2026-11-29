@@ -55,16 +55,27 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
 
             try
             {
-                if (!TryMailboxRead(out var voltage, out error)
+                if (!TryMailboxRead(IntelMsrBits.CorePlane, out var voltage, out error)
                     || !TryReadMsr(IntelMsrBits.TurboRatioLimit, out var turbo, out error))
                 {
                     return false;
                 }
 
+                // GT / Cache 平面读失败不阻断整体：老平台或固件可能只认 Core 平面。
+                var graphics = TryMailboxRead(IntelMsrBits.GraphicsPlane, out var gtRaw, out _)
+                    ? IntelMsrBits.DecodeVoltageOffset(gtRaw)
+                    : 0;
+                var cache = TryMailboxRead(IntelMsrBits.CachePlane, out var cacheRaw, out _)
+                    ? IntelMsrBits.DecodeVoltageOffset(cacheRaw)
+                    : 0;
+
                 state = new IntelTuningState(
                     IntelMsrBits.DecodeVoltageOffset(voltage),
                     IntelMsrBits.DecodeTurboRatio(turbo, 1),
-                    IntelMsrBits.DecodeTurboRatio(turbo, 8));
+                    IntelMsrBits.DecodeTurboRatio(turbo, 8),
+                    graphics,
+                    cache,
+                    IntelMsrBits.DecodeTurboRatios(turbo));
                 return true;
             }
             finally
@@ -74,8 +85,17 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
         }
     }
 
-    public bool TryWriteVoltageOffset(int millivolts, out string? error)
+    public bool TryWriteVoltageOffset(int millivolts, out string? error) =>
+        TryWriteVoltagePlane(IntelMsrBits.CorePlane, millivolts, out error);
+
+    public bool TryWriteVoltagePlane(int planeBit, int millivolts, out string? error)
     {
+        if (planeBit is not (IntelMsrBits.CorePlane or IntelMsrBits.GraphicsPlane or IntelMsrBits.CachePlane))
+        {
+            error = $"未知的电压平面位 0x{planeBit:X}，只支持 Core/GT/Cache 三个平面。";
+            return false;
+        }
+
         if (millivolts is < MinOffset or > MaxOffset)
         {
             error = $"电压偏移 {millivolts} mV 超出输入范围 {MinOffset}..{MaxOffset} mV（软件输入边界，不是固件限制）。";
@@ -103,9 +123,9 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
 
             try
             {
-                if (!WriteMsr(IntelMsrBits.OcMailbox, IntelMsrBits.BuildWriteCommand(millivolts), out error)
+                if (!WriteMsr(IntelMsrBits.OcMailbox, IntelMsrBits.BuildWriteCommand(millivolts, planeBit), out error)
                     || !WaitMailboxIdle(out error)
-                    || !TryMailboxRead(out var raw, out error))
+                    || !TryMailboxRead(planeBit, out var raw, out error))
                 {
                     return false;
                 }
@@ -123,6 +143,51 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
             {
                 ReleaseMailbox();
             }
+        }
+    }
+
+    public bool TryWriteTurboRatios(IReadOnlyList<int> ratios, out string? error)
+    {
+        if (ratios.Count is < 1 or > 8)
+        {
+            error = $"睿频倍频需要 1..8 档，收到 {ratios.Count} 档。";
+            return false;
+        }
+
+        foreach (var ratio in ratios)
+        {
+            if (ratio is < 0 or > 255)
+            {
+                error = $"倍频 {ratio} 超出可编码范围 0..255。";
+                return false;
+            }
+        }
+
+        lock (_gate)
+        {
+            if (!EnsureReady(out error))
+            {
+                return false;
+            }
+
+            var packed = IntelMsrBits.BuildTurboRatios(ratios);
+            if (!WriteMsr(IntelMsrBits.TurboRatioLimit, packed, out error)
+                || !TryReadMsr(IntelMsrBits.TurboRatioLimit, out var readBack, out error))
+            {
+                return false;
+            }
+
+            var actual = IntelMsrBits.DecodeTurboRatios(readBack);
+            for (var i = 0; i < ratios.Count; i++)
+            {
+                if (actual[i] != ratios[i])
+                {
+                    error = $"倍频第 {i + 1} 档回读 {actual[i]}，与写入 {ratios[i]} 不一致；写入可能被固件忽略。";
+                    return false;
+                }
+            }
+
+            return true;
         }
     }
 
@@ -204,7 +269,7 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
 
         _session = open.Session;
 
-        if (!TryMailboxRead(out _, out error))
+        if (!TryMailboxRead(IntelMsrBits.CorePlane, out _, out error))
         {
             DisposeSession();
             return new CpuTuningStatus(HardwareAvailability.ProbeFailed, error, vendor, _info.CpuName, false, false);
@@ -243,11 +308,11 @@ public sealed class IntelMsrTuningProvider : IIntelTuningProvider
         return true;
     }
 
-    /// <summary>邮箱读：先写读命令，等忙位清零，再读同一 MSR 取回数据。</summary>
-    private bool TryMailboxRead(out long value, out string? error)
+    /// <summary>邮箱读：先写读命令（带平面位），等忙位清零，再读同一 MSR 取回数据。</summary>
+    private bool TryMailboxRead(int planeBit, out long value, out string? error)
     {
         value = 0;
-        if (!WriteMsr(IntelMsrBits.OcMailbox, IntelMsrBits.BuildReadCommand(), out error)
+        if (!WriteMsr(IntelMsrBits.OcMailbox, IntelMsrBits.BuildReadCommand(planeBit), out error)
             || !WaitMailboxIdle(out error))
         {
             return false;

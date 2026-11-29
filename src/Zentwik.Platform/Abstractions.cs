@@ -176,9 +176,13 @@ public interface IPowerLimitProvider
 }
 
 /// <summary>Intel 调校是会话级的：写入只改 MSR，重启后由固件恢复。</summary>
-public sealed record IntelTuningState(    int VoltageOffsetMillivolts,
+public sealed record IntelTuningState(
+    int VoltageOffsetMillivolts,
     int TurboRatio1Core,
-    int TurboRatio8Cores);
+    int TurboRatio8Cores,
+    int GraphicsVoltageOffsetMillivolts = 0,
+    int CacheVoltageOffsetMillivolts = 0,
+    IReadOnlyList<int>? TurboRatios = null);
 
 public interface IIntelTuningProvider
 {
@@ -188,6 +192,15 @@ public interface IIntelTuningProvider
 
     /// <summary>写入核心电压偏移（负值为降压）。写入后必须回读一致。</summary>
     bool TryWriteVoltageOffset(int millivolts, out string? error);
+
+    /// <summary>
+    /// 写入指定平面的电压偏移（0x150 低 8 位的平面位：Core=0 / GT=0x100 / Cache=0x200）。
+    /// 平面写法的命令字与平面位来自 UXTU `Intel_Management.cs:139-160`，写入后必须回读校验。
+    /// </summary>
+    bool TryWriteVoltagePlane(int planeBit, int millivolts, out string? error);
+
+    /// <summary>写 0x1AD 的 8 档睿频倍频（第 1 档在最前）。写入后必须回读一致。</summary>
+    bool TryWriteTurboRatios(IReadOnlyList<int> ratios, out string? error);
 }
 
 /// <summary>进程创建时间（UTC ticks）用于区分 PID 复用：同一 PID 的新进程不是账本记录的那个。</summary>

@@ -157,6 +157,15 @@ public static class Help
                     输出运行模式、路径、模块状态与最近错误。
                     """);
                 break;
+            case "bundle":
+                Console.WriteLine("""
+                    zentwik bundle [--out 路径]
+
+                    把状态、能力、模块、方案、场景、账本、调校读数、诊断与最近 200 条日志打成单个 zip，
+                    并尽量附加数据目录里的 state.json 与 agent 日志文件（读不到会写在 summary.txt 里）。
+                    只读命令，不触发任何硬件写入。不传 --out 时写到当前目录。
+                    """);
+                break;
             default:
                 PrintGlobal();
                 break;
@@ -186,6 +195,7 @@ public static class Help
               settings                  界面与语言设置
               doctor                    诊断信息
               logs                      最近日志
+              bundle [--out 路径]       一键打包诊断材料（zip）
               help [command]            帮助
               version                   版本
 

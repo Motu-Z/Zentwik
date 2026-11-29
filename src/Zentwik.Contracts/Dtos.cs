@@ -294,7 +294,38 @@ public sealed record TuningSnapshotDto(
     string? Platform,
     bool PersistsAcrossReboot,
     bool Simulated,
-    IReadOnlyList<CoreOffsetDto> Cores);
+    IReadOnlyList<CoreOffsetDto> Cores,
+    int? FMaxMhz = null);
+
+/// <summary>
+/// 界面直接写硬件的 CO 请求（路径 A）。只列要写的核，服务端自己读基线。
+/// 全核同值且平台支持 0x07 时走全核快速路径，否则逐核 0x06。
+/// </summary>
+public sealed record CoWriteRequest(IReadOnlyList<CoreOffsetDto> Cores);
+
+/// <summary>直写结果：Cores 是写后 0xD5 回读的实际值，调用方据此更新界面而不是回显请求值。</summary>
+public sealed record CoWriteResultDto(bool Success, string? Error, IReadOnlyList<CoreOffsetDto> Cores);
+
+public sealed record FMaxWriteRequest(int Mhz);
+
+/// <summary>ActualMhz 是 0x6E 回读值；被固件钳回时 Success=false 但 ActualMhz 有值。</summary>
+public sealed record FMaxWriteResultDto(bool Success, string? Error, int? ActualMhz);
+
+/// <summary>Intel 直写：null 表示该项不改。TurboRatios 按 1..8 档顺序，长度不足只改前面几档。</summary>
+public sealed record IntelWriteRequest(
+    int? CoreMillivolts,
+    int? GraphicsMillivolts,
+    int? CacheMillivolts,
+    int[]? TurboRatios);
+
+/// <summary>写后回读的当前值；本机是 AMD 时整条请求会失败并给出原因。</summary>
+public sealed record IntelWriteResultDto(
+    bool Success,
+    string? Error,
+    int? CoreMillivolts,
+    int? GraphicsMillivolts,
+    int? CacheMillivolts,
+    int[]? TurboRatios);
 
 /// <summary>进程枚举请求。SelectedPid 是界面上选中的行，只对它单查路径与 CPU%，不给就只查账本内的 PID。</summary>
 public sealed record ProcessListRequest(int? SelectedPid);
