@@ -702,15 +702,15 @@
 
 
                         <!-- 新版直写入口 + Curve Shaper (5x3) + 运行时 OC + Intel 方案保存 -->
-                        <Border Style="{StaticResource CardStyle}" Margin="0,16,0,0">
+                        <Border Style="{StaticResource StatCardStyle}" Margin="0,16,0,0">
                             <StackPanel>
                                 <DockPanel LastChildFill="False">
-                                    <TextBlock Text="直接硬件写入与扩展调校" Style="{StaticResource CardTitleStyle}" DockPanel.Dock="Left" />
+                                    <TextBlock Text="直接硬件写入与扩展调校" Style="{StaticResource SectionTitleStyle}" DockPanel.Dock="Left" />
                                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                        <Button Content="探测 CS / OC" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ProbeNextFeaturesCommand}" Margin="0,0,8,0" />
-                                        <Button Content="直写 CO (Owner=User)" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ApplyDirectCoCommand}" Margin="0,0,8,0" />
-                                        <Button Content="直写 FMax" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ApplyDirectFMaxCommand}" Margin="0,0,8,0" />
-                                        <Button Content="保存 Intel 方案" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding SaveIntelPlanCommand}" />
+                                        <Button Content="探测 CS / OC" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ProbeNextFeaturesCommand}" Margin="0,0,8,0" />
+                                        <Button Content="直写 CO (Owner=User)" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectCoCommand}" Margin="0,0,8,0" />
+                                        <Button Content="直写 FMax" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectFMaxCommand}" Margin="0,0,8,0" />
+                                        <Button Content="保存 Intel 方案" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveIntelPlanCommand}" />
                                     </StackPanel>
                                 </DockPanel>
 
@@ -733,7 +733,7 @@
                                     <TextBox Text="{Binding CurveShaperValues[13], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
                                     <TextBox Text="{Binding CurveShaperValues[14], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
                                 </UniformGrid>
-                                <Button Content="应用 Curve Shaper 方案" Style="{StaticResource SecondaryButtonStyle}" IsEnabled="{Binding IsCurveShaperSupported}" Command="{Binding ApplyCurveShaperPlanCommand}" HorizontalAlignment="Left" />
+                                <Button Content="应用 Curve Shaper 方案" Style="{StaticResource PrimaryButtonStyle}" IsEnabled="{Binding IsCurveShaperSupported}" Command="{Binding ApplyCurveShaperPlanCommand}" HorizontalAlignment="Left" />
 
                                 <!-- 运行时 OC (0x6F 探测，不可用时置灰) -->
                                 <TextBlock Text="{Binding OcStatusText}" Style="{StaticResource HintStyle}" Margin="0,12,0,6" />
@@ -741,7 +741,7 @@
                                     <TextBox Width="90" Text="{Binding OcAllCoreMhzInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="全核 MHz" Margin="0,0,8,0" />
                                     <TextBox Width="90" Text="{Binding OcCpuMillivoltsInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="CPU 电压 mV" Margin="0,0,8,0" />
                                     <TextBox Width="90" Text="{Binding OcPboScalarInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="PBO Scalar" Margin="0,0,8,0" />
-                                    <Button Content="应用运行时 OC" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ApplyDirectOcCommand}" />
+                                    <Button Content="应用运行时 OC" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectOcCommand}" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

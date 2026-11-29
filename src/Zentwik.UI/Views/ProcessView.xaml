@@ -579,7 +579,7 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
 
-                                <StackPanel Grid.Row="1" Margin="0,12,0,0"><StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Button Content="单次下发(用户接管)" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ApplySelectedOnceCommand}" Margin="0,0,8,0" /><Button Content="释放接管" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding ReleaseSelectedTakeoverCommand}" /></StackPanel><Button Style="{StaticResource ActionButtonStyle}" automation:AutomationProperties.Name="清空全部规则" Command="{Binding ClearAllRulesCommand}"
+                                <StackPanel Grid.Row="1" Margin="0,12,0,0"><StackPanel Orientation="Horizontal" Margin="0,0,0,8"><Button Content="单次下发(用户接管)" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplySelectedOnceCommand}" Margin="0,0,8,0" /><Button Content="释放接管" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ReleaseSelectedTakeoverCommand}" /></StackPanel><Button Style="{StaticResource ActionButtonStyle}" automation:AutomationProperties.Name="清空全部规则" Command="{Binding ClearAllRulesCommand}"
 >
                                     <TextBlock Text="清空全部规则" /></Button></StackPanel>
                             </Grid>
