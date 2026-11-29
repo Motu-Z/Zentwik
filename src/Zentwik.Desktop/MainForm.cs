@@ -156,6 +156,7 @@ public sealed class MainForm : Form
     private readonly Label _directFMaxCaption = new() { AutoSize = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly TextBox _directFMaxBox = new() { Width = 110 };
     private readonly Button _directFMaxApplyButton = new() { AutoSize = true };
+    private readonly TableLayoutPanel _amdPanel = new();
     private readonly GroupBox _directIntelBox = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label _directIntelCoreCaption = new() { AutoSize = true };
     private readonly Label _directIntelGtCaption = new() { AutoSize = true };
@@ -614,36 +615,50 @@ public sealed class MainForm : Form
         _directOcBox.Controls.Add(ocRows);
         _directOcBox.Controls.Add(_directOcStatusLabel);
 
-        var directRoot = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            ColumnCount = 1,
-            RowCount = 8,
-        };
-        directRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var row = 0; row < 7; row++)
-        {
-            directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        }
-
-        directRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        directRoot.Controls.Add(directToolbar, 0, 0);
-        directRoot.Controls.Add(modeRow, 0, 1);
-        directRoot.Controls.Add(_planCoPanel, 0, 2);
         var csBox = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
         csBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         csBox.Controls.Add(_directCsHint, 0, 0);
         csBox.Controls.Add(_planCsGrid, 0, 1);
-        directRoot.Controls.Add(csBox, 0, 3);
-        directRoot.Controls.Add(fmaxRow, 0, 4);
-        directRoot.Controls.Add(_directOcBox, 0, 5);
-        directRoot.Controls.Add(_directIntelBox, 0, 6);
 
+        // AMD 面板：CO / Curve Shaper / FMax / 运行时 OC。Intel 机器上整块不出现。
+        _amdPanel.Dock = DockStyle.Top;
+        _amdPanel.AutoSize = true;
+        _amdPanel.ColumnCount = 1;
+        _amdPanel.RowCount = 6;
+        _amdPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (var row = 0; row < 6; row++)
+        {
+            _amdPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
+
+        _amdPanel.Controls.Add(directToolbar, 0, 0);
+        _amdPanel.Controls.Add(modeRow, 0, 1);
+        _amdPanel.Controls.Add(_planCoPanel, 0, 2);
+        _amdPanel.Controls.Add(csBox, 0, 3);
+        _amdPanel.Controls.Add(fmaxRow, 0, 4);
+        _amdPanel.Controls.Add(_directOcBox, 0, 5);
+
+        // 平台面板互斥：AMD 与 Intel 各自成块，只显示当前平台那一块。
+        var directRoot = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 2,
+        };
+        directRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        directRoot.Controls.Add(_amdPanel, 0, 0);
+        directRoot.Controls.Add(_directIntelBox, 0, 1);
+
+        // GroupBox 本身不滚动；参数块叠起来会远超一屏，必须套一层可滚动的 Panel。
+        var directScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        directScroll.Controls.Add(directRoot);
         _coresBox.Controls.Clear();
-        _coresBox.Controls.Add(directRoot);
+        _coresBox.Controls.Add(directScroll);
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         buttons.Controls.AddRange([_refreshTuningButton, _releaseButton]);
@@ -1024,7 +1039,12 @@ public sealed class MainForm : Form
         _directMinusButton.Click += (_, _) => ShiftDirectOffsets(-1);
         _directPlusButton.Click += (_, _) => ShiftDirectOffsets(1);
         _directZeroButton.Click += (_, _) => ShiftDirectOffsets(null);
-        _directReloadButton.Click += (_, _) => _vm.RefreshTuningCommand.Execute(null);
+        _directReloadButton.Click += (_, _) =>
+        {
+            // 刷新回读的语义就是「以硬件为准」：先丢掉未写入的编辑，再重新读。
+            _vm.DiscardDirectEdits();
+            _vm.RefreshTuningCommand.Execute(null);
+        };
         _directApplyButton.Click += async (_, _) => await _vm.ApplyDirectCoAsync(CollectDirectOffsets());
         _directResetButton.Click += async (_, _) =>
         {
@@ -1977,8 +1997,10 @@ public sealed class MainForm : Form
             RebuildCoGroups();
             SyncPlanForm();
 
-            // 同平台不支持的功能只置灰、不隐藏：Intel 组始终可见，AMD 上禁用并显示原因。
-            _directIntelBox.Enabled = _vm.IsIntelAvailable;
+            // 平台面板互斥：AMD 机器看不到 Intel 组，Intel 机器看不到 AMD 组。
+            // 同一平台内的能力被固件门控时（CS 0xFD、OC 0xE6）仍然显示，只置灰。
+            _amdPanel.Visible = _vm.IsAmdAvailable;
+            _directIntelBox.Visible = _vm.IsIntelAvailable;
             _directIntelHint.Text = _vm.IntelAvailabilityHint;
             _directCsHint.Text = _vm.CurveShaperHint;
             _directOcBox.Enabled = _vm.IsOcSupported;

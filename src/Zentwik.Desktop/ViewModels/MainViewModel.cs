@@ -34,6 +34,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _tuningSummary = "—";
     private string _intelTuningSummary = "—";
     private string _intelAvailabilityHint = string.Empty;
+    private bool _isAmdAvailable;
     private bool _isOcSupported;
     private string _ocStatusText = "未探测。";
     private int? _fMaxCurrentMhz;
@@ -599,6 +600,16 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         private set => Set(ref _isIntelAvailable, value);
     }
 
+    /// <summary>
+    /// AMD 调校通道（CO / Curve Shaper / 运行时 OC / FMax）是否可用。
+    /// 各平台的面板彼此不混显：AMD 机器不出现 Intel 组，Intel 机器不出现 AMD 组。
+    /// </summary>
+    public bool IsAmdAvailable
+    {
+        get => _isAmdAvailable;
+        private set => Set(ref _isAmdAvailable, value);
+    }
+
     /// <summary>Intel 组置灰时显示的原因。不可用不等于隐藏，界面必须告诉用户为什么不能改。</summary>
     public string IntelAvailabilityHint
     {
@@ -632,6 +643,13 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         try
         {
             var result = await connection.WriteCoAsync(new CoWriteRequest(cores), _cts.Token).ConfigureAwait(false);
+            if (result.Success)
+            {
+                // 写进去了就不再是「待写」：清掉覆写，之后显示的是回读值。
+                _planCoreOffsets.Clear();
+                _planCoreTouched = false;
+            }
+
             _ui.Post(_ =>
             {
                 ShowNotice(
@@ -646,6 +664,17 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
+    }
+
+    /// <summary>
+    /// 「重读硬件」：丢弃面板上尚未写入的编辑，让值回到硬件实际读数。
+    /// 只清编辑缓存，不碰硬件。
+    /// </summary>
+    public void DiscardDirectEdits()
+    {
+        _planCoreOffsets.Clear();
+        _planCoreTouched = false;
+        Raise(nameof(PlanCoreOffsetsChanged));
     }
 
     /// <summary>一键把 CO 全部写回 0（用户定义的「恢复基线」：只有 CO 归零，不动 FMax）。</summary>
@@ -1123,6 +1152,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             Replace(Plans, plans.Select(BuildPlanRow));
             Replace(TuningPlans, plans.Where(static p => p.Kind == PlanKind.CpuTuning).Select(BuildPlanRow));
             FMaxCurrentMhz = amdTuning.FMaxMhz;
+            IsAmdAvailable = string.Equals(amdTuning.Availability, "available", StringComparison.Ordinal);
             IsIntelAvailable = string.Equals(intelTuning.Availability, "available", StringComparison.Ordinal);
             IntelAvailabilityHint = IsIntelAvailable ? string.Empty : IntelHintFor(intelTuning);
             IsOcSupported = ocProbe.Supported;
