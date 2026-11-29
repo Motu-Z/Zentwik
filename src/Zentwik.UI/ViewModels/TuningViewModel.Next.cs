@@ -298,15 +298,6 @@ public partial class TuningViewModel
         }
     }
 
-    /// <summary>CP 电压的允许范围（与后端 OcWriteRequest 的约定一致）。</summary>
-    public int OcVoltageMinimum => 500;
-
-    public int OcVoltageMaximum => 1550;
-
-    public int OcPboScalarMinimum => 100;
-
-    public int OcPboScalarMaximum => 500;
-
     /// <summary>构造函数里铺 15 个点；脏标记等由外层统一处理。</summary>
     private void InitializeCurveShaperPoints()
     {
