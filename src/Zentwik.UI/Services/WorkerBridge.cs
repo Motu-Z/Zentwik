@@ -883,6 +883,30 @@ public sealed class WorkerBridge
                 }
                 payload.CoreMargins = arr;
             }
+
+            if (cpu.CurveShaper?.Values is { Count: CurveShaperConfig.ValueCount } csValues)
+            {
+                payload.CurveShaper = [.. csValues];
+            }
+
+            if (cpu.Intel is { } intel)
+            {
+                payload.IntelCoreMilliVolts = intel.CoreMilliVolts;
+                payload.IntelGraphicsMilliVolts = intel.GraphicsMilliVolts;
+                payload.IntelCacheMilliVolts = intel.CacheMilliVolts;
+                payload.IntelRatios = intel.Ratios is { Count: > 0 } ratios ? [.. ratios] : null;
+            }
+            else if (cpu.IntelVoltageOffsetMillivolts is { } legacyMv)
+            {
+                payload.IntelCoreMilliVolts = legacyMv;
+            }
+
+            if (cpu.Oc is { } oc)
+            {
+                payload.OcAllCoreMhz = oc.AllCoreMhz;
+                payload.OcCpuMilliVolts = oc.CpuMilliVolts;
+                payload.OcPboScalar = oc.PboScalar;
+            }
         }
         else if (plan is PowerPlan power)
         {
@@ -922,7 +946,33 @@ public sealed class WorkerBridge
                 Id = id,
                 Name = req.Name,
                 FMaxLimitMhz = req.FMaxMHz is > 0 ? (int)req.FMaxMHz.Value : null,
-                Cores = req.CoreMargins?.Select(static (v, i) => new CoreTuning { CoreIndex = i, Offset = v }).ToArray() ?? [],
+                // CO 与 CS 互斥：带 CS 的方案不写逐核 CO，避免同一份方案里两个写入入口互相回退。
+                Cores = req.CurveShaper is { Length: CurveShaperConfig.ValueCount }
+                    ? []
+                    : req.CoreMargins?.Select(static (v, i) => new CoreTuning { CoreIndex = i, Offset = v }).ToArray() ?? [],
+                CurveShaper = req.CurveShaper is { Length: CurveShaperConfig.ValueCount } cs
+                    ? new CurveShaperConfig { Values = cs }
+                    : null,
+                Intel = req.IntelCoreMilliVolts is null
+                        && req.IntelGraphicsMilliVolts is null
+                        && req.IntelCacheMilliVolts is null
+                        && req.IntelRatios is null
+                    ? null
+                    : new IntelTuningConfig
+                    {
+                        CoreMilliVolts = req.IntelCoreMilliVolts,
+                        GraphicsMilliVolts = req.IntelGraphicsMilliVolts,
+                        CacheMilliVolts = req.IntelCacheMilliVolts,
+                        Ratios = req.IntelRatios,
+                    },
+                Oc = req.OcAllCoreMhz is null && req.OcCpuMilliVolts is null && req.OcPboScalar is null
+                    ? null
+                    : new RuntimeOcConfig
+                    {
+                        AllCoreMhz = req.OcAllCoreMhz,
+                        CpuMilliVolts = req.OcCpuMilliVolts,
+                        PboScalar = req.OcPboScalar,
+                    },
                 CreatedAt = now,
                 UpdatedAt = now,
             },
@@ -1128,6 +1178,14 @@ public sealed class WorkerBridge
         uint? fMaxMHz = null,
         string? powerSchemeGuid = null,
         ApplyPowerPolicyPayload? powerPolicy = null,
+        int[]? curveShaper = null,
+        int? intelCoreMilliVolts = null,
+        int? intelGraphicsMilliVolts = null,
+        int? intelCacheMilliVolts = null,
+        int[]? intelRatios = null,
+        int? ocAllCoreMhz = null,
+        int? ocCpuMilliVolts = null,
+        int? ocPboScalar = null,
         int timeoutMs = 5_000,
         CancellationToken cancellationToken = default)
     {
@@ -1141,6 +1199,14 @@ public sealed class WorkerBridge
                 FMaxMHz = fMaxMHz,
                 PowerSchemeGuid = powerSchemeGuid,
                 PowerPolicy = powerPolicy,
+                CurveShaper = curveShaper,
+                IntelCoreMilliVolts = intelCoreMilliVolts,
+                IntelGraphicsMilliVolts = intelGraphicsMilliVolts,
+                IntelCacheMilliVolts = intelCacheMilliVolts,
+                IntelRatios = intelRatios,
+                OcAllCoreMhz = ocAllCoreMhz,
+                OcCpuMilliVolts = ocCpuMilliVolts,
+                OcPboScalar = ocPboScalar,
             }, IpcJsonContext.Options);
 
         return await SendSimpleAsync(WorkerPipeContract.CommandSavePlan, payload, timeoutMs, cancellationToken)

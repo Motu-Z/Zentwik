@@ -174,13 +174,11 @@
                                   Margin="16,0,0,0"
                                   HorizontalAlignment="Left"
                                   VerticalAlignment="Center"
-                                  Visibility="{Binding DataContext.IsIntel, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBoolToVis}}"
                                   shell:WindowChrome.IsHitTestVisibleInChrome="True" />
 
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
-                            Visibility="{Binding IsIntel, Converter={StaticResource InvBoolToVis}}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Style="{StaticResource ActionButtonStyle}"
                             automation:AutomationProperties.Name="回读"
@@ -207,37 +205,6 @@
                         <TextBlock Text="{Binding Plans.ApplyButtonText}" />
                     </Button>
                 </StackPanel>
-
-                <StackPanel Grid.Column="2"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Visibility="{Binding IsIntel, Converter={StaticResource BoolToVis}}"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Style="{StaticResource ActionButtonStyle}"
-                            automation:AutomationProperties.Name="回读"
-                            Command="{Binding ReadbackCommand}"
-                            IsEnabled="{Binding CanOperate}">
-                        <TextBlock Text="回读" />
-                    </Button>
-
-                    <Button Style="{StaticResource ActionButtonStyle}"
-                            Margin="8,0,0,0"
-                            automation:AutomationProperties.Name="恢复原始值"
-                            ToolTip="写回本次启动时读到的值"
-                            Command="{Binding RestoreIntelCommand}"
-                            IsEnabled="{Binding CanApplyIntel}">
-                        <TextBlock Text="恢复原始值" />
-                    </Button>
-
-                    <Button Style="{StaticResource PrimaryButtonStyle}"
-                            Margin="8,0,0,0"
-                            automation:AutomationProperties.Name="应用到硬件"
-                            ToolTip="将当前参数写入处理器"
-                            Command="{Binding ApplyIntelCommand}"
-                            IsEnabled="{Binding CanApplyIntel}">
-                        <TextBlock Text="应用" />
-                    </Button>
-                </StackPanel>
             </Grid>
         </Border>
 
@@ -245,7 +212,7 @@
             <ScrollViewer Style="{StaticResource PageScrollStyle}"
                           Opacity="{Binding SmuAvailable, Converter={StaticResource DimOpacity}}">
                 <Grid>
-                    <!-- 默认 Stretch + MaxWidth：窄窗收缩不裁切，宽窗到 1320 后与其它页一样居中 -->
+                    <!-- ================= AMD：电压曲线（CO / CS 二选一）+ 频率（FMax / OC 二选一） ================= -->
                     <StackPanel MaxWidth="{x:Static lm:LayoutMetrics.FormContentWidth}"
                                 Margin="32,32,32,32"
                                 Visibility="{Binding IsIntel, Converter={StaticResource InvBoolToVis}}">
@@ -256,304 +223,415 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- 电压偏移占左栏，频率上限占右栏 -->
                             <StackPanel Grid.Column="0" Margin="0,0,12,0">
 
                                 <Border Style="{StaticResource SectionHeaderStyle}">
-                                    <Grid MinHeight="26">
-                                        <TextBlock Text="CURVE OPTIMIZER / 核心电压偏移"
+                                    <Grid MinHeight="28">
+                                        <TextBlock Text="VOLTAGE CURVE / 电压曲线"
                                                    Style="{StaticResource SectionTitleStyle}" />
 
-                                        <Border x:Name="ScopeSegmentBar"
-                                                Style="{StaticResource SegmentGroupStyle}"
+                                        <!-- CO 与 CS 互斥：同一时刻只能选一种，选中的那个才写进方案 -->
+                                        <Border Style="{StaticResource SegmentGroupStyle}"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Center"
-                                                automation:AutomationProperties.Name="偏移编辑粒度">
+                                                automation:AutomationProperties.Name="电压曲线调校方式">
                                             <StackPanel Orientation="Horizontal">
-                                                <RadioButton GroupName="MarginScope"
+                                                <RadioButton GroupName="CurveMode"
                                                              Style="{StaticResource SegmentedAccentRadioButtonStyle}"
-                                                             Content="全核"
-                                                             automation:AutomationProperties.Name="全核统一设置偏移"
-                                                             IsChecked="{Binding IsScopeAllCores, Mode=TwoWay}" />
-                                                <RadioButton GroupName="MarginScope"
+                                                             Content="Curve Optimizer"
+                                                             ToolTip="逐核 / 按 CCD / 全核的曲线偏移"
+                                                             automation:AutomationProperties.Name="使用 Curve Optimizer"
+                                                             IsChecked="{Binding IsCurveOptimizer, Mode=TwoWay}" />
+                                                <RadioButton GroupName="CurveMode"
                                                              Style="{StaticResource SegmentedAccentRadioButtonStyle}"
-                                                             Content="分 CCD"
-                                                             automation:AutomationProperties.Name="按 CCD 设置偏移"
-                                                             IsChecked="{Binding IsScopePerCcd, Mode=TwoWay}" />
-                                                <RadioButton GroupName="MarginScope"
-                                                             Style="{StaticResource SegmentedAccentRadioButtonStyle}"
-                                                             Content="分核"
-                                                             automation:AutomationProperties.Name="按核心设置偏移"
-                                                             IsChecked="{Binding IsScopePerCore, Mode=TwoWay}" />
+                                                             Content="Curve Shaper"
+                                                             ToolTip="按频段 × 温段分点微调；与 CO 互斥"
+                                                             automation:AutomationProperties.Name="使用 Curve Shaper"
+                                                             IsEnabled="{Binding IsCurveShaperSupported}"
+                                                             IsChecked="{Binding IsCurveShaper, Mode=TwoWay}" />
                                             </StackPanel>
                                         </Border>
                                     </Grid>
                                 </Border>
 
-                                <!-- 全核档：一个值作用于全部核心 -->
-                                <Border Style="{StaticResource PanelStyle}"
-                                        Padding="20,14"
-                                        Margin="0,20,0,0"
-                                        Visibility="{Binding IsScopeAllCores, Converter={StaticResource BoolToVis}}">
-                                    <StackPanel>
-                                        <Grid>
-                                            <TextBlock Text="全部核心"
-                                                       Style="{StaticResource RowTitleStyle}"
-                                                       HorizontalAlignment="Left"
-                                                       VerticalAlignment="Center" />
+                                <!-- CO：三档编辑器 -->
+                                <StackPanel Visibility="{Binding IsCurveOptimizer, Converter={StaticResource BoolToVis}}">
+                                    <Border Style="{StaticResource SegmentGroupStyle}"
+                                            HorizontalAlignment="Left"
+                                            Margin="0,14,0,0"
+                                            automation:AutomationProperties.Name="偏移编辑粒度">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton GroupName="MarginScope"
+                                                         Style="{StaticResource SegmentedAccentRadioButtonStyle}"
+                                                         Content="全核"
+                                                         automation:AutomationProperties.Name="全核统一设置偏移"
+                                                         IsChecked="{Binding IsScopeAllCores, Mode=TwoWay}" />
+                                            <RadioButton GroupName="MarginScope"
+                                                         Style="{StaticResource SegmentedAccentRadioButtonStyle}"
+                                                         Content="分 CCD"
+                                                         automation:AutomationProperties.Name="按 CCD 设置偏移"
+                                                         IsChecked="{Binding IsScopePerCcd, Mode=TwoWay}" />
+                                            <RadioButton GroupName="MarginScope"
+                                                         Style="{StaticResource SegmentedAccentRadioButtonStyle}"
+                                                         Content="分核"
+                                                         automation:AutomationProperties.Name="按核心设置偏移"
+                                                         IsChecked="{Binding IsScopePerCore, Mode=TwoWay}" />
+                                        </StackPanel>
+                                    </Border>
 
-                                            <StackPanel Orientation="Horizontal"
-                                                        HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center">
-                                                <Button Style="{StaticResource SpinArrowButtonStyle}"
-                                                        Width="20"
-                                                        Height="32"
-                                                        Margin="0,0,6,0"
-                                                        Content="−"
-                                                        FontSize="16"
-                                                        IsEnabled="{Binding CanOperate}"
-                                                        Command="{Binding StepAllCoreCommand}"
-                                                        CommandParameter="-"
-                                                        automation:AutomationProperties.Name="全部核心偏移减一" />
+                                    <!-- 全核档：一个值作用于全部核心 -->
+                                    <Border Style="{StaticResource PanelStyle}"
+                                            Padding="20,14"
+                                            Margin="0,12,0,0"
+                                            Visibility="{Binding IsScopeAllCores, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <Grid>
+                                                <TextBlock Text="全部核心"
+                                                           Style="{StaticResource RowTitleStyle}"
+                                                           HorizontalAlignment="Left"
+                                                           VerticalAlignment="Center" />
 
-                                                <TextBox Width="88"
-                                                         Style="{StaticResource CoreNumberFieldStyle}"
-                                                         FontSize="20"
-                                                         FontWeight="SemiBold"
-                                                         TextAlignment="Center"
-                                                         Foreground="{DynamicResource TextPrimaryBrush}"
-                                                         conv:InputAssist.SelectAllOnFocus="True"
-                                                         automation:AutomationProperties.Name="全部核心电压偏移"
-                                                         Text="{Binding AllCoreText, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" />
+                                                <StackPanel Orientation="Horizontal"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource SpinArrowButtonStyle}"
+                                                            Width="20"
+                                                            Height="32"
+                                                            Margin="0,0,6,0"
+                                                            Content="−"
+                                                            FontSize="16"
+                                                            IsEnabled="{Binding CanOperate}"
+                                                            Command="{Binding StepAllCoreCommand}"
+                                                            CommandParameter="-"
+                                                            automation:AutomationProperties.Name="全部核心偏移减一" />
 
-                                                <Button Style="{StaticResource SpinArrowButtonStyle}"
-                                                        Width="20"
-                                                        Height="32"
-                                                        Margin="6,0,0,0"
-                                                        Content="+"
-                                                        FontSize="16"
-                                                        IsEnabled="{Binding CanOperate}"
-                                                        Command="{Binding StepAllCoreCommand}"
-                                                        CommandParameter="+"
-                                                        automation:AutomationProperties.Name="全部核心偏移加一" />
+                                                    <TextBox Width="88"
+                                                             Style="{StaticResource CoreNumberFieldStyle}"
+                                                             FontSize="20"
+                                                             FontWeight="SemiBold"
+                                                             TextAlignment="Center"
+                                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                                             conv:InputAssist.SelectAllOnFocus="True"
+                                                             automation:AutomationProperties.Name="全部核心电压偏移"
+                                                             Text="{Binding AllCoreText, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" />
 
-                                                <TextBlock Text="mV"
-                                                           Margin="8,0,0,0"
-                                                           VerticalAlignment="Center"
-                                                           FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
-                                            </StackPanel>
-                                        </Grid>
+                                                    <Button Style="{StaticResource SpinArrowButtonStyle}"
+                                                            Width="20"
+                                                            Height="32"
+                                                            Margin="6,0,0,0"
+                                                            Content="+"
+                                                            FontSize="16"
+                                                            IsEnabled="{Binding CanOperate}"
+                                                            Command="{Binding StepAllCoreCommand}"
+                                                            CommandParameter="+"
+                                                            automation:AutomationProperties.Name="全部核心偏移加一" />
 
-                                        <Slider Style="{StaticResource ThinSliderStyle}"
-                                                Margin="0,16,0,0"
-                                                Minimum="{Binding CoreMarginMinimum}"
-                                                Maximum="{Binding CoreMarginMaximum}"
-                                                TickFrequency="1"
-                                                IsSnapToTickEnabled="True"
-                                                Value="{Binding AllCoreMargin, Mode=TwoWay}"
-                                                automation:AutomationProperties.Name="全部核心电压偏移滑块" />
-
-                                        <Grid Margin="0,6,0,0">
-                                            <TextBlock Text="{Binding CoreMarginMinimum}"
-                                                       HorizontalAlignment="Left"
-                                                       FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                                            <TextBlock Text="{Binding CoreMarginMaximum}"
-                                                       HorizontalAlignment="Right"
-                                                       FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- 分 CCD 档：每张卡片一个值，作用于该 CCD 的全部核心 -->
-                                <ItemsControl ItemsSource="{Binding CoreGroups}"
-                                              Margin="0,20,0,-12"
-                                              Visibility="{Binding IsScopePerCcd, Converter={StaticResource BoolToVis}}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Style="{StaticResource PanelStyle}" Margin="0,0,0,12" Padding="20,14">
-                                                <StackPanel>
-                                                    <Grid>
-                                                        <TextBlock Text="{Binding Title}"
-                                                                   Style="{StaticResource RowTitleStyle}"
-                                                                   HorizontalAlignment="Left"
-                                                                   VerticalAlignment="Center" />
-
-                                                        <StackPanel Orientation="Horizontal"
-                                                                    HorizontalAlignment="Right"
-                                                                    VerticalAlignment="Center">
-                                                            <Button Style="{StaticResource SpinArrowButtonStyle}"
-                                                                    Width="20"
-                                                                    Height="32"
-                                                                    Margin="0,0,6,0"
-                                                                    Content="−"
-                                                                    FontSize="16"
-                                                                    IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                    Command="{Binding DecreaseCommand}"
-                                                                    automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 偏移减一}" />
-
-                                                            <TextBox Width="88"
-                                                                     Style="{StaticResource CoreNumberFieldStyle}"
-                                                                     FontSize="20"
-                                                                     FontWeight="SemiBold"
-                                                                     TextAlignment="Center"
-                                                                     Foreground="{DynamicResource TextPrimaryBrush}"
-                                                                     conv:InputAssist.SelectAllOnFocus="True"
-                                                                     automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 电压偏移}"
-                                                                     Text="{Binding UniformText, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" />
-
-                                                            <Button Style="{StaticResource SpinArrowButtonStyle}"
-                                                                    Width="20"
-                                                                    Height="32"
-                                                                    Margin="6,0,0,0"
-                                                                    Content="+"
-                                                                    FontSize="16"
-                                                                    IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                    Command="{Binding IncreaseCommand}"
-                                                                    automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 偏移加一}" />
-
-                                                            <TextBlock Text="mV"
-                                                                       Margin="8,0,0,0"
-                                                                       VerticalAlignment="Center"
-                                                                       FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                                       FontSize="12"
-                                                                       FontWeight="SemiBold"
-                                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                        </StackPanel>
-                                                    </Grid>
-
-                                                    <Slider Style="{StaticResource ThinSliderStyle}"
-                                                            Margin="0,16,0,0"
-                                                            Minimum="{Binding DataContext.CoreMarginMinimum, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            Maximum="{Binding DataContext.CoreMarginMaximum, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            TickFrequency="1"
-                                                            IsSnapToTickEnabled="True"
-                                                            Value="{Binding UniformMargin, Mode=TwoWay}"
-                                                            automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 电压偏移滑块}" />
-
-                                                    <Grid Margin="0,6,0,0">
-                                                        <TextBlock Text="{Binding DataContext.CoreMarginMinimum, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                   HorizontalAlignment="Left"
-                                                                   FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                                   FontSize="11"
-                                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                        <TextBlock Text="{Binding DataContext.CoreMarginMaximum, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                   HorizontalAlignment="Right"
-                                                                   FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                                   FontSize="11"
-                                                                   Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                    </Grid>
+                                                    <TextBlock Text="step"
+                                                               Margin="8,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
                                                 </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                            </Grid>
 
-                                <!-- 分核档：每个 CCD 一张卡片，卡内 4 列 × 2 行 -->
-                                <ItemsControl ItemsSource="{Binding CoreGroups}"
-                                              Margin="0,20,0,-12"
-                                              Visibility="{Binding IsScopePerCore, Converter={StaticResource BoolToVis}}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Style="{StaticResource PanelStyle}"
-                                                    Margin="0,0,0,12"
-                                                    ClipToBounds="True">
-                                                <StackPanel>
-                                                    <Border Background="{DynamicResource PanelHoverBrush}"
-                                                            BorderBrush="{DynamicResource LineBrush}"
-                                                            BorderThickness="0,0,0,1"
-                                                            Padding="12,6">
+                                            <Slider Style="{StaticResource ThinSliderStyle}"
+                                                    Margin="0,16,0,0"
+                                                    Minimum="{Binding CoreMarginMinimum}"
+                                                    Maximum="{Binding CoreMarginMaximum}"
+                                                    TickFrequency="1"
+                                                    IsSnapToTickEnabled="True"
+                                                    Value="{Binding AllCoreMargin, Mode=TwoWay}"
+                                                    automation:AutomationProperties.Name="全部核心电压偏移滑块" />
+
+                                            <Grid Margin="0,6,0,0">
+                                                <TextBlock Text="{Binding CoreMarginMinimum}"
+                                                           HorizontalAlignment="Left"
+                                                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                <TextBlock Text="{Binding CoreMarginMaximum}"
+                                                           HorizontalAlignment="Right"
+                                                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- 分 CCD 档：每张卡片一个值，作用于该 CCD 的全部核心 -->
+                                    <ItemsControl ItemsSource="{Binding CoreGroups}"
+                                                  Margin="0,12,0,-12"
+                                                  Visibility="{Binding IsScopePerCcd, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource PanelStyle}" Margin="0,0,0,12" Padding="20,14">
+                                                    <StackPanel>
                                                         <Grid>
                                                             <TextBlock Text="{Binding Title}"
-                                                                       VerticalAlignment="Center"
-                                                                       FontSize="12"
-                                                                       FontWeight="Bold"
-                                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                                       Style="{StaticResource RowTitleStyle}"
+                                                                       HorizontalAlignment="Left"
+                                                                       VerticalAlignment="Center" />
 
                                                             <StackPanel Orientation="Horizontal"
                                                                         HorizontalAlignment="Right"
                                                                         VerticalAlignment="Center">
-                                                                <Button Style="{StaticResource ActionButtonStyle}"
-                                                                        Width="24"
-                                                                        Height="24"
-                                                                        Padding="0"
+                                                                <Button Style="{StaticResource SpinArrowButtonStyle}"
+                                                                        Width="20"
+                                                                        Height="32"
+                                                                        Margin="0,0,6,0"
                                                                         Content="−"
-                                                                        FontSize="13"
+                                                                        FontSize="16"
                                                                         IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                         Command="{Binding DecreaseCommand}"
-                                                                        automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部减一}" />
-                                                                <Button Style="{StaticResource ActionButtonStyle}"
-                                                                        Width="24"
-                                                                        Height="24"
-                                                                        Padding="0"
-                                                                        Margin="4,0,0,0"
-                                                                        IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                        Command="{Binding ZeroCommand}"
-                                                                        automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部归零}">
-                                                                    <Ellipse Width="6"
-                                                                             Height="6"
-                                                                             Stroke="{DynamicResource TextPrimaryBrush}"
-                                                                             StrokeThickness="1.2" />
-                                                                </Button>
-                                                                <Button Style="{StaticResource ActionButtonStyle}"
-                                                                        Width="24"
-                                                                        Height="24"
-                                                                        Padding="0"
-                                                                        Margin="4,0,0,0"
+                                                                        automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 偏移减一}" />
+
+                                                                <TextBox Width="88"
+                                                                         Style="{StaticResource CoreNumberFieldStyle}"
+                                                                         FontSize="20"
+                                                                         FontWeight="SemiBold"
+                                                                         TextAlignment="Center"
+                                                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                         conv:InputAssist.SelectAllOnFocus="True"
+                                                                         automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 电压偏移}"
+                                                                         Text="{Binding UniformText, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" />
+
+                                                                <Button Style="{StaticResource SpinArrowButtonStyle}"
+                                                                        Width="20"
+                                                                        Height="32"
+                                                                        Margin="6,0,0,0"
                                                                         Content="+"
-                                                                        FontSize="13"
+                                                                        FontSize="16"
                                                                         IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                         Command="{Binding IncreaseCommand}"
-                                                                        automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部加一}" />
+                                                                        automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 偏移加一}" />
+
+                                                                <TextBlock Text="step"
+                                                                           Margin="8,0,0,0"
+                                                                           VerticalAlignment="Center"
+                                                                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
                                                             </StackPanel>
                                                         </Grid>
-                                                    </Border>
 
-                                                    <ItemsControl ItemsSource="{Binding Items}"
-                                                                  ItemTemplate="{StaticResource CoreCellTemplate}">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate>
-                                                                <UniformGrid Columns="4" />
-                                                            </ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                                        <Slider Style="{StaticResource ThinSliderStyle}"
+                                                                Margin="0,16,0,0"
+                                                                Minimum="{Binding DataContext.CoreMarginMinimum, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                Maximum="{Binding DataContext.CoreMarginMaximum, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                TickFrequency="1"
+                                                                IsSnapToTickEnabled="True"
+                                                                Value="{Binding UniformMargin, Mode=TwoWay}"
+                                                                automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 电压偏移滑块}" />
 
+                                                        <Grid Margin="0,6,0,0">
+                                                            <TextBlock Text="{Binding DataContext.CoreMarginMinimum, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                       HorizontalAlignment="Left"
+                                                                       FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                            <TextBlock Text="{Binding DataContext.CoreMarginMaximum, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                       HorizontalAlignment="Right"
+                                                                       FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- 分核档：每个 CCD 一张卡片，卡内 4 列 × 2 行 -->
+                                    <ItemsControl ItemsSource="{Binding CoreGroups}"
+                                                  Margin="0,12,0,-12"
+                                                  Visibility="{Binding IsScopePerCore, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource PanelStyle}"
+                                                        Margin="0,0,0,12"
+                                                        ClipToBounds="True">
+                                                    <StackPanel>
+                                                        <Border Background="{DynamicResource PanelHoverBrush}"
+                                                                BorderBrush="{DynamicResource LineBrush}"
+                                                                BorderThickness="0,0,0,1"
+                                                                Padding="12,6">
+                                                            <Grid>
+                                                                <TextBlock Text="{Binding Title}"
+                                                                           VerticalAlignment="Center"
+                                                                           FontSize="12"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                                                <StackPanel Orientation="Horizontal"
+                                                                            HorizontalAlignment="Right"
+                                                                            VerticalAlignment="Center">
+                                                                    <Button Style="{StaticResource ActionButtonStyle}"
+                                                                            Width="24"
+                                                                            Height="24"
+                                                                            Padding="0"
+                                                                            Content="−"
+                                                                            FontSize="13"
+                                                                            IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                            Command="{Binding DecreaseCommand}"
+                                                                            automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部减一}" />
+                                                                    <Button Style="{StaticResource ActionButtonStyle}"
+                                                                            Width="24"
+                                                                            Height="24"
+                                                                            Padding="0"
+                                                                            Margin="4,0,0,0"
+                                                                            IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                            Command="{Binding ZeroCommand}"
+                                                                            automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部归零}">
+                                                                        <Ellipse Width="6"
+                                                                                 Height="6"
+                                                                                 Stroke="{DynamicResource TextPrimaryBrush}"
+                                                                                 StrokeThickness="1.2" />
+                                                                    </Button>
+                                                                    <Button Style="{StaticResource ActionButtonStyle}"
+                                                                            Width="24"
+                                                                            Height="24"
+                                                                            Padding="0"
+                                                                            Margin="4,0,0,0"
+                                                                            Content="+"
+                                                                            FontSize="13"
+                                                                            IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                            Command="{Binding IncreaseCommand}"
+                                                                            automation:AutomationProperties.Name="{Binding Title, StringFormat={}{0} 全部加一}" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </Border>
+
+                                                        <ItemsControl ItemsSource="{Binding Items}"
+                                                                      ItemTemplate="{StaticResource CoreCellTemplate}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <UniformGrid Columns="4" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- CS：5 频段 × 3 温段 -->
+                                <Border Style="{StaticResource PanelStyle}"
+                                        Padding="20,16"
+                                        Margin="0,12,0,0"
+                                        Visibility="{Binding IsCurveShaper, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <TextBlock Text="Curve Shaper"
+                                                   Style="{StaticResource RowTitleStyle}" />
+
+                                        <TextBlock Text="{Binding CurveShaperStatusText}"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,4,0,0" />
+
+                                        <Grid Margin="0,14,0,0" IsEnabled="{Binding IsCurveShaperSupported}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="低温" Style="{StaticResource HintStyle}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="中温" Style="{StaticResource HintStyle}" HorizontalAlignment="Center" />
+                                            <TextBlock Grid.Row="0" Grid.Column="3" Text="高温" Style="{StaticResource HintStyle}" HorizontalAlignment="Center" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="最低频段" Style="{StaticResource HintStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="低频段" Style="{StaticResource HintStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Row="3" Grid.Column="0" Text="中频段" Style="{StaticResource HintStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Row="4" Grid.Column="0" Text="高频段" Style="{StaticResource HintStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Row="5" Grid.Column="0" Text="最高频段" Style="{StaticResource HintStyle}" VerticalAlignment="Center" />
+
+                                            <TextBox Grid.Row="1" Grid.Column="1" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最低频段 低温 Curve Shaper" Text="{Binding CurveShaperPoints[0].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="1" Grid.Column="2" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最低频段 中温 Curve Shaper" Text="{Binding CurveShaperPoints[1].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最低频段 高温 Curve Shaper" Text="{Binding CurveShaperPoints[2].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                            <TextBox Grid.Row="2" Grid.Column="1" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="低频段 低温 Curve Shaper" Text="{Binding CurveShaperPoints[3].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="2" Grid.Column="2" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="低频段 中温 Curve Shaper" Text="{Binding CurveShaperPoints[4].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="2" Grid.Column="3" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="低频段 高温 Curve Shaper" Text="{Binding CurveShaperPoints[5].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                            <TextBox Grid.Row="3" Grid.Column="1" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="中频段 低温 Curve Shaper" Text="{Binding CurveShaperPoints[6].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="3" Grid.Column="2" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="中频段 中温 Curve Shaper" Text="{Binding CurveShaperPoints[7].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="3" Grid.Column="3" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="中频段 高温 Curve Shaper" Text="{Binding CurveShaperPoints[8].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                            <TextBox Grid.Row="4" Grid.Column="1" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="高频段 低温 Curve Shaper" Text="{Binding CurveShaperPoints[9].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="4" Grid.Column="2" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="高频段 中温 Curve Shaper" Text="{Binding CurveShaperPoints[10].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="4" Grid.Column="3" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="高频段 高温 Curve Shaper" Text="{Binding CurveShaperPoints[11].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                            <TextBox Grid.Row="5" Grid.Column="1" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最高频段 低温 Curve Shaper" Text="{Binding CurveShaperPoints[12].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="5" Grid.Column="2" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最高频段 中温 Curve Shaper" Text="{Binding CurveShaperPoints[13].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBox Grid.Row="5" Grid.Column="3" Margin="3" Style="{StaticResource CoreNumberFieldStyle}" TextAlignment="Center" conv:InputAssist.SelectAllOnFocus="True" automation:AutomationProperties.Name="最高频段 高温 Curve Shaper" Text="{Binding CurveShaperPoints[14].Text, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        </Grid>
+
+                                        <TextBlock Text="写入 Curve Shaper 会自动回退已生效的 Curve Optimizer，两者不能同时生效。"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,12,0,0" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <StackPanel Grid.Column="1" Margin="12,0,0,0">
 
                                 <Border Style="{StaticResource SectionHeaderStyle}">
-                                    <!-- 高度随左栏档位控件走，两栏段头才齐平 -->
-                                    <Grid MinHeight="{Binding ActualHeight, ElementName=ScopeSegmentBar}">
-                                        <TextBlock Text="FMAX TARGET / 最高加速频率"
+                                    <Grid MinHeight="28">
+                                        <TextBlock Text="FREQUENCY / 频率"
                                                    Style="{StaticResource SectionTitleStyle}" />
+
+                                        <!-- FMax 与运行时 OC 互斥：两者都在改频率上限 -->
+                                        <Border Style="{StaticResource SegmentGroupStyle}"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                automation:AutomationProperties.Name="频率控制方式">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton GroupName="FreqMode"
+                                                             Style="{StaticResource SegmentedAccentRadioButtonStyle}"
+                                                             Content="FMax 上限"
+                                                             ToolTip="设置最高加速频率（MHz）"
+                                                             automation:AutomationProperties.Name="使用 FMax 上限"
+                                                             IsChecked="{Binding IsFreqFMax, Mode=TwoWay}" />
+                                                <RadioButton GroupName="FreqMode"
+                                                             Style="{StaticResource SegmentedAccentRadioButtonStyle}"
+                                                             Content="运行时 OC"
+                                                             ToolTip="全核频率 / CPU 电压 / PBO Scalar；与 FMax 互斥"
+                                                             automation:AutomationProperties.Name="使用运行时 OC"
+                                                             IsEnabled="{Binding IsOcSupported}"
+                                                             IsChecked="{Binding IsFreqOc, Mode=TwoWay}" />
+                                            </StackPanel>
+                                        </Border>
                                     </Grid>
                                 </Border>
 
+                                <!-- FMax 上限 -->
                                 <Border Style="{StaticResource PanelStyle}"
                                         Padding="20,14"
-                                        Margin="0,20,0,0">
+                                        Margin="0,12,0,0"
+                                        Visibility="{Binding IsFreqFMax, Converter={StaticResource BoolToVis}}">
                                     <StackPanel>
                                         <Grid>
                                             <TextBlock Text="频率上限"
@@ -623,12 +701,61 @@
                                                        FontSize="11"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                                         </Grid>
+
+                                        <TextBlock Text="这是固件允许的窗口：低于下限会被固件钳回，不报错。"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,10,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 运行时 OC -->
+                                <Border Style="{StaticResource PanelStyle}"
+                                        Padding="20,14"
+                                        Margin="0,12,0,0"
+                                        Visibility="{Binding IsFreqOc, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel IsEnabled="{Binding IsOcSupported}">
+                                        <TextBlock Text="{Binding OcStatusText}" Style="{StaticResource HintStyle}" />
+
+                                        <TextBlock Text="全核频率（MHz）" Style="{StaticResource RowTitleStyle}" Margin="0,14,0,0" />
+                                        <TextBox Style="{StaticResource CoreNumberFieldStyle}"
+                                                 Width="140"
+                                                 HorizontalAlignment="Left"
+                                                 Margin="0,6,0,0"
+                                                 TextAlignment="Left"
+                                                 conv:InputAssist.SelectAllOnFocus="True"
+                                                 automation:AutomationProperties.Name="运行时 OC 全核频率"
+                                                 Text="{Binding OcAllCoreMhzInput, UpdateSourceTrigger=LostFocus, Mode=TwoWay}" />
+
+                                        <TextBlock Text="CPU 电压（mV）" Style="{StaticResource RowTitleStyle}" Margin="0,12,0,0" />
+                                        <TextBox Style="{StaticResource CoreNumberFieldStyle}"
+                                                 Width="140"
+                                                 HorizontalAlignment="Left"
+                                                 Margin="0,6,0,0"
+                                                 TextAlignment="Left"
+                                                 conv:InputAssist.SelectAllOnFocus="True"
+                                                 automation:AutomationProperties.Name="运行时 OC CPU 电压"
+                                                 Text="{Binding OcCpuMillivoltsInput, UpdateSourceTrigger=LostFocus, Mode=TwoWay}" />
+
+                                        <TextBlock Text="PBO Scalar（×100，100 = 1.00×）" Style="{StaticResource RowTitleStyle}" Margin="0,12,0,0" />
+                                        <TextBox Style="{StaticResource CoreNumberFieldStyle}"
+                                                 Width="140"
+                                                 HorizontalAlignment="Left"
+                                                 Margin="0,6,0,0"
+                                                 TextAlignment="Left"
+                                                 conv:InputAssist.SelectAllOnFocus="True"
+                                                 automation:AutomationProperties.Name="运行时 OC PBO Scalar"
+                                                 Text="{Binding OcPboScalarInput, UpdateSourceTrigger=LostFocus, Mode=TwoWay}" />
+
+                                        <TextBlock Text="三项都可不填。除 PBO Scalar 外没有回读通道，写入后只能确认「SMU 已接受命令」，实际值无法确认。"
+                                                   Style="{StaticResource HintStyle}"
+                                                   Margin="0,14,0,0" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
                         </Grid>
                     </StackPanel>
 
+                    <!-- ================= Intel：电压三平面 + 睿频上八档 ================= -->
                     <StackPanel MaxWidth="{x:Static lm:LayoutMetrics.FormContentWidth}"
                                 Margin="32,32,32,32"
                                 Visibility="{Binding IsIntel, Converter={StaticResource BoolToVis}}">
@@ -641,8 +768,6 @@
                         <TextBlock Text="负值为降压，正值为加压"
                                    Style="{StaticResource HintStyle}"
                                    Margin="0,14,0,0" />
-
-
 
                         <ItemsControl ItemsSource="{Binding IntelVoltages}"
                                       Margin="0,14,0,0"
@@ -700,51 +825,9 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-
-                        <!-- 新版直写入口 + Curve Shaper (5x3) + 运行时 OC + Intel 方案保存 -->
-                        <Border Style="{StaticResource StatCardStyle}" Margin="0,16,0,0">
-                            <StackPanel>
-                                <DockPanel LastChildFill="False">
-                                    <TextBlock Text="直接硬件写入与扩展调校" Style="{StaticResource SectionTitleStyle}" DockPanel.Dock="Left" />
-                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                        <Button Content="探测 CS / OC" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ProbeNextFeaturesCommand}" Margin="0,0,8,0" />
-                                        <Button Content="直写 CO (Owner=User)" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectCoCommand}" Margin="0,0,8,0" />
-                                        <Button Content="直写 FMax" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectFMaxCommand}" Margin="0,0,8,0" />
-                                        <Button Content="保存 Intel 方案" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding SaveIntelPlanCommand}" />
-                                    </StackPanel>
-                                </DockPanel>
-
-                                <!-- Curve Shaper 5x3 (0xFD 门控时整组置灰) -->
-                                <TextBlock Text="{Binding CurveShaperStatusText}" Style="{StaticResource HintStyle}" Margin="0,10,0,6" />
-                                <UniformGrid Rows="5" Columns="3" IsEnabled="{Binding IsCurveShaperSupported}" Margin="0,0,0,8">
-                                    <TextBox Text="{Binding CurveShaperValues[0], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[1], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[2], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[3], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[4], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[5], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[6], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[7], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[8], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[9], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[10], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[11], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[12], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[13], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                    <TextBox Text="{Binding CurveShaperValues[14], UpdateSourceTrigger=PropertyChanged}" Margin="2" />
-                                </UniformGrid>
-                                <Button Content="应用 Curve Shaper 方案" Style="{StaticResource PrimaryButtonStyle}" IsEnabled="{Binding IsCurveShaperSupported}" Command="{Binding ApplyCurveShaperPlanCommand}" HorizontalAlignment="Left" />
-
-                                <!-- 运行时 OC (0x6F 探测，不可用时置灰) -->
-                                <TextBlock Text="{Binding OcStatusText}" Style="{StaticResource HintStyle}" Margin="0,12,0,6" />
-                                <StackPanel Orientation="Horizontal" IsEnabled="{Binding IsOcSupported}">
-                                    <TextBox Width="90" Text="{Binding OcAllCoreMhzInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="全核 MHz" Margin="0,0,8,0" />
-                                    <TextBox Width="90" Text="{Binding OcCpuMillivoltsInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="CPU 电压 mV" Margin="0,0,8,0" />
-                                    <TextBox Width="90" Text="{Binding OcPboScalarInput, UpdateSourceTrigger=PropertyChanged}" ToolTip="PBO Scalar" Margin="0,0,8,0" />
-                                    <Button Content="应用运行时 OC" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ApplyDirectOcCommand}" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Text="Intel 调校与 AMD 走同一套方案：这里改的值会随「保存并应用」存进调校方案并下发。"
+                                   Style="{StaticResource HintStyle}"
+                                   Margin="0,10,0,0" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

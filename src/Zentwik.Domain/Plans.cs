@@ -47,7 +47,14 @@ public sealed record CpuTuningPlan : Plan
     public int? FMaxLimitMhz { get; init; }
 
     // Intel MSR 0x150 核心电压偏移（mV，负值为降压，仅当前会话有效）。
+    // 保留单值字段兼容旧方案与 CLI；新界面写 Intel 三平面时用下面的 Intel 复合配置。
     public int? IntelVoltageOffsetMillivolts { get; init; }
+
+    // Intel 三平面电压与八档睿频上限。null 表示本方案不管理 Intel 调校。
+    public IntelTuningConfig? Intel { get; init; }
+
+    // AMD 运行时 OC（全核频率 / CPU 电压 / PBO Scalar）。与 FMaxLimitMhz 互斥：两者都是频率控制入口。
+    public RuntimeOcConfig? Oc { get; init; }
 
     // 硬件功耗墙（PPT FAST/SLOW、TDC、EDC）。null 表示本方案不管理功耗墙；各项内部 null 表示该项不改。
     // 按 PROJECT_BRIEF 的领域划分，电压/频率/功耗同属 CPU 调校，因此不另立第四类方案。
@@ -68,6 +75,39 @@ public sealed record CurveShaperConfig
 
     /// <summary>取第 tier 频段、第 band 温段的值（band：0 低 / 1 中 / 2 高）。</summary>
     public int this[int tier, int band] => Values[(tier * BandCount) + band];
+}
+
+/// <summary>
+/// Intel 调校：三个电压平面（核心 / 核显 / 缓存，mV，负值为降压）与八档睿频上限（倍频）。
+/// 各项为 null 表示本方案不动该项；<see cref="Ratios"/> 为 null 或空表示不动倍频。
+/// </summary>
+public sealed record IntelTuningConfig
+{
+    public const int RatioSlots = 8;
+
+    public int? CoreMilliVolts { get; init; }
+
+    public int? GraphicsMilliVolts { get; init; }
+
+    public int? CacheMilliVolts { get; init; }
+
+    public IReadOnlyList<int>? Ratios { get; init; }
+}
+
+/// <summary>
+/// AMD 运行时 OC。与 <see cref="CpuTuningPlan.FMaxLimitMhz"/> 互斥：两者都在改频率上限，
+/// 同时存在时以 OC 为准并回退 FMax 账本项。
+/// </summary>
+public sealed record RuntimeOcConfig
+{
+    public int? AllCoreMhz { get; init; }
+
+    public int? CpuMilliVolts { get; init; }
+
+    public int? PboScalar { get; init; }
+
+    public bool IsEmpty =>
+        AllCoreMhz is null && CpuMilliVolts is null && PboScalar is null;
 }
 
 public sealed record PowerSettingEntry

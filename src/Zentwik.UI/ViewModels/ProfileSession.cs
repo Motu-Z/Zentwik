@@ -459,6 +459,14 @@ public sealed class PlanScope : ViewModelBase
             item.IsActive = entry.IsActive;
             item.CoreMargins = entry.CoreMargins ?? Array.Empty<int>();
             item.FMaxMHz = entry.FMaxMHz;
+            item.CurveShaper = entry.CurveShaper is { Length: > 0 } cs ? cs : null;
+            item.IntelCoreMilliVolts = entry.IntelCoreMilliVolts;
+            item.IntelGraphicsMilliVolts = entry.IntelGraphicsMilliVolts;
+            item.IntelCacheMilliVolts = entry.IntelCacheMilliVolts;
+            item.IntelRatios = entry.IntelRatios is { Length: > 0 } ratios ? ratios : null;
+            item.OcAllCoreMhz = entry.OcAllCoreMhz;
+            item.OcCpuMilliVolts = entry.OcCpuMilliVolts;
+            item.OcPboScalar = entry.OcPboScalar;
             item.RuleCount = entry.RuleCount;
             item.RuleDigest = entry.RuleDigest ?? string.Empty;
             item.PowerSchemeGuid = entry.PowerSchemeGuid;
@@ -494,12 +502,48 @@ public sealed class PlanScope : ViewModelBase
         {
             case PlanKind.Tuning:
             {
-                // int.MinValue 表示该核读失败 / 被禁用，不参与区间，也不算进核数。
-                int[] usable = item.CoreMargins.Where(v => v != int.MinValue).ToArray();
                 string fMax = $"{item.FMaxMHz} MHz";
 
+                // Intel 方案：只列本平台真正存下来的项，不拿 CO 占位。
+                bool hasIntel = item.IntelCoreMilliVolts is not null
+                                || item.IntelGraphicsMilliVolts is not null
+                                || item.IntelCacheMilliVolts is not null
+                                || item.IntelRatios is { Length: > 0 };
+
+                if (hasIntel)
+                {
+                    var parts = new List<string>(4);
+                    if (item.IntelCoreMilliVolts is { } coreMv) parts.Add($"核心 {coreMv} mV");
+                    if (item.IntelGraphicsMilliVolts is { } gpuMv) parts.Add($"核显 {gpuMv} mV");
+                    if (item.IntelCacheMilliVolts is { } cacheMv) parts.Add($"缓存 {cacheMv} mV");
+                    if (item.IntelRatios is { Length: > 0 } ratios)
+                    {
+                        int ratioMin = ratios.Min();
+                        int ratioMax = ratios.Max();
+                        parts.Add(ratioMin == ratioMax ? $"{ratioMin} 倍频" : $"{ratioMin}~{ratioMax} 倍频");
+                    }
+
+                    return string.Join(" · ", parts);
+                }
+
+                // Curve Shaper 方案没有逐核 CO，摘要按 15 点区间说，别显示成「未设置负压」。
+                if (item.CurveShaper is { Length: Zentwik.Domain.Plans.CurveShaperConfig.ValueCount } cs)
+                {
+                    int csMin = cs.Min();
+                    int csMax = cs.Max();
+                    string csRange = csMin == csMax ? $"{csMin}" : $"{csMin}~{csMax}";
+                    return $"Curve Shaper {csRange} · {fMax}";
+                }
+
+                // int.MinValue 表示该核读失败 / 被禁用，不参与区间，也不算进核数。
+                int[] usable = item.CoreMargins.Where(v => v != int.MinValue).ToArray();
+
                 if (usable.Length == 0)
-                    return $"未设置负压 · {fMax}";
+                {
+                    return item.OcAllCoreMhz is { } ocMhz
+                        ? $"运行时 OC {ocMhz} MHz · {fMax}"
+                        : $"未设置负压 · {fMax}";
+                }
 
                 int min = usable.Min();
                 int max = usable.Max();
@@ -947,7 +991,15 @@ public sealed class PlanScope : ViewModelBase
         uint? fMaxMHz = null,
         string? powerSchemeGuid = null,
         string? name = null,
-        ApplyPowerPolicyPayload? powerPolicy = null)
+        ApplyPowerPolicyPayload? powerPolicy = null,
+        int[]? curveShaper = null,
+        int? intelCoreMilliVolts = null,
+        int? intelGraphicsMilliVolts = null,
+        int? intelCacheMilliVolts = null,
+        int[]? intelRatios = null,
+        int? ocAllCoreMhz = null,
+        int? ocCpuMilliVolts = null,
+        int? ocPboScalar = null)
     {
         if (PlanHub.SuppressWorkerInit)
             return Current;
@@ -966,7 +1018,15 @@ public sealed class PlanScope : ViewModelBase
                     coreMargins,
                     fMaxMHz,
                     powerSchemeGuid,
-                    powerPolicy)
+                    powerPolicy,
+                    curveShaper,
+                    intelCoreMilliVolts,
+                    intelGraphicsMilliVolts,
+                    intelCacheMilliVolts,
+                    intelRatios,
+                    ocAllCoreMhz,
+                    ocCpuMilliVolts,
+                    ocPboScalar)
                 .ConfigureAwait(true);
 
             if (!outcome.Success)
@@ -991,15 +1051,33 @@ public sealed class PlanScope : ViewModelBase
     }
 
     /// <summary>把刚下发的调校值写回内存里的那一份，免得切走再切回来看到旧值。</summary>
-    public void RememberTuning(int[] margins, uint fMaxMHz)
+    public void RememberTuning(
+        int[] margins,
+        uint fMaxMHz,
+        int[]? curveShaper = null,
+        int? intelCoreMilliVolts = null,
+        int? intelGraphicsMilliVolts = null,
+        int? intelCacheMilliVolts = null,
+        int[]? intelRatios = null,
+        int? ocAllCoreMhz = null,
+        int? ocCpuMilliVolts = null,
+        int? ocPboScalar = null)
     {
         if (Current is null)
             return;
 
         Current.CoreMargins = margins;
         Current.FMaxMHz = fMaxMHz;
+        Current.CurveShaper = curveShaper;
+        Current.IntelCoreMilliVolts = intelCoreMilliVolts;
+        Current.IntelGraphicsMilliVolts = intelGraphicsMilliVolts;
+        Current.IntelCacheMilliVolts = intelCacheMilliVolts;
+        Current.IntelRatios = intelRatios;
+        Current.OcAllCoreMhz = ocAllCoreMhz;
+        Current.OcCpuMilliVolts = ocCpuMilliVolts;
+        Current.OcPboScalar = ocPboScalar;
 
-        // 摘要读的就是这两个字段，不刷新会一直显示旧的核数与区间。
+        // 摘要读的就是这些字段，不刷新会一直显示旧的核数与区间。
         Current.Summary = DescribePlan(Kind, Current);
     }
 
@@ -1123,6 +1201,23 @@ public sealed class PlanItem : ViewModelBase
 
     /// <summary>这份方案存的 FMax；0 = 不碰 FMax。</summary>
     public uint FMaxMHz { get; set; }
+
+    /// <summary>这份方案存的 Curve Shaper 15 点；null = 不碰 CS（与 CO 互斥）。</summary>
+    public int[]? CurveShaper { get; set; }
+
+    public int? IntelCoreMilliVolts { get; set; }
+
+    public int? IntelGraphicsMilliVolts { get; set; }
+
+    public int? IntelCacheMilliVolts { get; set; }
+
+    public int[]? IntelRatios { get; set; }
+
+    public int? OcAllCoreMhz { get; set; }
+
+    public int? OcCpuMilliVolts { get; set; }
+
+    public int? OcPboScalar { get; set; }
 
     /// <summary>调度方案的规则条数。</summary>
     public int RuleCount { get; set; }

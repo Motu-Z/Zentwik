@@ -74,6 +74,38 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("fmaxMhz")]
         public uint FMaxMHz { get; set; }
 
+        /// <summary>Curve Shaper 的 15 个点（行优先：频段 0→4 各自 低/中/高）。null = 不碰 CS。</summary>
+        [JsonPropertyName("curveShaper")]
+        public int[]? CurveShaper { get; set; }
+
+        /// <summary>Intel 核心电压偏移（mV）。仅 Intel 调校方案使用。</summary>
+        [JsonPropertyName("intelCoreMv")]
+        public int? IntelCoreMilliVolts { get; set; }
+
+        /// <summary>Intel 核显电压偏移（mV）。</summary>
+        [JsonPropertyName("intelGpuMv")]
+        public int? IntelGraphicsMilliVolts { get; set; }
+
+        /// <summary>Intel 缓存电压偏移（mV）。</summary>
+        [JsonPropertyName("intelCacheMv")]
+        public int? IntelCacheMilliVolts { get; set; }
+
+        /// <summary>Intel 八档睿频上限（倍频）。null / 空 = 不碰。</summary>
+        [JsonPropertyName("intelRatios")]
+        public int[]? IntelRatios { get; set; }
+
+        /// <summary>AMD 运行时 OC：全核频率（MHz）。null = 不碰。</summary>
+        [JsonPropertyName("ocAllCoreMhz")]
+        public int? OcAllCoreMhz { get; set; }
+
+        /// <summary>AMD 运行时 OC：CPU 电压（mV）。null = 不碰。</summary>
+        [JsonPropertyName("ocCpuMv")]
+        public int? OcCpuMilliVolts { get; set; }
+
+        /// <summary>AMD 运行时 OC：PBO Scalar（×100）。null = 不碰。</summary>
+        [JsonPropertyName("ocPboScalar")]
+        public int? OcPboScalar { get; set; }
+
         /// <summary>规则条数。仅调度方案使用，界面靠它显示「N 条规则」。</summary>
         [JsonPropertyName("ruleCount")]
         public int RuleCount { get; set; }
@@ -168,6 +200,31 @@ namespace Zentwik.Core.Ipc
         /// <summary>FMax（MHz）。仅调校方案使用。</summary>
         [JsonPropertyName("fmaxMhz")]
         public uint? FMaxMHz { get; set; }
+
+        /// <summary>Curve Shaper 的 15 个点。null = 本次不改 CS（保存时保留原有 CS 字段的语义由界面负责）。</summary>
+        [JsonPropertyName("curveShaper")]
+        public int[]? CurveShaper { get; set; }
+
+        [JsonPropertyName("intelCoreMv")]
+        public int? IntelCoreMilliVolts { get; set; }
+
+        [JsonPropertyName("intelGpuMv")]
+        public int? IntelGraphicsMilliVolts { get; set; }
+
+        [JsonPropertyName("intelCacheMv")]
+        public int? IntelCacheMilliVolts { get; set; }
+
+        [JsonPropertyName("intelRatios")]
+        public int[]? IntelRatios { get; set; }
+
+        [JsonPropertyName("ocAllCoreMhz")]
+        public int? OcAllCoreMhz { get; set; }
+
+        [JsonPropertyName("ocCpuMv")]
+        public int? OcCpuMilliVolts { get; set; }
+
+        [JsonPropertyName("ocPboScalar")]
+        public int? OcPboScalar { get; set; }
 
         /// <summary>
         /// 可选的 Windows 电源方案 GUID。仅电源方案使用；

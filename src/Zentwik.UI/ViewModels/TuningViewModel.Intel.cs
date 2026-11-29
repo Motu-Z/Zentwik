@@ -178,7 +178,6 @@ public partial class TuningViewModel
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanApplyIntel))]
     private bool _intelAvailable;
 
     /// <summary>Intel 通道就绪状态变化时整页遮罩跟着切。</summary>
@@ -187,8 +186,7 @@ public partial class TuningViewModel
         if (IsIntel)
             SmuAvailable = value;
 
-        ApplyIntelCommand.NotifyCanExecuteChanged();
-        RestoreIntelCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanSave));
     }
 
     /// <summary>电压平面：核心、核显、缓存。</summary>
@@ -211,87 +209,39 @@ public partial class TuningViewModel
         for (int i = 0; i < IntelTuningCodec.RatioSlots; i++)
             IntelRatios.Add(new IntelRatioItem(i, IntelRatioMinimum));
 
+        // Intel 字段没有逐核集合那套订阅，单独挂：任何一项变化都参与脏判定与方案条。
+        foreach (TuningNumericField field in IntelVoltages)
+        {
+            field.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(TuningNumericField.Value))
+                {
+                    MarkDirty();
+                }
+            };
+        }
+
+        foreach (IntelRatioItem ratio in IntelRatios)
+        {
+            ratio.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(IntelRatioItem.Ratio))
+                {
+                    MarkDirty();
+                }
+            };
+        }
+
         _intelFieldsReady = true;
     }
 
-    /// <summary>Intel 下的「应用」：直接写 MSR，不经过方案。</summary>
-    public bool CanApplyIntel => !IsBusy && IntelAvailable;
-
-    [RelayCommand(CanExecute = nameof(CanApplyIntel))]
-    private async Task ApplyIntelAsync()
-    {
-        if (!_intelFieldsReady)
-            return;
-
-        IsBusy = true;
-
-        try
-        {
-            // 读不到的项不发送：发出去会把「未知」写成 0。
-            ApplyIntelTuningPayload request = new();
-
-            if (IntelVoltages[0].IsAvailable)
-                request.CoreMilliVolts = IntelVoltages[0].Value;
-            if (IntelVoltages[1].IsAvailable)
-                request.GpuMilliVolts = IntelVoltages[1].Value;
-            if (IntelVoltages[2].IsAvailable)
-                request.CacheMilliVolts = IntelVoltages[2].Value;
-
-            if (IntelRatios.All(item => item.IsAvailable))
-                request.Ratios = IntelRatios.Select(item => item.Ratio).ToArray();
-
-            IpcOutcome<IntelTuningPayload> outcome = await WorkerBridge.Instance
-                .ApplyIntelTuningAsync(request, ApplyTimeoutMs)
-                .ConfigureAwait(true);
-
-            await HandleIntelWriteAsync(outcome, "写入 Intel 调校").ConfigureAwait(true);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanApplyIntel))]
-    private async Task RestoreIntelAsync()
-    {
-        IsBusy = true;
-
-        try
-        {
-            IpcOutcome<IntelTuningPayload> outcome = await WorkerBridge.Instance
-                .ApplyIntelTuningAsync(
-                    new ApplyIntelTuningPayload { Restore = true },
-                    ApplyTimeoutMs)
-                .ConfigureAwait(true);
-
-            await HandleIntelWriteAsync(outcome, "恢复 Intel 原始值").ConfigureAwait(true);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task HandleIntelWriteAsync(IpcOutcome<IntelTuningPayload> outcome, string action)
-    {
-        if (outcome.TransportFailed)
-        {
-            NotifyIf(true, $"{action}失败：后台服务未连接");
-            return;
-        }
-
-        if (!outcome.Success || outcome.Value is null)
-        {
-            NotifyIf(true, $"{action}失败：{outcome.Message}");
-            return;
-        }
-
-        ApplyIntelPayload(outcome.Value);
-    }
+    /// <summary>
+    /// Intel 与 AMD 走同一条出口：先把当前值存进方案，再应用该方案。
+    /// 不再有「直写 MSR、不经过方案」的第二条路径。
+    /// </summary>
 
     /// <summary>与 Worker 对数：Intel 平台走 MSR 通道，不用 SMU 快照。</summary>
-    private async Task RefreshIntelAsync(bool notifyOnFailure)
+    private async Task RefreshIntelAsync(bool notifyOnFailure, bool reloadPlan = true)
     {
         EnsureIntelFields();
 
@@ -320,6 +270,12 @@ public partial class TuningViewModel
         IntelAvailable = true;
         WorkerConnected = true;
         ApplyIntelPayload(outcome.Value);
+
+        // 主动回读显示硬件真值；初始化 / 切方案才让方案值盖过它，再统一收基线。
+        if (!reloadPlan || !LoadProfileValues())
+        {
+            AcceptCurrentAsBaseline();
+        }
     }
 
     private void ApplyIntelPayload(IntelTuningPayload payload)

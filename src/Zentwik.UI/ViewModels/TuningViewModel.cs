@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Zentwik.Core.Ipc;
 using Zentwik.Core.Services;
 using Zentwik.UI.Services;
+using DomainPlans = Zentwik.Domain.Plans;
 
 namespace Zentwik.UI.ViewModels;
 
@@ -249,7 +250,6 @@ public partial class TuningViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanSave))]
-    [NotifyPropertyChangedFor(nameof(CanApplyIntel))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -270,7 +270,6 @@ public partial class TuningViewModel : ObservableObject
     public bool CanSave =>
         !IsBusy
         && SmuAvailable
-        && !IsIntel
         && (IsDirty || (PlanHub.Tuning.Current is null && !PlanHub.SuppressWorkerInit));
 
     /// <summary>界面挂载期间冻结脏标记</summary>
@@ -279,7 +278,20 @@ public partial class TuningViewModel : ObservableObject
     /// <summary>上一次「已生效」的一组值。「取消」回到这里，「回读」后同步更新。</summary>
     private int[] _baselineMargins = Array.Empty<int>();
 
+    /// <summary>上一次生效的 Curve Shaper 15 点（仅 Shaper 档使用）。</summary>
+    private int[] _baselineCurveShaper = Array.Empty<int>();
+
     private int _baselineFMax;
+
+    /// <summary>上一次生效的运行时 OC 三个输入（原样保存字符串，空串表示不写该项）。</summary>
+    private string _baselineOcAllCore = string.Empty;
+
+    private string _baselineOcMillivolts = string.Empty;
+
+    private string _baselineOcPboScalar = string.Empty;
+
+    /// <summary>Intel 基线：核心/核显/缓存电压 + 八档倍频。</summary>
+    private int[] _baselineIntel = Array.Empty<int>();
 
     /// <summary>构造函数已跑完。为 false 时任何赋值都不算改动。</summary>
     private bool _ready;
@@ -306,11 +318,14 @@ public partial class TuningViewModel : ObservableObject
 
         SyncAllCoreText();
 
+        InitializeCurveShaperPoints();
+
         _fMaxMHz = 4750;
         _fMaxText = _fMaxMHz.ToString(CultureInfo.InvariantCulture);
 
         _baselineFMax = _fMaxMHz;
         _baselineMargins = Snapshot();
+        _baselineCurveShaper = CurveShaperPayload();
 
         _ready = true;
 
@@ -354,6 +369,12 @@ public partial class TuningViewModel : ObservableObject
         await PlanHub.Tuning.InitializeAsync().ConfigureAwait(true);
 
         await RefreshFromWorkerAsync(notifyOnFailure: false).ConfigureAwait(true);
+
+        // 两个互斥调校方式的能力决定分段选项能不能点，只在 AMD 平台有意义。
+        if (!WorkerStatus.Instance.IsIntel)
+        {
+            await ProbeCurveAndOcAsync().ConfigureAwait(true);
+        }
     }
 
     /// <summary>回读：从硬件重读 CO / FMax，并把它作为新基线。</summary>
@@ -389,15 +410,22 @@ public partial class TuningViewModel : ObservableObject
 
         try
         {
-            int[] margins = Snapshot();
-            uint fMax = (uint)Math.Max(0, FMaxMHz);
+            TuningSaveSet set = BuildSaveSet();
 
             // 先存进方案再下发：应用读的是方案，保存失败要说清是哪一步出的问题。
             PlanItem? saved = await PlanHub.Tuning
                 .SaveAsync(
-                    margins,
-                    fMax,
-                    name: newPlanName ?? PlanHub.Tuning.Current?.Name)
+                    set.CoreMargins,
+                    set.FMaxMhz,
+                    name: newPlanName ?? PlanHub.Tuning.Current?.Name,
+                    curveShaper: set.CurveShaper,
+                    intelCoreMilliVolts: set.IntelCoreMilliVolts,
+                    intelGraphicsMilliVolts: set.IntelGraphicsMilliVolts,
+                    intelCacheMilliVolts: set.IntelCacheMilliVolts,
+                    intelRatios: set.IntelRatios,
+                    ocAllCoreMhz: set.OcAllCoreMhz,
+                    ocCpuMilliVolts: set.OcCpuMilliVolts,
+                    ocPboScalar: set.OcPboScalar)
                 .ConfigureAwait(true);
 
             if (saved is null)
@@ -421,7 +449,7 @@ public partial class TuningViewModel : ObservableObject
                 return;
             }
 
-            PlanHub.Tuning.RememberTuning(margins, fMax);
+            RememberSaveSet(set);
             AcceptCurrentAsBaseline();
             ToastService.Instance.Show($"已应用到「{saved.Name}」");
         }
@@ -448,20 +476,27 @@ public partial class TuningViewModel : ObservableObject
 
         try
         {
-            int[] margins = Snapshot();
-            uint fMax = (uint)Math.Max(0, FMaxMHz);
+            TuningSaveSet set = BuildSaveSet();
 
             PlanItem? saved = await PlanHub.Tuning
                 .SaveAsync(
-                    margins,
-                    fMax,
-                    name: PlanHub.Tuning.Current?.Name)
+                    set.CoreMargins,
+                    set.FMaxMhz,
+                    name: PlanHub.Tuning.Current?.Name,
+                    curveShaper: set.CurveShaper,
+                    intelCoreMilliVolts: set.IntelCoreMilliVolts,
+                    intelGraphicsMilliVolts: set.IntelGraphicsMilliVolts,
+                    intelCacheMilliVolts: set.IntelCacheMilliVolts,
+                    intelRatios: set.IntelRatios,
+                    ocAllCoreMhz: set.OcAllCoreMhz,
+                    ocCpuMilliVolts: set.OcCpuMilliVolts,
+                    ocPboScalar: set.OcPboScalar)
                 .ConfigureAwait(true);
 
             if (saved is null)
                 return;
 
-            PlanHub.Tuning.RememberTuning(margins, fMax);
+            RememberSaveSet(set);
             AcceptCurrentAsBaseline();
         }
         catch (Exception ex)
@@ -488,12 +523,21 @@ public partial class TuningViewModel : ObservableObject
             }
 
             FMaxMHz = _baselineFMax;
+            ApplyCurveShaperValues(_baselineCurveShaper);
+            OcAllCoreMhzInput = _baselineOcAllCore;
+            OcCpuMillivoltsInput = _baselineOcMillivolts;
+            OcPboScalarInput = _baselineOcPboScalar;
+            RestoreIntelBaseline();
+
             IsDirty = false;
         }
         finally
         {
             _suppressDirty = false;
         }
+
+        // 取消可能把值换了回去，方案条的「未保存」要按恢复后的值重算。
+        SyncPlanDirty();
     }
 
     [RelayCommand]
@@ -575,7 +619,7 @@ public partial class TuningViewModel : ObservableObject
             // Intel 平台走 MSR 通道：SMU 必然不可用，不能拿 available 判可用性。
             if (WorkerStatus.Instance.IsIntel)
             {
-                await RefreshIntelAsync(notifyOnFailure).ConfigureAwait(true);
+                await RefreshIntelAsync(notifyOnFailure, reloadPlan).ConfigureAwait(true);
                 return;
             }
 
@@ -689,7 +733,23 @@ public partial class TuningViewModel : ObservableObject
 
         _loadedProfileId = item?.Id;
 
-        if (item is null || (item.CoreMargins.Length == 0 && item.FMaxMHz == 0))
+        if (item is null)
+        {
+            return false;
+        }
+
+        bool hasIntel = item.IntelCoreMilliVolts is not null
+                        || item.IntelGraphicsMilliVolts is not null
+                        || item.IntelCacheMilliVolts is not null
+                        || item.IntelRatios is { Length: > 0 };
+
+        bool hasOc = item.OcAllCoreMhz is not null
+                     || item.OcCpuMilliVolts is not null
+                     || item.OcPboScalar is not null;
+
+        bool hasCs = item.CurveShaper is { Length: DomainPlans.CurveShaperConfig.ValueCount };
+
+        if (item.CoreMargins.Length == 0 && item.FMaxMHz == 0 && !hasIntel && !hasOc && !hasCs)
         {
             return false;
         }
@@ -698,6 +758,12 @@ public partial class TuningViewModel : ObservableObject
 
         try
         {
+            if (hasIntel)
+            {
+                EnsureIntelFields();
+                ApplyIntelProfileValues(item);
+            }
+
             if (item.CoreMargins.Length > 0)
             {
                 RebuildCoreMargins(item.CoreMargins.Length, item.CoreMargins);
@@ -708,12 +774,67 @@ public partial class TuningViewModel : ObservableObject
                 FMaxMHz = Math.Clamp((int)item.FMaxMHz, FMaxMinimum, FMaxMaximum);
             }
 
+            // 方案里存的是哪一种调校方式，界面就切回哪一档：互斥选项不能凭默认值猜。
+            if (hasCs)
+            {
+                CurveMode = TuningCurveMode.Shaper;
+                ApplyCurveShaperValues(item.CurveShaper);
+            }
+            else if (item.CoreMargins.Length > 0)
+            {
+                CurveMode = TuningCurveMode.Optimizer;
+            }
+
+            if (hasOc)
+            {
+                FreqMode = TuningFreqMode.Oc;
+                OcAllCoreMhzInput = item.OcAllCoreMhz?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+                OcCpuMillivoltsInput = item.OcCpuMilliVolts?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+                OcPboScalarInput = item.OcPboScalar?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            else if (item.FMaxMHz > 0)
+            {
+                FreqMode = TuningFreqMode.FMax;
+            }
+
             AcceptCurrentAsBaseline();
             return true;
         }
         finally
         {
             _suppressDirty = false;
+        }
+    }
+
+    /// <summary>把方案里的 Intel 三平面与八档倍频铺到控件上。</summary>
+    private void ApplyIntelProfileValues(PlanItem item)
+    {
+        if (IntelVoltages.Count < 3 || IntelRatios.Count == 0)
+        {
+            return;
+        }
+
+        ApplyIntelField(IntelVoltages[0], item.IntelCoreMilliVolts);
+        ApplyIntelField(IntelVoltages[1], item.IntelGraphicsMilliVolts);
+        ApplyIntelField(IntelVoltages[2], item.IntelCacheMilliVolts);
+
+        for (int i = 0; i < IntelRatios.Count; i++)
+        {
+            IntelRatioItem ratio = IntelRatios[i];
+            if (item.IntelRatios is { Length: > 0 } ratios && i < ratios.Length && ratios[i] > 0)
+            {
+                ratio.IsUnavailable = false;
+                ratio.SetSilently(ratios[i]);
+            }
+        }
+    }
+
+    private static void ApplyIntelField(TuningNumericField field, int? value)
+    {
+        if (value is { } milliVolts)
+        {
+            field.IsUnavailable = false;
+            field.SetSilently(milliVolts);
         }
     }
 
@@ -857,10 +978,84 @@ public partial class TuningViewModel : ObservableObject
 
     private int[] Snapshot() => CoreMargins.Select(c => c.PayloadValue()).ToArray();
 
+    /// <summary>一份方案要保存的调校值。平台与互斥档决定的项才带值，其余保持 null / 空。</summary>
+    private sealed record TuningSaveSet(
+        int[] CoreMargins,
+        uint FMaxMhz,
+        int[]? CurveShaper,
+        int? IntelCoreMilliVolts,
+        int? IntelGraphicsMilliVolts,
+        int? IntelCacheMilliVolts,
+        int[]? IntelRatios,
+        int? OcAllCoreMhz,
+        int? OcCpuMilliVolts,
+        int? OcPboScalar);
+
+    private TuningSaveSet BuildSaveSet()
+    {
+        if (IsIntel)
+        {
+            EnsureIntelFields();
+
+            int[] ratios = IntelRatios.All(static item => item.IsAvailable)
+                ? IntelRatios.Select(static item => item.Ratio).ToArray()
+                : [];
+
+            return new TuningSaveSet(
+                [],
+                0,
+                null,
+                IntelVoltages[0].IsAvailable ? IntelVoltages[0].Value : null,
+                IntelVoltages[1].IsAvailable ? IntelVoltages[1].Value : null,
+                IntelVoltages[2].IsAvailable ? IntelVoltages[2].Value : null,
+                ratios.Length > 0 ? ratios : null,
+                null,
+                null,
+                null);
+        }
+
+        // CO 与 CS 互斥、FMax 与 OC 互斥：只保存当前选中那一路，避免一份方案里两个互相回退的写入入口。
+        int[] margins = CurveMode == TuningCurveMode.Optimizer ? Snapshot() : [];
+        int[]? curveShaper = CurveMode == TuningCurveMode.Shaper ? CurveShaperPayload() : null;
+        uint fMax = FreqMode == TuningFreqMode.FMax ? (uint)Math.Max(0, FMaxMHz) : 0;
+        DomainPlans.RuntimeOcConfig? oc = FreqMode == TuningFreqMode.Oc ? BuildRuntimeOc() : null;
+
+        return new TuningSaveSet(
+            margins,
+            fMax,
+            curveShaper,
+            null,
+            null,
+            null,
+            null,
+            oc?.AllCoreMhz,
+            oc?.CpuMilliVolts,
+            oc?.PboScalar);
+    }
+
+    /// <summary>把这些值写回内存里的当前方案行，免得切走再切回来看到旧值。</summary>
+    private void RememberSaveSet(TuningSaveSet set) =>
+        PlanHub.Tuning.RememberTuning(
+            set.CoreMargins,
+            set.FMaxMhz,
+            set.CurveShaper,
+            set.IntelCoreMilliVolts,
+            set.IntelGraphicsMilliVolts,
+            set.IntelCacheMilliVolts,
+            set.IntelRatios,
+            set.OcAllCoreMhz,
+            set.OcCpuMilliVolts,
+            set.OcPboScalar);
+
     private void AcceptCurrentAsBaseline()
     {
         _baselineMargins = Snapshot();
         _baselineFMax = FMaxMHz;
+        _baselineCurveShaper = CurveShaperPayload();
+        _baselineOcAllCore = OcAllCoreMhzInput;
+        _baselineOcMillivolts = OcCpuMillivoltsInput;
+        _baselineOcPboScalar = OcPboScalarInput;
+        _baselineIntel = CaptureIntelState();
 
         IsDirty = false;
 
@@ -875,11 +1070,89 @@ public partial class TuningViewModel : ObservableObject
             return;
         }
 
-        IsDirty = FMaxMHz != _baselineFMax
-            || !Snapshot().SequenceEqual(_baselineMargins);
+        IsDirty = IsIntel
+            ? IntelDiffersFromBaseline()
+            : CurveDiffersFromBaseline() || FreqDiffersFromBaseline();
 
         // IsDirty 一直为 true 时不会触发 OnIsDirtyChanged，方案条就停在旧判定上。
         SyncPlanDirty();
+    }
+
+    /// <summary>AMD 电压曲线：只看当前选中的那一路，另一路不参与（CO 与 CS 互斥）。</summary>
+    private bool CurveDiffersFromBaseline() => CurveMode == TuningCurveMode.Shaper
+        ? !CurveShaperPayload().SequenceEqual(_baselineCurveShaper)
+        : !Snapshot().SequenceEqual(_baselineMargins);
+
+    /// <summary>AMD 频率：FMax 与运行时 OC 二选一，同样只看选中那一路。</summary>
+    private bool FreqDiffersFromBaseline() => FreqMode == TuningFreqMode.Oc
+        ? !string.Equals(OcAllCoreMhzInput, _baselineOcAllCore, StringComparison.Ordinal)
+          || !string.Equals(OcCpuMillivoltsInput, _baselineOcMillivolts, StringComparison.Ordinal)
+          || !string.Equals(OcPboScalarInput, _baselineOcPboScalar, StringComparison.Ordinal)
+        : FMaxMHz != _baselineFMax;
+
+    /// <summary>Intel：三平面电压 + 八档倍频，读不到的项用 int.MinValue 占位。</summary>
+    private int[] CaptureIntelState()
+    {
+        if (!_intelFieldsReady)
+        {
+            return Array.Empty<int>();
+        }
+
+        var state = new int[3 + IntelRatios.Count];
+
+        for (int i = 0; i < 3; i++)
+        {
+            state[i] = IntelVoltages[i].IsUnavailable ? int.MinValue : IntelVoltages[i].Value;
+        }
+
+        for (int i = 0; i < IntelRatios.Count; i++)
+        {
+            state[3 + i] = IntelRatios[i].IsUnavailable ? int.MinValue : IntelRatios[i].Ratio;
+        }
+
+        return state;
+    }
+
+    private bool IntelDiffersFromBaseline() =>
+        !CaptureIntelState().SequenceEqual(_baselineIntel);
+
+    /// <summary>Intel「取消」：把三平面与倍频退回上一次生效的值。</summary>
+    private void RestoreIntelBaseline()
+    {
+        if (_baselineIntel.Length == 0)
+        {
+            return;
+        }
+
+        EnsureIntelFields();
+
+        for (int i = 0; i < IntelVoltages.Count && i < 3; i++)
+        {
+            int value = _baselineIntel[i];
+            if (value == int.MinValue)
+            {
+                IntelVoltages[i].IsUnavailable = true;
+            }
+            else
+            {
+                IntelVoltages[i].IsUnavailable = false;
+                IntelVoltages[i].SetSilently(value);
+            }
+        }
+
+        for (int i = 0; i < IntelRatios.Count && 3 + i < _baselineIntel.Length; i++)
+        {
+            int value = _baselineIntel[3 + i];
+            if (value == int.MinValue)
+            {
+                IntelRatios[i].IsUnavailable = true;
+            }
+            else
+            {
+                IntelRatios[i].IsUnavailable = false;
+                IntelRatios[i].SetSilently(value);
+            }
+        }
     }
 
     private void ClearBlocking()
@@ -937,11 +1210,10 @@ public partial class TuningViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanOperate));
+        OnPropertyChanged(nameof(CanSave));
         ReadbackCommand.NotifyCanExecuteChanged();
         DiscardCommand.NotifyCanExecuteChanged();
         ApplyCommand.NotifyCanExecuteChanged();
-        ApplyIntelCommand.NotifyCanExecuteChanged();
-        RestoreIntelCommand.NotifyCanExecuteChanged();
 
         if (!value && _recheckProfileOnIdle)
         {
@@ -968,34 +1240,70 @@ public partial class TuningViewModel : ObservableObject
     /// </summary>
     private void SyncPlanDirty()
     {
-        // Intel 走 MSR 直写，不经过方案，脏标没有承载对象。
-        if (IsIntel)
-            return;
-
         PlanItem? item = PlanHub.Tuning.Current;
 
         bool differs = false;
 
         if (item is not null)
         {
-            // 比显示值：PayloadValue 对不可用核返回 int.MinValue，会让「看起来一致」判成不一致。
-            int[] now = CoreMargins.Select(c => c.Margin).ToArray();
-
-            bool fMaxDiffers = item.FMaxMHz > 0 && item.FMaxMHz != (uint)Math.Max(0, FMaxMHz);
-
-            // 方案里 int.MinValue 表示「当时这核读不到」，不是值，跳过比较。
-            bool coresDiffer = item.CoreMargins.Length > 0
-                               && (now.Length != item.CoreMargins.Length
-                                   || now.Select((v, i) => (v, plan: item.CoreMargins[i]))
-                                         .Any(t => t.plan != int.MinValue && t.plan != t.v));
-
-            differs = fMaxDiffers || coresDiffer;
-
+            differs = IsIntel ? IntelProfileDiffers(item) : CurveProfileDiffers(item);
         }
 
         // 方案条只看「与方案是否一致」：改回方案值就不该再挂未保存。
         // 没有方案时无处可存，退回脏标记。
         PlanHub.Tuning.SetUnsaved(item is null ? IsDirty : differs);
+    }
+
+    /// <summary>Intel：界面上的三平面与倍频跟方案里存的是否一致。</summary>
+    private bool IntelProfileDiffers(PlanItem item)
+    {
+        if (!_intelFieldsReady)
+        {
+            return IsDirty;
+        }
+
+        int? core = IntelVoltages[0].IsAvailable ? IntelVoltages[0].Value : null;
+        int? gpu = IntelVoltages[1].IsAvailable ? IntelVoltages[1].Value : null;
+        int? cache = IntelVoltages[2].IsAvailable ? IntelVoltages[2].Value : null;
+
+        if (core != item.IntelCoreMilliVolts || gpu != item.IntelGraphicsMilliVolts || cache != item.IntelCacheMilliVolts)
+        {
+            return true;
+        }
+
+        int[] nowRatios = IntelRatios.Where(static r => r.IsAvailable).Select(static r => r.Ratio).ToArray();
+        int[] planRatios = item.IntelRatios ?? [];
+        return !nowRatios.SequenceEqual(planRatios);
+    }
+
+    /// <summary>AMD：按当前选中的互斥档比较（CO 或 CS、FMax 或 OC）。</summary>
+    private bool CurveProfileDiffers(PlanItem item)
+    {
+        if (CurveMode == TuningCurveMode.Shaper)
+        {
+            return item.CurveShaper is not { Length: DomainPlans.CurveShaperConfig.ValueCount } planCs
+                   || !CurveShaperPayload().SequenceEqual(planCs);
+        }
+
+        if (FreqMode == TuningFreqMode.Oc)
+        {
+            return item.OcAllCoreMhz != ParseOptional(OcAllCoreMhzInput)
+                   || item.OcCpuMilliVolts != ParseOptional(OcCpuMillivoltsInput)
+                   || item.OcPboScalar != ParseOptional(OcPboScalarInput);
+        }
+
+        // 比显示值：PayloadValue 对不可用核返回 int.MinValue，会让「看起来一致」判成不一致。
+        int[] now = CoreMargins.Select(c => c.Margin).ToArray();
+
+        bool fMaxDiffers = item.FMaxMHz > 0 && item.FMaxMHz != (uint)Math.Max(0, FMaxMHz);
+
+        // 方案里 int.MinValue 表示「当时这核读不到」，不是值，跳过比较。
+        bool coresDiffer = item.CoreMargins.Length > 0
+                           && (now.Length != item.CoreMargins.Length
+                               || now.Select((v, i) => (v, plan: item.CoreMargins[i]))
+                                     .Any(t => t.plan != int.MinValue && t.plan != t.v));
+
+        return fMaxDiffers || coresDiffer;
     }
 
     partial void OnSmuAvailableChanged(bool value) => ApplyCommand.NotifyCanExecuteChanged();
