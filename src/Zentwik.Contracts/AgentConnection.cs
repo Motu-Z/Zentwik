@@ -193,6 +193,18 @@ public sealed class AgentConnection : IAsyncDisposable
                 ct)
             .ConfigureAwait(false);
 
+    public async Task<OcProbeDto> ProbeOcAsync(CancellationToken ct = default) =>
+        await InvokeAsync(Ops.OcProbe, ZentwikJson.Default.OcProbeDto, ct).ConfigureAwait(false);
+
+    public async Task<OcWriteResultDto> WriteOcAsync(OcWriteRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.OcWrite,
+                request,
+                ZentwikJson.Default.OcWriteRequest,
+                ZentwikJson.Default.OcWriteResultDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<PowerLimitStateDto> DeclarePowerLimitBaselineAsync(
         PowerLimitBaselineRequest request,
         CancellationToken ct = default) =>

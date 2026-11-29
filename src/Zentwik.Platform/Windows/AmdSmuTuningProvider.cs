@@ -9,7 +9,7 @@ namespace Zentwik.Platform.Windows;
 /// AMD Curve Optimizer 通道。命令族按 CPU family/model 选择，写入后必须回读一致才算成功；
 /// 只读失败不会伪造数据，写入失败不回退到「假定成功」。
 /// </summary>
-public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider, ICurveShaperProvider, IAmdAllCoreCoProvider
+public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, IPowerLimitProvider, ICurveShaperProvider, IAmdAllCoreCoProvider, IAmdOcProvider
 {
     private const uint MessageTest = 0x01;
 
@@ -374,6 +374,227 @@ public sealed class AmdSmuTuningProvider : ICpuTuningProvider, IFMaxTuningProvid
             var arg = unchecked((uint)offset) & 0xFFFFu;
             return TrySend(_commands.SetAllMargin, [arg], new long[MaxArgs], out error);
         }
+    }
+
+    // ------------------------------------------------------------ 运行时 OC（RSMU）
+
+    /// <summary>
+    /// Zen4/Zen5 的 OC 消息号，取自 ZenStates-Core `Hardware/Smu/Settings/Zen4Settings.cs`：
+    /// 0x5D 开 OC、0x5E 关 OC、0x5F 全核定频、0x60 单核定频、0x61 CPU VID、
+    /// 0x5B 写 PBO Scalar、0x6D 读 PBO Scalar、0x6F 读是否可超频。
+    /// Zen5Settings 只改 HSMP 地址，RSMU 段全部继承，所以这两代共用一张表。
+    /// </summary>
+    private const uint MessageEnableOcMode = 0x5D;
+    private const uint MessageDisableOcMode = 0x5E;
+    private const uint MessageSetOcFrequencyAll = 0x5F;
+    private const uint MessageSetOcFrequencyPerCore = 0x60;
+    private const uint MessageSetOcCpuVid = 0x61;
+    private const uint MessageSetPboScalar = 0x5B;
+    private const uint MessageGetPboScalar = 0x6D;
+    private const uint MessageIsOverclockable = 0x6F;
+
+    /// <summary>OC 消息号只存在于 RSMU 表（也就是 CO 走 0x06/0xD5 的那一组）。其它分派一律判不支持。</summary>
+    private bool HasOcCommands => _commands.Set == 0x06;
+
+    public bool TryProbeOc(out uint rawCaps, out string? error)
+    {
+        rawCaps = 0;
+        lock (_gate)
+        {
+            var status = EnsureSession(out error);
+            if (status.Availability != HardwareAvailability.Available || _session is null)
+            {
+                return false;
+            }
+
+            if (!HasOcCommands)
+            {
+                error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 没有运行时 OC 消息表。";
+                return false;
+            }
+
+            var result = new long[MaxArgs];
+            if (!TrySend(MessageIsOverclockable, [], result, out error))
+            {
+                return false;
+            }
+
+            rawCaps = unchecked((uint)result[0]);
+            return true;
+        }
+    }
+
+    public bool TrySetOcMode(bool enabled, out string? error)
+    {
+        lock (_gate)
+        {
+            if (!EnsureOcReady(out error))
+            {
+                return false;
+            }
+
+            // 参考实现 `SetOcMode.cs:32`：开启时 arg0=1，关闭时 arg0=0。
+            var arg = enabled ? 1u : 0u;
+            return TrySend(enabled ? MessageEnableOcMode : MessageDisableOcMode, [arg], new long[MaxArgs], out error);
+        }
+    }
+
+    public bool TrySetAllCoreFrequency(int mhz, out string? error)
+    {
+        lock (_gate)
+        {
+            if (!EnsureOcReady(out error))
+            {
+                return false;
+            }
+
+            if (mhz is < 400 or > 8000)
+            {
+                error = $"全核频率 {mhz} MHz 超出输入范围 400..8000 MHz（软件边界，不是固件限制）。";
+                return false;
+            }
+
+            // 参考实现 `SetFrequencyAllCore.cs:14`：只取低 20 位。
+            return TrySend(MessageSetOcFrequencyAll, [(uint)mhz & 0xFFFFFu], new long[MaxArgs], out error);
+        }
+    }
+
+    public bool TrySetPerCoreFrequency(uint coreMask, int mhz, out string? error)
+    {
+        lock (_gate)
+        {
+            if (!EnsureOcReady(out error))
+            {
+                return false;
+            }
+
+            if (mhz is < 400 or > 8000)
+            {
+                error = $"单核频率 {mhz} MHz 超出输入范围 400..8000 MHz（软件边界，不是固件限制）。";
+                return false;
+            }
+
+            // 参考实现 `SetFrequencySingleCore.cs:12`：arg0 同时带掩码与频率（掩码在高位、频率在低 20 位）。
+            var arg = (coreMask << 20) | ((uint)mhz & 0xFFFFFu);
+            return TrySend(MessageSetOcFrequencyPerCore, [arg], new long[MaxArgs], out error);
+        }
+    }
+
+    public bool TrySetCpuVid(int millivolts, out string? error)
+    {
+        lock (_gate)
+        {
+            if (!EnsureOcReady(out error))
+            {
+                return false;
+            }
+
+            // SVI2 VID：vid = (1.55 V - 目标电压) / 6.25 mV。出处 UXTU `PresetCommandBuilder.cs:349`。
+            if (millivolts is < 500 or > 1500)
+            {
+                error = $"CPU 电压 {millivolts} mV 超出输入范围 500..1500 mV（软件边界，不是固件限制）。";
+                return false;
+            }
+
+            var vid = (uint)Math.Round((1550 - millivolts) / 6.25, MidpointRounding.AwayFromZero);
+            return TrySend(MessageSetOcCpuVid, [vid], new long[MaxArgs], out error);
+        }
+    }
+
+    public bool TryReadPboScalar(out int scalar, out string? error)
+    {
+        scalar = 0;
+        lock (_gate)
+        {
+            var status = EnsureSession(out error);
+            if (status.Availability != HardwareAvailability.Available || _session is null)
+            {
+                return false;
+            }
+
+            if (!HasOcCommands)
+            {
+                error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 没有运行时 OC 消息表。";
+                return false;
+            }
+
+            var result = new long[MaxArgs];
+            if (!TrySend(MessageGetPboScalar, [], result, out error))
+            {
+                return false;
+            }
+
+            scalar = (int)result[0];
+            return true;
+        }
+    }
+
+    public bool TrySetPboScalar(int scalar, out string? error)
+    {
+        lock (_gate)
+        {
+            if (!EnsureOcReady(out error))
+            {
+                return false;
+            }
+
+            if (scalar is < 100 or > 1000)
+            {
+                error = $"PBO Scalar {scalar} 超出输入范围 100..1000（100 = 1.00×）。";
+                return false;
+            }
+
+            if (!TrySend(MessageSetPboScalar, [(uint)scalar], new long[MaxArgs], out error))
+            {
+                return false;
+            }
+
+            // 0x5B 之后用 0x6D 回读；读不到只降级说「无法确认」，不把写入判成失败。
+            if (!TryReadPboScalarCore(out var actual))
+            {
+                error = "PBO Scalar 写入已被 SMU 接受，但读不到回读值，无法确认。";
+                return true;
+            }
+
+            if (actual != scalar)
+            {
+                error = $"PBO Scalar 回读 {actual}，与写入 {scalar} 不一致。";
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    private bool EnsureOcReady(out string? error)
+    {
+        var status = EnsureSession(out error);
+        if (status.Availability != HardwareAvailability.Available || _session is null)
+        {
+            return false;
+        }
+
+        if (!HasOcCommands)
+        {
+            error = $"平台 {PlatformName(_commands.Family, _commands.Model)} 没有运行时 OC 消息表。";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>0x6D 的无锁版本，供已持锁的写入路径回读使用。</summary>
+    private bool TryReadPboScalarCore(out int scalar)
+    {
+        scalar = 0;
+        var result = new long[MaxArgs];
+        if (!TrySend(MessageGetPboScalar, [], result, out _))
+        {
+            return false;
+        }
+
+        scalar = (int)result[0];
+        return true;
     }
 
     // 不缓存 0x84 结果：重启核对与漂移检测必须看到硬件当前值，

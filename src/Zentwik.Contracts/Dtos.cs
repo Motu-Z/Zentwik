@@ -365,3 +365,28 @@ public sealed record ProcessApplyResultDto(
     string? CpuSets,
     bool Success,
     string? Error);
+
+/// <summary>
+/// AMD 运行时 OC 探测结果。<see cref="RawCaps"/> 是 RSMU 0x6F 原始返回，
+/// 位定义见 <c>OcCapability</c>（ZenStates `Cpu.cs:1735-1743`）。
+/// </summary>
+public sealed record OcProbeDto(bool Supported, uint RawCaps, string? Detail);
+
+/// <summary>
+/// 运行时 OC 写入请求。字段为 null 表示这一次不动该项。
+/// CPU 电压用毫伏，提供者内部按 SVI2 换算成 VID（<c>vid = (1550 - mV) / 6.25</c>）。
+/// </summary>
+public sealed record OcWriteRequest(
+    bool? OcMode,
+    int? AllCoreMhz,
+    uint? PerCoreMask,
+    int? PerCoreMhz,
+    int? CpuMillivolts,
+    int? PboScalar);
+
+/// <summary>写入结果。除 PBO Scalar 外都没有回读，Items 只说明「SMU 已接受命令」。</summary>
+public sealed record OcWriteResultDto(
+    bool Success,
+    IReadOnlyList<string> Accepted,
+    IReadOnlyList<string> Failed,
+    string? Error);

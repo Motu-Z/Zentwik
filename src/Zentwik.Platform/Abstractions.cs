@@ -215,6 +215,56 @@ public interface IAmdAllCoreCoProvider
     bool TryWriteAllCoreOffset(int offset, out string? error);
 }
 
+/// <summary>
+/// RSMU 0x6F 返回的 OC 能力位。位定义取自 ZenStates-Core `Cpu.cs:1735-1743`
+/// （<c>enum OcCapabilities : uint</c>），不是本项目自定。
+/// </summary>
+[Flags]
+public enum OcCapability : uint
+{
+    None = 0,
+    OverclockingEnabled = 0x1,
+    PowerLimitsAvailable = 0x2,
+    PboAvailable = 0x4,
+    GfxOverclockingAvailable = 0x10,
+    ExpoProfilesAvailable = 0x20,
+    GfxOverclockingEnabled = 0x20000,
+}
+
+/// <summary>
+/// AMD 运行时 OC（RSMU 通道，Zen4/Zen5 消息表）。命令号取自 ZenStates-Core
+/// `Hardware/Smu/Settings/Zen4Settings.cs`（Zen5Settings 只改 HSMP 地址，RSMU 段继承）：
+/// 0x5D 开 OC / 0x5E 关 OC / 0x5F 全核定频 / 0x60 单核定频 / 0x61 CPU VID /
+/// 0x5B 写 PBO Scalar / 0x6D 读 PBO Scalar / 0x6F 读是否可超频。
+/// </summary>
+/// <remarks>
+/// 除 0x6F 与 0x6D 外都没有回读通道，写入成功只代表 SMU 接受了命令，不代表频率/电压真的变了。
+/// 调用方必须按「已接受 + 旁证」表述，不得写「已生效」。
+/// </remarks>
+public interface IAmdOcProvider
+{
+    /// <summary>只读探测：0x6F 返回能力位。通道不支持时返回 false。</summary>
+    bool TryProbeOc(out uint rawCaps, out string? error);
+
+    /// <summary>0x5D / 0x5E。无回读。</summary>
+    bool TrySetOcMode(bool enabled, out string? error);
+
+    /// <summary>0x5F 全核频率（MHz，低 20 位有效）。无回读。</summary>
+    bool TrySetAllCoreFrequency(int mhz, out string? error);
+
+    /// <summary>0x60 单核频率（MHz + 核掩码）。无回读。</summary>
+    bool TrySetPerCoreFrequency(uint coreMask, int mhz, out string? error);
+
+    /// <summary>0x61 CPU VID。参数是 SVI2 VID 码，不是毫伏：<c>vid = (1550 - mV) / 6.25</c>。</summary>
+    bool TrySetCpuVid(int millivolts, out string? error);
+
+    /// <summary>0x6D 读 PBO Scalar（×100，100 = 1.00×）。有回读。</summary>
+    bool TryReadPboScalar(out int scalar, out string? error);
+
+    /// <summary>0x5B 写 PBO Scalar，写后按 0x6D 回读校验。</summary>
+    bool TrySetPboScalar(int scalar, out string? error);
+}
+
 /// <summary>Curve Shaper 的 15 个点（行优先：频段 0→4 的低/中/高）。单位是无量纲 step。</summary>
 public sealed record CurveShaperValues(IReadOnlyList<int> Values)
 {

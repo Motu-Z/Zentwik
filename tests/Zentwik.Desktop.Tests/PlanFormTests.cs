@@ -47,16 +47,16 @@ public sealed class PlanFormTests
     }
 
     [Fact]
-    public void FMax_Only_Builds_Plan_Without_Co()
+    public void FMax_Only_Captures_Current_Co()
     {
         var viewModel = NewForm();
         viewModel.NewPlanFMax = "4200";
 
         var plan = Assert.IsType<CpuTuningPlan>(viewModel.BuildPlanFromForm());
 
-        // 没动过 CO 网格 → 方案里不带 CO，避免覆盖 BIOS 现有值。
+        // 新模型：方案就是左侧面板当前值的快照，所以只改 FMax 也会带上逐核 CO（这里全 0）。
         Assert.Equal(4200, plan.FMaxLimitMhz);
-        Assert.Null(plan.DefaultOffset);
+        Assert.Equal(0, plan.DefaultOffset);
         Assert.Empty(plan.Cores);
     }
 

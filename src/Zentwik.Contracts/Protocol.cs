@@ -83,6 +83,12 @@ public static class Ops
     /// <summary>界面直接写 Intel 三平面电压与 8 档睿频，账本记 Owner=User。</summary>
     public const string IntelWrite = "hardware.intel.write";
 
+    /// <summary>只读探测 AMD 运行时 OC 能力（RSMU 0x6F，返回能力位）。</summary>
+    public const string OcProbe = "hardware.oc.probe";
+
+    /// <summary>界面直接写运行时 OC（0x5D/0x5E/0x5F/0x60/0x61/0x5B），账本记 Owner=User。</summary>
+    public const string OcWrite = "hardware.oc.write";
+
     /// <summary>探测固件允许的 FMax 绝对频率窗口（写哨兵值→回读→还原）。</summary>
     public const string FMaxRange = "hardware.fmax.range";
 

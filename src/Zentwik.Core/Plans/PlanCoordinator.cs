@@ -1480,6 +1480,126 @@ public sealed class PlanCoordinator
         }
     }
 
+    /// <summary>
+    /// 界面直接写运行时 OC（RSMU）。除 PBO Scalar 外都没有回读通道，
+    /// 所以结果里只用「SMU 已接受」措辞，不写「已生效」。
+    /// </summary>
+    public async Task<OcWriteResultDto> WriteOcOnceAsync(OcWriteRequest request, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_tuning is not IAmdOcProvider oc)
+            {
+                return new OcWriteResultDto(false, [], [], "当前调校通道不支持运行时 OC。");
+            }
+
+            if (request.OcMode is null
+                && request.AllCoreMhz is null
+                && request.PerCoreMhz is null
+                && request.CpuMillivolts is null
+                && request.PboScalar is null)
+            {
+                return new OcWriteResultDto(false, [], [], "没有指定要写入的项。");
+            }
+
+            var accepted = new List<string>();
+            var failed = new List<string>();
+
+            if (request.OcMode is { } mode)
+            {
+                if (oc.TrySetOcMode(mode, out var modeError))
+                {
+                    accepted.Add(mode ? "OC 模式已开启" : "OC 模式已关闭");
+                    _ledger.MarkUserDirectWrite("cpu.oc.mode", null, mode ? "1" : "0");
+                }
+                else
+                {
+                    failed.Add(modeError ?? "OC 模式切换失败。");
+                }
+            }
+
+            if (request.AllCoreMhz is { } allMhz)
+            {
+                if (oc.TrySetAllCoreFrequency(allMhz, out var allError))
+                {
+                    accepted.Add($"全核 {allMhz} MHz 已被 SMU 接受（无回读）");
+                    _ledger.MarkUserDirectWrite("cpu.oc.freq.all", null, allMhz.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    failed.Add(allError ?? "全核频率写入失败。");
+                }
+            }
+
+            if (request.PerCoreMhz is { } coreMhz && request.PerCoreMask is { } coreMask)
+            {
+                if (oc.TrySetPerCoreFrequency(coreMask, coreMhz, out var perError))
+                {
+                    accepted.Add($"核掩码 0x{coreMask:X} 的 {coreMhz} MHz 已被 SMU 接受（无回读）");
+                    _ledger.MarkUserDirectWrite(
+                        "cpu.oc.freq.mask",
+                        null,
+                        string.Create(CultureInfo.InvariantCulture, $"0x{coreMask:X}:{coreMhz}"));
+                }
+                else
+                {
+                    failed.Add(perError ?? "单核频率写入失败。");
+                }
+            }
+            else if (request.PerCoreMhz is not null)
+            {
+                failed.Add("单核频率需要同时给核掩码。");
+            }
+
+            if (request.CpuMillivolts is { } millivolts)
+            {
+                if (oc.TrySetCpuVid(millivolts, out var voltError))
+                {
+                    accepted.Add($"CPU 电压 {millivolts} mV 已被 SMU 接受（无回读）");
+                    _ledger.MarkUserDirectWrite("cpu.oc.vid", null, millivolts.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    failed.Add(voltError ?? "CPU 电压写入失败。");
+                }
+            }
+
+            if (request.PboScalar is { } scalar)
+            {
+                if (oc.TrySetPboScalar(scalar, out var scalarError))
+                {
+                    // 0x5B 之后用 0x6D 回读，这一项是唯一能确认的。
+                    if (oc.TryReadPboScalar(out var actual, out _))
+                    {
+                        accepted.Add($"PBO Scalar 回读 {actual}");
+                        _ledger.MarkUserDirectWrite("cpu.oc.pbscalar", null, actual.ToString(CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        accepted.Add("PBO Scalar 已被 SMU 接受，但读不到回读值");
+                    }
+                }
+                else
+                {
+                    failed.Add(scalarError ?? "PBO Scalar 写入失败。");
+                }
+            }
+
+            await PersistLedgerAsync(ct).ConfigureAwait(false);
+
+            return new OcWriteResultDto(
+                failed.Count == 0,
+                accepted,
+                failed,
+                failed.Count == 0 ? null : string.Join("；", failed));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<bool> ReleaseTakeoverAsync(string target, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);

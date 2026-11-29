@@ -285,5 +285,22 @@
   "notice.direct.failed": "Write failed: {0}",
   "notice.direct.no_cores": "No core list available; nothing written.",
   "notice.direct.nothing": "Nothing to write.",
-  "error.direct.intel_integer": "Intel inputs must be integers; ratios are comma separated."
+  "error.direct.intel_integer": "Intel inputs must be integers; ratios are comma separated.",
+  "tuning.direct.oc_title": "Runtime OC (RSMU)",
+  "tuning.direct.oc_enable": "Enable OC",
+  "tuning.direct.oc_disable": "Disable OC",
+  "tuning.direct.oc_freq": "All-core frequency (MHz)",
+  "tuning.direct.oc_vid": "CPU voltage (mV)",
+  "tuning.direct.oc_scalar": "PBO Scalar (100 = 1.00x)",
+  "tuning.direct.oc_apply": "Apply OC",
+  "tuning.oc.unavailable": "Runtime OC is unavailable: this model requires OC to be enabled in BIOS; it cannot be written at runtime.",
+  "tuning.intel.not_supported": "This processor is not Intel; the group is unavailable.",
+  "tuning.intel.driver": "The Intel MSR driver is unavailable.",
+  "tuning.intel.module": "The Intel PawnIO module is missing.",
+  "tuning.intel.privilege": "Administrator rights are required to access Intel MSRs.",
+  "tuning.intel.unavailable": "The Intel tuning channel is unavailable.",
+  "plans.save_to_plan": "Save to plan",
+  "error.plan.select_tuning": "Select a CPU tuning plan in the list first.",
+  "notice.plan.overwritten": "Overwrote plan \"{0}\" with the current panel values (revision {1}).",
+  "notice.direct.oc_applied": "The OC command was accepted by the SMU."
 }

@@ -94,9 +94,9 @@ public sealed class MainForm : Form
     private readonly RadioButton _planModeCo = new() { AutoSize = true };
     private readonly TableLayoutPanel _planCoPanel = new()
     {
-        Dock = DockStyle.Fill,
+        Dock = DockStyle.Top,
         ColumnCount = 1,
-        RowCount = 2,
+        RowCount = 1,
         AutoSize = true,
     };
 
@@ -105,7 +105,7 @@ public sealed class MainForm : Form
     private readonly RadioButton _planModeCs = new() { AutoSize = true };
     private readonly TableLayoutPanel _planCsGrid = new()
     {
-        Dock = DockStyle.Fill,
+        Dock = DockStyle.Top,
         ColumnCount = 4,
         RowCount = CurveShaperConfig.TierCount + 1,
         AutoSize = true,
@@ -116,10 +116,6 @@ public sealed class MainForm : Form
 
     private readonly Label _planSpecCaption = Caption();
     private readonly TextBox _planSpecBox = new() { Dock = DockStyle.Fill };
-    private readonly Label _planFMaxCaption = Caption();
-    private readonly TextBox _planFMaxBox = new() { Dock = DockStyle.Fill };
-    private readonly Label _planIntelVoltageCaption = Caption();
-    private readonly TextBox _planIntelVoltageBox = new() { Dock = DockStyle.Fill };
 
     // 场景
     private readonly DataGridView _scenesGrid = NewGrid(60, 25, 60, 25, 25, 80);
@@ -148,7 +144,6 @@ public sealed class MainForm : Form
     // 调校与账本
     private readonly Label _tuningSummaryLabel = new() { AutoSize = true, Dock = DockStyle.Fill };
     private readonly Label _intelSummaryLabel = new() { AutoSize = true, Dock = DockStyle.Fill };
-    private readonly DataGridView _coresGrid = NewGrid(40, 60);
     private readonly DataGridView _ledgerGrid = NewGrid(60, 40, 40, 120, 80);
 
     // 直写硬件（路径 A）：写的是硬件当前值，不建方案。
@@ -171,7 +166,22 @@ public sealed class MainForm : Form
     private readonly TextBox _directIntelCacheBox = new() { Width = 70 };
     private readonly TextBox _directIntelTurboBox = new() { Width = 260 };
     private readonly Button _directIntelApplyButton = new() { AutoSize = true };
-    private readonly Button _planFromHardwareButton = new() { AutoSize = true };
+    private readonly Label _directIntelHint = new() { AutoSize = true, Dock = DockStyle.Fill };
+
+    // 运行时 OC（RSMU 0x5D/0x5F/0x61/0x5B）：与 SDT 的 OC 页对齐，不可用时整组置灰而不是消失。
+    private readonly GroupBox _directOcBox = new() { Dock = DockStyle.Top, AutoSize = true };
+    private readonly Label _directCsHint = new() { AutoSize = true, Dock = DockStyle.Fill };
+    private readonly Label _directOcStatusLabel = new() { AutoSize = true, Dock = DockStyle.Fill };
+    private readonly Button _directOcEnableButton = new() { AutoSize = true };
+    private readonly Button _directOcDisableButton = new() { AutoSize = true };
+    private readonly Label _directOcFreqCaption = new() { AutoSize = true };
+    private readonly TextBox _directOcFreqBox = new() { Width = 90 };
+    private readonly Label _directOcVidCaption = new() { AutoSize = true };
+    private readonly TextBox _directOcVidBox = new() { Width = 90 };
+    private readonly Label _directOcScalarCaption = new() { AutoSize = true };
+    private readonly TextBox _directOcScalarBox = new() { Width = 90 };
+    private readonly Button _directOcApplyButton = new() { AutoSize = true };
+    private readonly Button _saveToPlanButton = new() { AutoSize = true };
 
     /// <summary>上一次由回读灌进 FMax 输入框的文本，用来判断用户是否已经手动改过。</summary>
     private string _lastDirectFMaxText = string.Empty;
@@ -463,34 +473,20 @@ public sealed class MainForm : Form
         _cancelPlanButton = new Button { AutoSize = true };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        buttons.Controls.AddRange([_applyPlanButton, _revertPlanButton, _deletePlanButton, _togglePlanFormButton]);
+        buttons.Controls.AddRange([_applyPlanButton, _revertPlanButton, _deletePlanButton, _togglePlanFormButton, _saveToPlanButton]);
 
-        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 10, AutoSize = true };
+        // 方案浮层只负责「起名/覆盖」：参数不在这里填，全部来自左侧唯一的面板。
+        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, AutoSize = true };
         form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddRow(form, 0, _planKindCaption, _planKindCombo);
-
-        // 调校方式：CO 与 CS 互斥，用一对单选切换，同一位置只显示对应那一行。
-        _planModeCo.Text = "CO";
-        _planModeCs.Text = "CS";
-        _planModeCo.Checked = true;
-        var modeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-        modeRow.Controls.AddRange([_planModeCo, _planModeCs]);
-        form.Controls.Add(modeRow, 1, 1);
-
-        AddRow(form, 2, _planIdCaption, _planIdBox);
-        AddRow(form, 3, _planNameCaption, _planNameBox);
-        AddRow(form, 4, _planSpecCaption, _planSpecBox);
-        BuildCoGrid();
-        form.Controls.Add(_planCoPanel, 1, 5);
-        BuildCurveShaperGrid();
-        form.Controls.Add(_planCsGrid, 1, 6);
-        AddRow(form, 7, _planFMaxCaption, _planFMaxBox);
-        AddRow(form, 8, _planIntelVoltageCaption, _planIntelVoltageBox);
+        AddRow(form, 1, _planIdCaption, _planIdBox);
+        AddRow(form, 2, _planNameCaption, _planNameBox);
+        AddRow(form, 3, _planSpecCaption, _planSpecBox);
         form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var formButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        formButtons.Controls.AddRange([_savePlanButton, _cancelPlanButton, _planFromHardwareButton]);
-        form.Controls.Add(formButtons, 1, 9);
+        formButtons.Controls.AddRange([_savePlanButton, _cancelPlanButton]);
+        form.Controls.Add(formButtons, 1, 4);
         _planFormBox.Controls.Add(form);
         _planForm.Controls.Add(_planFormBox);
 
@@ -567,14 +563,10 @@ public sealed class MainForm : Form
         summaries.Controls.Add(_intelSummaryLabel, 0, 1);
         _tuningBox.Controls.Add(summaries);
 
-        _coresBox.Controls.Add(_coresGrid);
         _ledgerBox.Controls.Add(_ledgerGrid);
 
-        // 左区 = 直接读写当前硬件。可编辑网格 + 工具条，不经过方案。
-        _coresGrid.ReadOnly = false;
-        _coresGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
-        _coresGrid.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
-
+        // 左区 = 唯一的参数面板。CO / CS / FMax / OC / Intel 全在这里，
+        // 方案浮层只用来起名或覆盖，不再重复一套参数控件。
         var directToolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
         directToolbar.Controls.AddRange([
             _directMinusButton,
@@ -585,10 +577,20 @@ public sealed class MainForm : Form
             _directResetButton,
         ]);
 
+        // 调校方式：CO 与 CS 互斥，单选切换，同一时刻只显示对应那一块。
+        _planModeCo.Text = "CO";
+        _planModeCs.Text = "CS";
+        _planModeCo.Checked = true;
+        var modeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        modeRow.Controls.AddRange([_planModeCo, _planModeCs]);
+
+        BuildCoGrid();
+        BuildCurveShaperGrid();
+
         var fmaxRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         fmaxRow.Controls.AddRange([_directFMaxCaption, _directFMaxBox, _directFMaxApplyButton]);
 
-        var intelRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, AutoSize = true };
+        var intelRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, AutoSize = true };
         intelRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         intelRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddRow(intelRows, 0, _directIntelCoreCaption, _directIntelCoreBox);
@@ -596,21 +598,50 @@ public sealed class MainForm : Form
         AddRow(intelRows, 2, _directIntelCacheCaption, _directIntelCacheBox);
         AddRow(intelRows, 3, _directIntelTurboCaption, _directIntelTurboBox);
         intelRows.Controls.Add(_directIntelApplyButton, 1, 4);
+        intelRows.Controls.Add(_directIntelHint, 1, 5);
         _directIntelBox.Controls.Add(intelRows);
-        _directIntelBox.Visible = false;
 
-        var directRoot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        var ocRows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, AutoSize = true };
+        ocRows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        ocRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var ocModeRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        ocModeRow.Controls.AddRange([_directOcEnableButton, _directOcDisableButton]);
+        ocRows.Controls.Add(ocModeRow, 1, 0);
+        AddRow(ocRows, 1, _directOcFreqCaption, _directOcFreqBox);
+        AddRow(ocRows, 2, _directOcVidCaption, _directOcVidBox);
+        AddRow(ocRows, 3, _directOcScalarCaption, _directOcScalarBox);
+        ocRows.Controls.Add(_directOcApplyButton, 1, 4);
+        _directOcBox.Controls.Add(ocRows);
+        _directOcBox.Controls.Add(_directOcStatusLabel);
+
+        var directRoot = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 8,
+        };
         directRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var row = 0; row < 7; row++)
+        {
+            directRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
+
         directRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         directRoot.Controls.Add(directToolbar, 0, 0);
-        directRoot.Controls.Add(fmaxRow, 0, 1);
-        directRoot.Controls.Add(_directIntelBox, 0, 2);
-        directRoot.Controls.Add(_coresGrid, 0, 3);
+        directRoot.Controls.Add(modeRow, 0, 1);
+        directRoot.Controls.Add(_planCoPanel, 0, 2);
+        var csBox = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2 };
+        csBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        csBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        csBox.Controls.Add(_directCsHint, 0, 0);
+        csBox.Controls.Add(_planCsGrid, 0, 1);
+        directRoot.Controls.Add(csBox, 0, 3);
+        directRoot.Controls.Add(fmaxRow, 0, 4);
+        directRoot.Controls.Add(_directOcBox, 0, 5);
+        directRoot.Controls.Add(_directIntelBox, 0, 6);
 
-        // _coresBox 原先把网格直接 Dock 进去，改成上面这条纵向布局。
         _coresBox.Controls.Clear();
         _coresBox.Controls.Add(directRoot);
 
@@ -1014,22 +1045,14 @@ public sealed class MainForm : Form
             _directIntelGtBox.Text,
             _directIntelCacheBox.Text,
             _directIntelTurboBox.Text);
-        _planFromHardwareButton.Click += (_, _) => _vm.FillPlanFormFromHardware();
+        _directOcEnableButton.Click += async (_, _) => await _vm.ApplyDirectOcAsync(
+            true, _directOcFreqBox.Text, _directOcVidBox.Text, _directOcScalarBox.Text);
+        _directOcDisableButton.Click += async (_, _) => await _vm.ApplyDirectOcAsync(
+            false, string.Empty, string.Empty, string.Empty);
+        _directOcApplyButton.Click += async (_, _) => await _vm.ApplyDirectOcAsync(
+            null, _directOcFreqBox.Text, _directOcVidBox.Text, _directOcScalarBox.Text);
+        _saveToPlanButton.Click += async (_, _) => await _vm.SaveToSelectedPlanAsync();
         _vm.PlanCoreOffsetsChanged += (_, _) => SyncPlanForm();
-
-        _coresGrid.CellEndEdit += (_, e) =>
-        {
-            if (_syncing)
-            {
-                return;
-            }
-
-            var text = _coresGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString();
-            var value = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
-                ? Math.Clamp(parsed, CurveOptimizerBounds.L2MinOffset, CurveOptimizerBounds.L2MaxOffset)
-                : 0;
-            _coresGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value = value.ToString(CultureInfo.InvariantCulture);
-        };
 
         Bind(_refreshModulesButton, _vm.RefreshModulesCommand);
         BindWithConfirm(_enableModuleButton, _vm.EnableModuleCommand, () => string.Format(_catalog["modules.confirm_enable"], _vm.SelectedModule?.Name ?? string.Empty));
@@ -1092,8 +1115,9 @@ public sealed class MainForm : Form
             _vm.IsCurveShaperMode = true;
             SyncPlanForm();
         };
-        _planFMaxBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanFMax = _planFMaxBox.Text; } };
-        _planIntelVoltageBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanIntelVoltage = _planIntelVoltageBox.Text; } };
+        // 左侧面板是方案参数的唯一来源：FMax 与 Intel 核心电压直接进方案表单状态。
+        _directFMaxBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanFMax = _directFMaxBox.Text; } };
+        _directIntelCoreBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewPlanIntelVoltage = _directIntelCoreBox.Text; } };
 
         _sceneIdBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewSceneId = _sceneIdBox.Text; } };
         _sceneNameBox.TextChanged += (_, _) => { if (!_syncing) { _vm.NewSceneName = _sceneNameBox.Text; } };
@@ -1183,8 +1207,6 @@ public sealed class MainForm : Form
         Register(_planNameCaption, "plans.name");
         Register(_planKindCaption, "plans.kind");
         Register(_planSpecCaption, "plans.spec");
-        Register(_planFMaxCaption, "plans.fmax");
-        Register(_planIntelVoltageCaption, "plans.intel_voltage");
         Register(_planFormBox, "plans.create");
 
         Register(_activateSceneButton, "scenes.activate");
@@ -1223,7 +1245,14 @@ public sealed class MainForm : Form
         Register(_directIntelCacheCaption, "tuning.direct.intel_cache");
         Register(_directIntelTurboCaption, "tuning.direct.intel_turbo");
         Register(_directIntelApplyButton, "tuning.direct.intel_apply");
-        Register(_planFromHardwareButton, "plans.from_hardware");
+        Register(_directOcBox, "tuning.direct.oc_title");
+        Register(_directOcEnableButton, "tuning.direct.oc_enable");
+        Register(_directOcDisableButton, "tuning.direct.oc_disable");
+        Register(_directOcFreqCaption, "tuning.direct.oc_freq");
+        Register(_directOcVidCaption, "tuning.direct.oc_vid");
+        Register(_directOcScalarCaption, "tuning.direct.oc_scalar");
+        Register(_directOcApplyButton, "tuning.direct.oc_apply");
+        Register(_saveToPlanButton, "plans.save_to_plan");
 
         Register(_processListBox, "process.title");
         Register(_maskBox, "process.mask_title");
@@ -1281,7 +1310,6 @@ public sealed class MainForm : Form
         AddHeaders(_historyGrid, "monitor.history.time", "monitor.history.cpu", "monitor.history.memory", "monitor.history.processes", "monitor.history.temp", "monitor.history.power");
         AddHeaders(_plansGrid, "plans.kind", "plans.name", "plans.caption", "plans.state");
         AddHeaders(_scenesGrid, "scenes.name", "scenes.priority", "scenes.target", "scenes.enabled", "scenes.active", "scenes.outcome");
-        AddHeaders(_coresGrid, "tuning.core", "tuning.offset");
         AddHeaders(_ledgerGrid, "ledger.target", "ledger.owner", "ledger.status", "ledger.values", "ledger.failure");
         AddHeaders(_modulesGrid, "modules.id", "modules.name", "modules.state", "modules.optional", "modules.enabled", "modules.capabilities", "modules.detail");
         AddHeaders(_powerSchemesGrid, "power.scheme.name", "power.scheme.guid", "power.scheme.active", "power.scheme.builtin", "power.scheme.visible");
@@ -1423,7 +1451,7 @@ public sealed class MainForm : Form
                 break;
             case nameof(MainViewModel.DoctorSummary):
                 _doctorSummaryLabel.Text = _vm.DoctorSummary;
-        _planFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
+
         _baselineSummaryLabel.Text = _vm.BaselineSummary;
         _baselineTdcBox.Text = _vm.BaselineTdcInput;
         _baselineEdcBox.Text = _vm.BaselineEdcInput;
@@ -1433,7 +1461,7 @@ public sealed class MainForm : Form
                 UpdatePlanFormVisibility();
                 break;
             case nameof(MainViewModel.FMaxRangeHint):
-                _planFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
+                _directFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
                 _directFMaxBox.PlaceholderText = _vm.FMaxRangeHint;
                 break;
             case nameof(MainViewModel.FMaxCurrentMhz):
@@ -1539,20 +1567,8 @@ public sealed class MainForm : Form
     /// </summary>
     private void BuildCoGrid()
     {
-        _planCoPanel.Controls.Add(_planCoGroups, 0, 1);
-
-        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
-        var allMinus = new Button { AutoSize = true };
-        var allPlus = new Button { AutoSize = true };
-        var allZero = new Button { AutoSize = true };
-        Register(allMinus, "plans.co_all_minus");
-        Register(allPlus, "plans.co_all_plus");
-        Register(allZero, "plans.co_all_zero");
-        allMinus.Click += (_, _) => { _vm.AdjustPlanCoreOffsets(-1); SyncPlanForm(); };
-        allPlus.Click += (_, _) => { _vm.AdjustPlanCoreOffsets(1); SyncPlanForm(); };
-        allZero.Click += (_, _) => { _vm.ZeroPlanCoreOffsets(); SyncPlanForm(); };
-        buttons.Controls.AddRange([allMinus, allPlus, allZero]);
-        _planCoPanel.Controls.Add(buttons, 0, 0);
+        // 工具条已经在左侧面板顶部，这里只放按 CCD 分组的逐核输入。
+        _planCoPanel.Controls.Add(_planCoGroups, 0, 0);
     }
 
     /// <summary>按最新拓扑重建 CO 分组（刷新后调用）。</summary>
@@ -1649,27 +1665,22 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// FMax / Intel 电压 / Curve Shaper 只属于 CPU 调校方案；CO 与 CS 互斥，只显示当前选中的那一行。
+    /// CO 与 CS 互斥：左侧面板只显示当前选中的那一侧。方案浮层里只剩通用字段（id/名称/规格）。
     /// </summary>
     private void UpdatePlanFormVisibility()
     {
+        var cs = _vm.IsCurveShaperMode;
+
+        _planCoPanel.Visible = !cs;
+        _planCsGrid.Visible = cs;
+
+        _planModeCo.Enabled = true;
+        _planModeCs.Enabled = _vm.CurveShaperSupported;
+        _planCsGrid.Enabled = cs && _vm.CurveShaperSupported;
+
         var cpu = string.Equals(_vm.NewPlanKind, "cpuTuning", StringComparison.Ordinal);
-        var cs = cpu && _vm.IsCurveShaperMode;
-
-        _planFMaxCaption.Visible = cpu;
-        _planFMaxBox.Visible = cpu;
-        _planIntelVoltageCaption.Visible = cpu;
-        _planIntelVoltageBox.Visible = cpu;
-
-        // CO 网格与 CS 网格互斥：只显示当前选中的那一侧；文本输入只留给电源/调度方案。
-        _planCoPanel.Visible = cpu && !cs;
         _planSpecCaption.Visible = !cpu;
         _planSpecBox.Visible = !cpu;
-
-        _planModeCo.Enabled = cpu;
-        _planModeCs.Enabled = cpu && _vm.CurveShaperSupported;
-        _planCsGrid.Visible = cs;
-        _planCsGrid.Enabled = cs && _vm.CurveShaperSupported;
 
         if (_planForm.Visible)
         {
@@ -1690,8 +1701,6 @@ public sealed class MainForm : Form
             if (_planIdBox.Text != _vm.NewPlanId) { _planIdBox.Text = _vm.NewPlanId; }
             if (_planNameBox.Text != _vm.NewPlanName) { _planNameBox.Text = _vm.NewPlanName; }
             if (_planSpecBox.Text != _vm.NewPlanSpec) { _planSpecBox.Text = _vm.NewPlanSpec; }
-            if (_planFMaxBox.Text != _vm.NewPlanFMax) { _planFMaxBox.Text = _vm.NewPlanFMax; }
-            if (_planIntelVoltageBox.Text != _vm.NewPlanIntelVoltage) { _planIntelVoltageBox.Text = _vm.NewPlanIntelVoltage; }
 
             var csMode = _vm.IsCurveShaperMode;
             if (_planModeCs.Checked != csMode) { _planModeCs.Checked = csMode; }
@@ -1930,59 +1939,30 @@ public sealed class MainForm : Form
     /// <summary>工具条：全部 -1 / +1 / 归零。只改界面上的待写值，不碰硬件。</summary>
     private void ShiftDirectOffsets(int? delta)
     {
-        _syncing = true;
-        try
+        if (delta is { } step)
         {
-            foreach (DataGridViewRow row in _coresGrid.Rows)
-            {
-                if (row.IsNewRow)
-                {
-                    continue;
-                }
+            _vm.AdjustPlanCoreOffsets(step);
+        }
+        else
+        {
+            _vm.ZeroPlanCoreOffsets();
+        }
 
-                var current = int.TryParse(
-                    row.Cells[1].Value?.ToString(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var parsed)
-                    ? parsed
-                    : 0;
-                var next = delta is { } step
-                    ? Math.Clamp(current + step, CurveOptimizerBounds.L2MinOffset, CurveOptimizerBounds.L2MaxOffset)
-                    : 0;
-                row.Cells[1].Value = next.ToString(CultureInfo.InvariantCulture);
-            }
-        }
-        finally
-        {
-            _syncing = false;
-        }
+        SyncPlanForm();
     }
 
-    /// <summary>把可编辑网格里的值收集成请求。行序与 CoreOffsets 一致，避免核号错位。</summary>
+    /// <summary>把左侧面板里的值收集成请求。核号来自回读，避免顺序错位。</summary>
     private IReadOnlyList<CoreOffsetDto> CollectDirectOffsets()
     {
-        var list = new List<CoreOffsetDto>(_coresGrid.Rows.Count);
-        foreach (DataGridViewRow row in _coresGrid.Rows)
+        var list = new List<CoreOffsetDto>(_vm.CoreOffsets.Count);
+        foreach (var core in _vm.CoreOffsets)
         {
-            if (row.IsNewRow || row.Index >= _vm.CoreOffsets.Count)
-            {
-                continue;
-            }
-
-            if (!int.TryParse(
-                    row.Cells[1].Value?.ToString(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var offset))
-            {
-                continue;
-            }
-
-            var core = _vm.CoreOffsets[row.Index];
             list.Add(new CoreOffsetDto(
                 core.Core,
-                Math.Clamp(offset, CurveOptimizerBounds.L2MinOffset, CurveOptimizerBounds.L2MaxOffset),
+                Math.Clamp(
+                    _vm.PlanCoreOffset(core.Core),
+                    CurveOptimizerBounds.L2MinOffset,
+                    CurveOptimizerBounds.L2MaxOffset),
                 core.Ccd));
         }
 
@@ -1994,16 +1974,16 @@ public sealed class MainForm : Form
         _syncing = true;
         try
         {
-            _coresGrid.Rows.Clear();
-            foreach (var core in _vm.CoreOffsets)
-            {
-                _coresGrid.Rows.Add(core.Label, core.ValueText);
-            }
+            RebuildCoGroups();
+            SyncPlanForm();
 
-            _coresGrid.ClearSelection();
+            // 同平台不支持的功能只置灰、不隐藏：Intel 组始终可见，AMD 上禁用并显示原因。
+            _directIntelBox.Enabled = _vm.IsIntelAvailable;
+            _directIntelHint.Text = _vm.IntelAvailabilityHint;
+            _directCsHint.Text = _vm.CurveShaperHint;
+            _directOcBox.Enabled = _vm.IsOcSupported;
+            _directOcStatusLabel.Text = _vm.OcStatusText;
 
-            // Intel 输入组只在 Intel 通道可用时出现；本机 AMD 恒为隐藏。
-            _directIntelBox.Visible = _vm.IsIntelAvailable;
             if (_directFMaxBox.Text.Length == 0 || _directFMaxBox.Text == _lastDirectFMaxText)
             {
                 _directFMaxBox.Text = _vm.FMaxCurrentText;

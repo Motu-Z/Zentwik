@@ -375,6 +375,46 @@ internal sealed class AgentSession : IAsyncDisposable
                 return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.IntelWriteResultDto));
             }
 
+            case Ops.OcProbe:
+            {
+                // 不缓存：BIOS 里开关 OC 后能力位会变，每次问硬件。
+                OcProbeDto ocDto;
+                if (_server.Tuning is not IAmdOcProvider ocProvider)
+                {
+                    ocDto = new OcProbeDto(false, 0, "当前调校通道不支持运行时 OC。");
+                }
+                else if (ocProvider.TryProbeOc(out var rawCaps, out var ocError))
+                {
+                    var caps = (OcCapability)rawCaps;
+                    var items = new List<string>();
+                    if (caps.HasFlag(OcCapability.PboAvailable)) items.Add("PBO");
+                    if (caps.HasFlag(OcCapability.PowerLimitsAvailable)) items.Add("功耗墙");
+                    if (caps.HasFlag(OcCapability.GfxOverclockingAvailable)) items.Add("核显超频");
+
+                    // OverclockingEnabled=0 是固件给出的「运行时不允许超频」，
+                    // 与 Curve Shaper 返回 0xFD 是同一个根因（BIOS/APCB 门控），必须在提示里说清。
+                    ocDto = new OcProbeDto(
+                        caps.HasFlag(OcCapability.OverclockingEnabled),
+                        rawCaps,
+                        caps.HasFlag(OcCapability.OverclockingEnabled)
+                            ? $"SMU 报告运行时允许超频（0x{rawCaps:X}）{(items.Count == 0 ? string.Empty : "：" + string.Join(" / ", items))}。"
+                            : $"SMU 能力位 0x{rawCaps:X}，OverclockingEnabled=0：运行时 OC 被固件关闭，需在 BIOS 中启用{(items.Count == 0 ? string.Empty : $"（仍报告 {string.Join(" / ", items)}）")}。");
+                }
+                else
+                {
+                    ocDto = new OcProbeDto(false, 0, ocError ?? "OC 能力探测失败。");
+                }
+
+                return Ok(request, JsonSerializer.SerializeToElement(ocDto, ZentwikJson.Default.OcProbeDto));
+            }
+
+            case Ops.OcWrite:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.OcWriteRequest);
+                var result = await _server.Plans.WriteOcOnceAsync(body, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.OcWriteResultDto));
+            }
+
             case Ops.ProcessList:
             {
                 // 载荷可选：不传就只查账本内的 PID，不把「没选中任何行」当成请求错误。

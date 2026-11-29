@@ -285,5 +285,22 @@
   "notice.direct.failed": "写入失败：{0}",
   "notice.direct.no_cores": "读不到核心列表，未写入。",
   "notice.direct.nothing": "没有填写任何要写入的项。",
-  "error.direct.intel_integer": "Intel 输入必须是整数，倍频用逗号分隔。"
+  "error.direct.intel_integer": "Intel 输入必须是整数，倍频用逗号分隔。",
+  "tuning.direct.oc_title": "运行时 OC（RSMU）",
+  "tuning.direct.oc_enable": "开启 OC",
+  "tuning.direct.oc_disable": "关闭 OC",
+  "tuning.direct.oc_freq": "全核频率 (MHz)",
+  "tuning.direct.oc_vid": "CPU 电压 (mV)",
+  "tuning.direct.oc_scalar": "PBO Scalar（100 = 1.00×）",
+  "tuning.direct.oc_apply": "应用 OC",
+  "tuning.oc.unavailable": "运行时 OC 不可用：该机型需在 BIOS 中启用 OC，运行时不可写。",
+  "tuning.intel.not_supported": "当前处理器不是 Intel，该组不可用。",
+  "tuning.intel.driver": "Intel MSR 驱动不可用。",
+  "tuning.intel.module": "缺少 Intel PawnIO 模块。",
+  "tuning.intel.privilege": "需要管理员权限才能访问 Intel MSR。",
+  "tuning.intel.unavailable": "Intel 调校通道当前不可用。",
+  "plans.save_to_plan": "保存到方案",
+  "error.plan.select_tuning": "请先在列表里选中一个 CPU 调校方案。",
+  "notice.plan.overwritten": "已用当前面板的值覆盖方案「{0}」（修订 {1}）。",
+  "notice.direct.oc_applied": "OC 命令已被 SMU 接受。"
 }

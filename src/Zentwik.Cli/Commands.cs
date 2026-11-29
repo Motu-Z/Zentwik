@@ -32,6 +32,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "powerlimit" => await PowerLimitAsync(ct),
             "fmax" => await FMaxAsync(ct),
             "cs" => await CurveShaperAsync(ct),
+            "oc" => await OcAsync(ct),
             "process" => await ProcessAsync(ct),
             "settings" => await SettingsAsync(ct),
             "doctor" => await DoctorAsync(ct),
@@ -283,6 +284,28 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return snapshot.Availability == "available" ? ExitCodes.Ok : ExitCodes.Unavailable;
+    }
+
+    /// <summary>只读探测运行时 OC 能力（RSMU 0x6F）。不发任何写入命令。</summary>
+    private async Task<int> OcAsync(CancellationToken ct)
+    {
+        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : "probe";
+        if (sub is not "probe")
+        {
+            throw new CliUsageException("用法：zentwik oc probe");
+        }
+
+        args.EnsureOnly("--pipe");
+        var probe = await connection.ProbeOcAsync(ct);
+        output.JsonValue(probe, ZentwikJson.Default.OcProbeDto);
+        if (!output.Json)
+        {
+            Console.WriteLine($"supported   {probe.Supported}");
+            Console.WriteLine($"caps        0x{probe.RawCaps:X}");
+            Console.WriteLine($"detail      {probe.Detail}");
+        }
+
+        return probe.Supported ? ExitCodes.Ok : ExitCodes.Unavailable;
     }
 
     private async Task<int> CurveShaperAsync(CancellationToken ct)

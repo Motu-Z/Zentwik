@@ -6,7 +6,7 @@ using Zentwik.Platform.Windows;
 namespace Zentwik.Platform.Fakes;
 
 /// <summary>仅用于开发与测试：不接触硬件，所有结果必须标记为模拟。</summary>
-public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, ICurveShaperProvider, IAmdAllCoreCoProvider
+public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvider, ICpuCcdTopologyProvider, ICurveShaperProvider, IAmdAllCoreCoProvider, IAmdOcProvider
 {
     private readonly Dictionary<int, int> _offsets = new();
     private readonly Dictionary<int, int> _coreCcds = new();
@@ -245,6 +245,158 @@ public sealed class FakeCpuTuningProvider : ICpuTuningProvider, IFMaxTuningProvi
 
     public void Dispose()
     {
+    }
+
+    // ------------------------------------------------------------ 运行时 OC（模拟）
+
+    /// <summary>0x6F 返回的能力位，默认「可超频 + PBO + 功耗墙」（0x7）。</summary>
+    public uint OcCapsRaw { get; set; } = 0x7;
+
+    /// <summary>0x6F 通道是否可用；false 时模拟「平台没有 OC 消息表」。</summary>
+    public bool OcChannelAvailable { get; set; } = true;
+
+    /// <summary>模拟固件接受写入但不生效（OC 被 BIOS 锁），用于验证「无回读不得写已生效」。</summary>
+    public bool IgnoreOcWrites { get; set; }
+
+    public bool OcModeEnabled { get; private set; }
+
+    public int? OcAllCoreMhz { get; private set; }
+
+    public int? OcCpuMillivolts { get; private set; }
+
+    public int PboScalar { get; set; } = 100;
+
+    public bool TryProbeOc(out uint rawCaps, out string? error)
+    {
+        rawCaps = 0;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        rawCaps = OcCapsRaw;
+        error = null;
+        return true;
+    }
+
+    public bool TrySetOcMode(bool enabled, out string? error)
+    {
+        error = null;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        if (!IgnoreOcWrites)
+        {
+            OcModeEnabled = enabled;
+        }
+
+        return true;
+    }
+
+    public bool TrySetAllCoreFrequency(int mhz, out string? error)
+    {
+        error = null;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        if (mhz is < 400 or > 8000)
+        {
+            error = $"全核频率 {mhz} MHz 超出输入范围。";
+            return false;
+        }
+
+        if (!IgnoreOcWrites)
+        {
+            OcAllCoreMhz = mhz;
+        }
+
+        return true;
+    }
+
+    public bool TrySetPerCoreFrequency(uint coreMask, int mhz, out string? error)
+    {
+        error = null;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        if (mhz is < 400 or > 8000)
+        {
+            error = $"单核频率 {mhz} MHz 超出输入范围。";
+            return false;
+        }
+
+        if (!IgnoreOcWrites)
+        {
+            OcAllCoreMhz = mhz;
+        }
+
+        return true;
+    }
+
+    public bool TrySetCpuVid(int millivolts, out string? error)
+    {
+        error = null;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        if (millivolts is < 500 or > 1500)
+        {
+            error = $"CPU 电压 {millivolts} mV 超出输入范围。";
+            return false;
+        }
+
+        if (!IgnoreOcWrites)
+        {
+            OcCpuMillivolts = millivolts;
+        }
+
+        return true;
+    }
+
+    public bool TryReadPboScalar(out int scalar, out string? error)
+    {
+        scalar = PboScalar;
+        error = null;
+        return true;
+    }
+
+    public bool TrySetPboScalar(int scalar, out string? error)
+    {
+        error = null;
+        if (!OcChannelAvailable)
+        {
+            error = "模拟平台没有运行时 OC 消息表。";
+            return false;
+        }
+
+        if (scalar is < 100 or > 1000)
+        {
+            error = $"PBO Scalar {scalar} 超出输入范围。";
+            return false;
+        }
+
+        if (IgnoreOcWrites)
+        {
+            // 模拟「写了但回读不变」：与真实提供者的回读校验一致，直接判失败。
+            error = $"PBO Scalar 回读 {PboScalar}，与写入 {scalar} 不一致。";
+            return false;
+        }
+
+        PboScalar = scalar;
+        return true;
     }
 }
 

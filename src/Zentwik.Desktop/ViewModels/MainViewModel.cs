@@ -33,6 +33,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private string _hardwareSummary = "—";
     private string _tuningSummary = "—";
     private string _intelTuningSummary = "—";
+    private string _intelAvailabilityHint = string.Empty;
+    private bool _isOcSupported;
+    private string _ocStatusText = "未探测。";
     private int? _fMaxCurrentMhz;
     private bool _isIntelAvailable;
     private string _powerLimitsSummary = "—";
@@ -596,6 +599,27 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         private set => Set(ref _isIntelAvailable, value);
     }
 
+    /// <summary>Intel 组置灰时显示的原因。不可用不等于隐藏，界面必须告诉用户为什么不能改。</summary>
+    public string IntelAvailabilityHint
+    {
+        get => _intelAvailabilityHint;
+        private set => Set(ref _intelAvailabilityHint, value);
+    }
+
+    /// <summary>运行时 OC（RSMU 0x6F）是否可用。不可用时整组置灰，但仍显示。</summary>
+    public bool IsOcSupported
+    {
+        get => _isOcSupported;
+        private set => Set(ref _isOcSupported, value);
+    }
+
+    /// <summary>OC 能力位摘要或不可用原因，直接显示在 OC 组里。</summary>
+    public string OcStatusText
+    {
+        get => _ocStatusText;
+        private set => Set(ref _ocStatusText, value);
+    }
+
     /// <summary>把逐核 CO 直接写到硬件。值由视图从可编辑网格收集，写后按回读刷新界面。</summary>
     public async Task ApplyDirectCoAsync(IReadOnlyList<CoreOffsetDto> cores)
     {
@@ -819,8 +843,20 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         private set => Set(ref _curveShaperValues, value);
     }
 
-    /// <summary>方案表单里某个物理核的 CO 输入值；未填过就是 0。</summary>
-    public int PlanCoreOffset(int core) => _planCoreOffsets.TryGetValue(core, out var value) ? value : 0;
+    /// <summary>
+    /// 左侧调校面板里某个物理核的 CO 输入值。没被用户改过时回退到硬件回读值，
+    /// 这样面板打开就是当前硬件状态，改了才成为「待写入/待保存」的覆写。
+    /// </summary>
+    public int PlanCoreOffset(int core)
+    {
+        if (_planCoreOffsets.TryGetValue(core, out var value))
+        {
+            return value;
+        }
+
+        var row = CoreOffsets.FirstOrDefault(item => item.Core == core);
+        return row?.Offset ?? 0;
+    }
 
     public void SetPlanCoreOffset(int core, int value)
     {
@@ -830,7 +866,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         _planCoreTouched = true;
-        if (value == 0)
+
+        // 改回与硬件一致的值就不算覆写，去掉覆写项，刷新后能继续跟随回读。
+        var row = CoreOffsets.FirstOrDefault(item => item.Core == core);
+        if (row is not null && row.Offset == value)
         {
             _planCoreOffsets.Remove(core);
             return;
@@ -853,7 +892,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public void ZeroPlanCoreOffsets()
     {
         _planCoreTouched = true;
-        _planCoreOffsets.Clear();
+        foreach (var row in CoreOffsets)
+        {
+            SetPlanCoreOffset(row.Core, 0);
+        }
     }
 
     public void SetCurveShaperValue(int tier, int band, int value)
@@ -1069,6 +1111,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         // 顺手取一次 FMax 窗口与 Curve Shaper 支持情况（服务端按会话缓存），只用于表单提示，失败静默。
         await LoadFMaxRangeHintAsync(connection, ct).ConfigureAwait(false);
         await LoadCurveShaperSupportAsync(connection, ct).ConfigureAwait(false);
+        var ocProbe = await LoadOcSupportAsync(connection, ct).ConfigureAwait(false);
 
         _ui.Post(_ =>
         {
@@ -1081,6 +1124,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             Replace(TuningPlans, plans.Where(static p => p.Kind == PlanKind.CpuTuning).Select(BuildPlanRow));
             FMaxCurrentMhz = amdTuning.FMaxMhz;
             IsIntelAvailable = string.Equals(intelTuning.Availability, "available", StringComparison.Ordinal);
+            IntelAvailabilityHint = IsIntelAvailable ? string.Empty : IntelHintFor(intelTuning);
+            IsOcSupported = ocProbe.Supported;
+            OcStatusText = ocProbe.Supported
+                ? ocProbe.Detail ?? string.Empty
+                : ocProbe.Detail ?? T("tuning.oc.unavailable");
             Replace(Scenes, scenes.Select(BuildSceneRow));
             Replace(CoreOffsets, amdTuning.Cores.Select(static c => new CoreOffsetRow(c.Core, c.Offset, c.Ccd)));
             Replace(LedgerEntries, ledger.Select(BuildLedgerRow));
@@ -1374,6 +1422,86 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 CurveShaperSupported = false;
                 CurveShaperHint = string.Empty;
             }, null);
+        }
+    }
+
+    /// <summary>只读探测运行时 OC 能力；旧服务没有该 op 时按不可用处理，不弹错。</summary>
+    private static async Task<OcProbeDto> LoadOcSupportAsync(AgentConnection connection, CancellationToken ct)
+    {
+        try
+        {
+            return await connection.ProbeOcAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            return new OcProbeDto(false, 0, ex.DetailOrMessage());
+        }
+    }
+
+    /// <summary>Intel 通道不可用的原因，按后端快照里的 availability 分类。</summary>
+    private string IntelHintFor(IntelTuningSnapshotDto snapshot) => snapshot.Availability switch
+    {
+        "notSupported" => T("tuning.intel.not_supported"),
+        "driverUnavailable" => T("tuning.intel.driver"),
+        "moduleMissing" => T("tuning.intel.module"),
+        "privilegeMissing" => T("tuning.intel.privilege"),
+        "rejected" => snapshot.Detail ?? T("tuning.intel.unavailable"),
+        _ => snapshot.Detail ?? T("tuning.intel.unavailable"),
+    };
+
+    /// <summary>
+    /// 直接写运行时 OC。除 PBO Scalar 外都没回读，提示里只用「已被 SMU 接受」的措辞。
+    /// </summary>
+    public async Task ApplyDirectOcAsync(bool? ocMode, string allCoreText, string cpuVoltText, string pboScalarText)
+    {
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        int? allMhz = null;
+        int? millivolts = null;
+        int? scalar = null;
+        if (!TryParseOptionalInt(allCoreText, out allMhz)
+            || !TryParseOptionalInt(cpuVoltText, out millivolts)
+            || !TryParseOptionalInt(pboScalarText, out scalar))
+        {
+            ShowNotice(T("error.direct.intel_integer"), isError: true);
+            return;
+        }
+
+        if (ocMode is null && allMhz is null && millivolts is null && scalar is null)
+        {
+            ShowNotice(T("notice.direct.nothing"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var result = await connection
+                .WriteOcAsync(new OcWriteRequest(ocMode, allMhz, null, null, millivolts, scalar), _cts.Token)
+                .ConfigureAwait(false);
+
+            _ui.Post(_ =>
+            {
+                if (result.Success)
+                {
+                    ShowNotice(
+                        result.Accepted.Count == 0
+                            ? T("notice.direct.oc_applied")
+                            : string.Join("；", result.Accepted),
+                        isError: false);
+                }
+                else
+                {
+                    ShowNotice(result.Error ?? T("notice.direct.failed", string.Empty), isError: true);
+                }
+            }, null);
+        }
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
     }
 
@@ -1931,10 +2059,47 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    internal Plan BuildPlanFromForm()
+    /// <summary>
+    /// 「保存到方案」：把左侧面板当前这套值覆盖进选中的 CPU 调校方案，不新建、不改名。
+    /// 与「新建方案」是两个动作：新建要起 id/名称，保存到方案只覆盖参数。
+    /// </summary>
+    public async Task SaveToSelectedPlanAsync()
     {
-        var id = NewPlanId.Trim();
-        var name = NewPlanName.Trim();
+        var connection = _connection;
+        if (connection is null)
+        {
+            return;
+        }
+
+        if (SelectedPlan is not { } selected || string.IsNullOrWhiteSpace(selected.Id))
+        {
+            ShowNotice(T("error.plan.select_tuning"), isError: true);
+            return;
+        }
+
+        if (!string.Equals(selected.Kind, "cpuTuning", StringComparison.Ordinal))
+        {
+            ShowNotice(T("error.plan.select_tuning"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var plan = BuildPlanFromForm(selected.Id, selected.Name);
+            var saved = await connection.SavePlanAsync(plan, _cts.Token).ConfigureAwait(false);
+            await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
+            ShowNotice(T("notice.plan.overwritten", saved.Name, saved.Revision), isError: false);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        {
+            ShowNotice(ex.DetailOrMessage(), isError: true);
+        }
+    }
+
+    internal Plan BuildPlanFromForm(string? idOverride = null, string? nameOverride = null)
+    {
+        var id = (idOverride ?? NewPlanId).Trim();
+        var name = (nameOverride ?? NewPlanName).Trim();
         var spec = NewPlanSpec.Trim();
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
         {
@@ -1977,23 +2142,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 foreach (var row in CoreOffsets)
                 {
                     offsets[row.Core] = PlanCoreOffset(row.Core);
-                }
-
-                if (!_planCoreTouched)
-                {
-                    // 没动过 CO 网格：方案里不带任何 CO，避免覆盖用户 BIOS 里的现有值。
-                    return new CpuTuningPlan
-                    {
-                        Id = id,
-                        Name = name,
-                        FMaxLimitMhz = ParseOptionalPositive(NewPlanFMax, T("plans.fmax"), T("error.plan.fmax_integer")),
-                        IntelVoltageOffsetMillivolts = ParseOptionalInteger(
-                            NewPlanIntelVoltage,
-                            T("plans.intel_voltage"),
-                            T("error.plan.intel_voltage_integer")),
-                        CreatedAt = now,
-                        UpdatedAt = now,
-                    };
                 }
 
                 if (offsets.Count == 0)

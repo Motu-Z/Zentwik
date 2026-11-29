@@ -34,7 +34,7 @@ public sealed class MainFormSmokeTests
             Assert.All(buttons, button => Assert.False(string.IsNullOrWhiteSpace(button.Text)));
 
             var grids = Descendants<DataGridView>(form).ToList();
-            Assert.Equal(13, grids.Count);
+            Assert.Equal(12, grids.Count);
             Assert.All(grids, grid => Assert.True(grid.Columns.Count > 0));
         });
 
