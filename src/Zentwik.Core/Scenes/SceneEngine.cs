@@ -321,7 +321,13 @@ public sealed class SceneEngine
         {
             var boot = _boot.BootTimeUtc;
             var previous = _store.Current.LastBootTimeUtc;
-            await _store.UpdateAsync(document => document with { LastBootTimeUtc = boot }, ct).ConfigureAwait(false);
+
+            // 容差内视为同一次开机：同一次开机内反复起停服务很常见（升级、调试），
+            // 值没变就别把整份状态文件（含账本）重写一遍。
+            if (previous is not { } last || (boot - last).Duration() > BootTolerance)
+            {
+                await _store.UpdateAsync(document => document with { LastBootTimeUtc = boot }, ct).ConfigureAwait(false);
+            }
 
             var orphans = _plans.Entries
                 .Where(static entry => entry.Owner == OwnerKind.Scene
