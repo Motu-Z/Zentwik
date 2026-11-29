@@ -55,6 +55,8 @@ public sealed record LedgerEntry
     public string? Failure { get; init; }
 
     /// <summary>写入时目标进程的创建时间（UTC ticks）。0 表示未知或非进程目标，用于识别 PID 复用。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public long ProcessStartTicks { get; init; }
 }
 

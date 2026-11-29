@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Zentwik.Domain.Power;
 
 namespace Zentwik.Domain.Plans;
@@ -17,6 +18,8 @@ public sealed record CoreTuning
     public int? CcdIndex { get; init; }
 
     // 为 true 时表示显式保持自动/默认，不继承 DefaultOffset 或 CcdOffsets。
+    // false 是默认值，写进 JSON 只是噪音（16 核就是 16 行 "auto": false）。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Auto { get; init; }
 
     // Curve Optimizer 值：有符号整数步进，负值降压，没有物理单位。null 表示未单独指定单核偏移。
@@ -27,6 +30,7 @@ public sealed record CoreTuning
 
 public sealed record CpuTuningPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.CpuTuning;
 
     // 空表示未绑定平台，应用时按探测结果解析。
@@ -123,6 +127,7 @@ public sealed record PowerSettingEntry
 
 public sealed record PowerPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.Power;
 
     // null 表示只覆盖参数、不切换方案。
@@ -148,6 +153,7 @@ public sealed record SchedulingRule
 
 public sealed record SchedulingPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.Scheduling;
 
     public IReadOnlyList<SchedulingRule> Rules { get; init; } = [];
