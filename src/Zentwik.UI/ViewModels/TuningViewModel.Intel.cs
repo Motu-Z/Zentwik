@@ -156,8 +156,9 @@ public sealed partial class IntelRatioItem : ObservableObject
 /// <summary>调校页的 Intel 分支：电压三平面 + 睿频八档。</summary>
 public partial class TuningViewModel
 {
-    public const int IntelVoltageMinimum = -200;
-    public const int IntelVoltageMaximum = 50;
+    // 与 IntelMsrTuningProvider 的输入边界一致（软件输入范围，不是固件限制）。
+    public const int IntelVoltageMinimum = -150;
+    public const int IntelVoltageMaximum = 100;
     public const int IntelVoltageStep = 5;
     public const int IntelRatioMinimum = 8;
     public const int IntelRatioMaximum = 60;
