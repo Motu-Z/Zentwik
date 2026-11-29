@@ -9,6 +9,7 @@ public sealed class DiagnosticLog : IDisposable
     private const long MaxFileBytes = 8 * 1024 * 1024;
     private const int RecentCapacity = 200;
     private const string LevelInfo = "info";
+    private const string LevelDebug = "debug";
 
     /// <summary>info 日志攒够这么多行刷一次盘；崩溃最多丢这么多行，换来不做逐行系统调用。</summary>
     private const int FlushThreshold = 32;
@@ -41,6 +42,13 @@ public sealed class DiagnosticLog : IDisposable
 
     public void Error(string message) => Write("error", message);
 
+    /// <summary>
+    /// 调试级：照常写进日志文件（排查时能翻到），但<b>不进 <see cref="Recent"/> 缓冲</b>，
+    /// 因此不会出现在用户日志页，也不会污染统计与「最近一条异常」。
+    /// 用途是连接生命周期这类实现细节——旧版 Worker 从不记它们，记了就是刷屏。
+    /// </summary>
+    public void Debug(string message) => Write("debug", message, visibleToUi: false);
+
     public IReadOnlyList<LogEntryDto> Recent(int limit) => Recent(limit, null);
 
     public IReadOnlyList<LogEntryDto> RecentErrors(int limit) => Recent(limit, "error");
@@ -56,7 +64,7 @@ public sealed class DiagnosticLog : IDisposable
         }
     }
 
-    private void Write(string level, string message)
+    private void Write(string level, string message, bool visibleToUi = true)
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -73,10 +81,14 @@ public sealed class DiagnosticLog : IDisposable
                 return;
             }
 
-            _recent.Enqueue(new LogEntryDto(timestamp, level, message));
-            while (_recent.Count > RecentCapacity)
+            // 只有用户可见级别进环形缓冲。debug 仍落盘，但不参与日志页、统计与「最近一条异常」。
+            if (visibleToUi)
             {
-                _recent.Dequeue();
+                _recent.Enqueue(new LogEntryDto(timestamp, level, message));
+                while (_recent.Count > RecentCapacity)
+                {
+                    _recent.Dequeue();
+                }
             }
 
             try
@@ -84,9 +96,17 @@ public sealed class DiagnosticLog : IDisposable
                 EnsureWriter();
                 _writer?.WriteLine(line);
 
-                // 警告与错误立即落盘（出问题时最需要它们）；info 攒批再刷。
+                // 警告与错误立即落盘（出问题时最需要它们）；info 与 debug 攒批再刷。
                 // 每行都 Flush 等于每行一次系统调用，高频日志会把磁盘当水管用。
-                if (!string.Equals(level, LevelInfo, StringComparison.Ordinal) || ++_unflushed >= FlushThreshold)
+                bool immediate = !string.Equals(level, LevelInfo, StringComparison.Ordinal)
+                              && !string.Equals(level, LevelDebug, StringComparison.Ordinal);
+
+                if (immediate)
+                {
+                    _writer?.Flush();
+                    _unflushed = 0;
+                }
+                else if (++_unflushed >= FlushThreshold)
                 {
                     _writer?.Flush();
                     _unflushed = 0;
