@@ -138,9 +138,22 @@ public sealed record PowerPlan : Plan
 
 public sealed record SchedulingRule
 {
+    /// <summary>
+    /// 规则身份（32 位无横线 GUID）。删除与更新用的句柄，与「绑哪个进程」解耦。
+    /// null = 旧数据，读取时以进程名当句柄。
+    /// </summary>
+    /// <remarks>
+    /// 只有进程名做键时，用户改了规则里的进程名就会变成「旧名字那条还在、新名字多一条」。
+    /// 旧版为此刻意给每条规则一个 Id（schedules.json 无历史包袱，构造时即生成）。
+    /// </remarks>
+    public string? Id { get; init; }
+
     public required string ProcessMatch { get; init; }
 
     public string? CpuMask { get; init; }
+
+    /// <summary>掩码 Id 快照（CpuMask 的来源）。掩码改名不影响绑定，删除后仍可显示当初绑的是哪套。</summary>
+    public string? MaskId { get; init; }
 
     public string? Priority { get; init; }
 
@@ -149,6 +162,18 @@ public sealed record SchedulingRule
 
     // 进程自行改回设置时是否重新施加。
     public bool Enforce { get; init; } = true;
+
+    /// <summary>
+    /// 该规则是否启用。关掉的规则仍然保留，但不参与下发与持续监控 ——
+    /// 「先存着、暂时不想生效」是旧版就有的用法，不能因为切换存储就丢掉。
+    /// </summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// 规则来源路径。仅用于排障与界面回显，不参与匹配 ——
+    /// 同一程序换安装目录不该要求用户重配一次规则。
+    /// </summary>
+    public string? Path { get; init; }
 }
 
 public sealed record SchedulingPlan : Plan

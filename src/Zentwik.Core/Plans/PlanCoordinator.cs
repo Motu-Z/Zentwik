@@ -597,6 +597,13 @@ public sealed class PlanCoordinator
             {
                 foreach (var rule in schedPlan.Rules)
                 {
+                    // 禁用规则不产生期望目标：遗留接管项会在下面被回退并移除，
+                    // 这正是「关掉规则 = 停止调度并交还控制权」的语义。
+                    if (!rule.Enabled)
+                    {
+                        continue;
+                    }
+
                     foreach (var process in _scheduler.Find(rule.ProcessMatch))
                     {
                         if (rule.CpuMask is not null)
@@ -649,7 +656,7 @@ public sealed class PlanCoordinator
             {
                 foreach (var rule in schedPlan.Rules)
                 {
-                    if (!rule.Enforce)
+                    if (!rule.Enabled || !rule.Enforce)
                     {
                         continue;
                     }
@@ -3041,6 +3048,12 @@ public sealed class PlanCoordinator
 
         foreach (var rule in plan.Rules)
         {
+            // 与持续监控同一口径：禁用的规则不下发。
+            if (!rule.Enabled)
+            {
+                continue;
+            }
+
             var processes = _scheduler.Find(rule.ProcessMatch);
             if (processes.Count == 0)
             {

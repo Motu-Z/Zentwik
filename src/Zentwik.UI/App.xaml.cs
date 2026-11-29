@@ -169,6 +169,13 @@ public partial class App : Application
             return;
         }
 
+        // 调度规则探针（诊断用）：走界面同一条命令链，核对「查 → 存 → 停用 → 删」。
+        if (e.Args.Contains("--rulesprobe"))
+        {
+            RunRulesProbe();
+            return;
+        }
+
         // 进程列表压测（诊断用）
         // --procs=N: 在默认占位进程之外再铺 N 条，用来验证列表虚拟化。
         string? procsArg = e.Args.FirstOrDefault(a => a.StartsWith("--procs="));
@@ -920,6 +927,97 @@ public partial class App : Application
                     $"stillListed={removed.Value?.Masks.Any(m => m.Id == id) ?? false}");
             }
         }
+    }
+
+    /// <summary>
+    /// 调度规则探针：走界面同一条命令链（bridge → Agent），核对
+    /// 「建掩码 → 存规则 → 查 → 停用 → 删规则 → 删掩码」，结果落到临时文件。
+    /// 只碰自己建的临时掩码与临时规则，跑完清干净。
+    /// </summary>
+    private static void RunRulesProbe()
+    {
+        var sb = new System.Text.StringBuilder();
+
+        try
+        {
+            Task.Run(async () =>
+            {
+                Services.WorkerBridge bridge = Services.WorkerBridge.Instance;
+                const string probeProcess = "zentwik-probe.exe";
+                string? maskId = null;
+
+                try
+                {
+                    var mask = await bridge.SaveMaskAsync(null, "探针掩码", new Zentwik.Core.Helpers.CoreMask(0b1111)).ConfigureAwait(false);
+                    sb.AppendLine($"save-mask: success={mask.Success} msg={mask.Message}");
+                    maskId = mask.Value?.Masks.FirstOrDefault(m => m.Name == "探针掩码")?.Id;
+
+                    if (maskId is null)
+                    {
+                        sb.AppendLine("save-mask: 没拿到掩码 Id，后续步骤跳过");
+                        return;
+                    }
+
+                    var saved = await bridge.SaveScheduleRuleAsync(new Zentwik.Core.Ipc.SaveScheduleRulePayload
+                    {
+                        ProcessName = probeProcess,
+                        TargetType = "mask",
+                        TargetValue = maskId,
+                        Priority = "High",
+                    }).ConfigureAwait(false);
+                    sb.AppendLine($"save-rule: success={saved.Success} msg={saved.Message}");
+
+                    var queried = await bridge.QuerySchedulingRulesAsync().ConfigureAwait(false);
+                    var rule = queried.Value?.FirstOrDefault(r => r.ProcessName == probeProcess);
+                    sb.AppendLine(
+                        $"query-rule: success={queried.Success} count={queried.Value?.Count ?? -1} " +
+                        $"found={(rule is null ? "null" : $"{rule.TargetType}/{rule.TargetValue}/prio={rule.Priority}/enabled={rule.Enabled}/id={rule.Id}")}");
+
+                    if (rule is not null)
+                    {
+                        var disabled = await bridge.SaveScheduleRuleAsync(new Zentwik.Core.Ipc.SaveScheduleRulePayload
+                        {
+                            Id = rule.Id,
+                            ProcessName = probeProcess,
+                            TargetType = rule.TargetType,
+                            TargetValue = rule.TargetValue,
+                            Priority = rule.Priority,
+                            Enabled = false,
+                        }).ConfigureAwait(false);
+                        sb.AppendLine($"disable-rule: success={disabled.Success} msg={disabled.Message}");
+
+                        var afterDisable = await bridge.QuerySchedulingRulesAsync().ConfigureAwait(false);
+                        var again = afterDisable.Value?.FirstOrDefault(r => r.ProcessName == probeProcess);
+                        sb.AppendLine($"query-after-disable: enabled={again?.Enabled} sameId={rule.Id == again?.Id}");
+
+                        var deleted = await bridge.DeleteScheduleRuleAsync(rule.Id).ConfigureAwait(false);
+                        sb.AppendLine($"delete-rule: success={deleted.Success} msg={deleted.Message}");
+
+                        var afterDelete = await bridge.QuerySchedulingRulesAsync().ConfigureAwait(false);
+                        sb.AppendLine($"query-after-delete: stillListed={afterDelete.Value?.Any(r => r.ProcessName == probeProcess) ?? false}");
+                    }
+                }
+                finally
+                {
+                    if (maskId is not null)
+                    {
+                        var removed = await bridge.DeleteMaskAsync(maskId).ConfigureAwait(false);
+                        sb.AppendLine($"delete-mask: success={removed.Success} msg={removed.Message}");
+                    }
+                }
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine("probe failed: " + ex);
+        }
+
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zentwik-rulesprobe.txt");
+        System.IO.File.WriteAllText(path, sb.ToString());
+        Console.Write(sb.ToString());
+        Console.Out.Flush();
+
+        Environment.Exit(0);
     }
 
     /// <summary>场景链路探针：总闸往返 + 「建规则 → 查 → 改 → 删」</summary>

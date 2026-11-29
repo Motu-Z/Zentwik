@@ -60,13 +60,13 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private async Task ApplyAsync(string? mask, string? cpuSets, string planId)
+    private async Task ApplyAsync(string? mask, string? cpuSets, string planId, bool enabled = true)
     {
         var plan = new SchedulingPlan
         {
             Id = planId,
             Name = planId,
-            Rules = [new SchedulingRule { ProcessMatch = "demo", CpuMask = mask, CpuSets = cpuSets, Enforce = true }],
+            Rules = [new SchedulingRule { ProcessMatch = "demo", CpuMask = mask, CpuSets = cpuSets, Enforce = true, Enabled = enabled }],
             CreatedAt = DateTimeOffset.Now,
             UpdatedAt = DateTimeOffset.Now,
         };
@@ -123,5 +123,42 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
         await ApplyAsync("0xF", "0-3", "both-plan");
 
         Assert.Empty(_scheduler.ClearedAffinity);
+    }
+
+    /// <summary>
+    /// 禁用规则 = 存着但不生效：应用时不写、持续监控时也不写。
+    /// 旧版 schedules.json 的「启用/停用」就是这个语义，切存储时不能丢。
+    /// </summary>
+    [Fact]
+    public async Task Disabled_Rule_Is_Not_Applied()
+    {
+        await ApplyAsync("0xF", null, "disabled-plan", enabled: false);
+
+        Assert.Empty(_scheduler.Applied);
+    }
+
+    /// <summary>把已生效的规则关掉：下一轮监控必须交还控制权，而不是继续按旧值压着。</summary>
+    [Fact]
+    public async Task Disabling_A_Rule_Releases_Its_Hold()
+    {
+        await ApplyAsync("0xF", null, "mask-plan");
+
+        _scheduler.TryRead(Pid, out var applied, out _, out _);
+        Assert.Equal("0xF", applied);
+
+        // 规则仍在方案里，只是被关掉 —— 这正是「先存着、暂时不想生效」。
+        await _store.UpdateAsync(document => document with
+        {
+            Plans = [.. document.Plans.Select(plan => plan is SchedulingPlan sched
+                ? sched with { Rules = [.. sched.Rules.Select(rule => rule with { Enabled = false })] }
+                : plan)],
+        });
+
+        await _plans.EnforceSchedulingAsync(null);
+
+        _scheduler.TryRead(Pid, out var restored, out _, out _);
+        Assert.Equal("0x3", restored);
+        Assert.DoesNotContain(_plans.Ledger.Entries, entry =>
+            string.Equals(entry.Target, $"sched.{Pid}.affinity", StringComparison.Ordinal));
     }
 }

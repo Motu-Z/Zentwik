@@ -331,11 +331,14 @@ public sealed class WorkerBridge
                     .Select(static e => e.PlanId!)
                     .ToHashSet(StringComparer.Ordinal);
 
+                // 规则指纹要按掩码 Id 算，旧规则只存了掩码位 —— 这里一次性读掩码表供换算。
+                var masks = LoadLocalMasks();
+
                 var query = Deserialize<PlanQueryPayload>(payload);
                 var list = new List<PlanEntryPayload>();
                 foreach (var p in plans)
                 {
-                    var entry = ToLegacyPlanPayload(p, activeIds.Contains(p.Id));
+                    var entry = ToLegacyPlanPayload(p, activeIds.Contains(p.Id), masks);
                     if (query is not null && !string.IsNullOrWhiteSpace(query.Kind) && entry.Kind != query.Kind)
                     {
                         continue;
@@ -372,8 +375,15 @@ public sealed class WorkerBridge
                 }
 
                 var domainPlan = FromLegacyPlanPayload(req);
+                if (domainPlan is SchedulingPlan schedPlan)
+                {
+                    // 与旧版一致：调度方案存的是「保存这一刻的规则集」，不是界面传来的空壳。
+                    // 少了这一步，一次「保存至方案」就会把该方案已有的规则整份清掉。
+                    domainPlan = schedPlan with { Rules = await LiveRulesAsync(conn, ct).ConfigureAwait(false) };
+                }
+
                 var saved = await conn.SavePlanAsync(domainPlan, ct).ConfigureAwait(false);
-                return Ok(ToLegacyPlanPayload(saved, false), "已保存方案");
+                return Ok(ToLegacyPlanPayload(saved, false, LoadLocalMasks()), "已保存方案");
             }
 
             case WorkerPipeContract.CommandDeletePlan:
@@ -489,6 +499,8 @@ public sealed class WorkerBridge
                 {
                     Pid = p.Pid,
                     Name = p.Name,
+                    // 旧版列表有「路径」列，协议一直带着 path；这里漏搬会让整列空白。
+                    Path = p.Path ?? string.Empty,
                     Cpu = p.CpuPercent ?? 0,
                     Priority = ParsePriorityInt(p.Priority),
                     MatchedRuleName = p.Rule,
@@ -521,34 +533,85 @@ public sealed class WorkerBridge
                     Type = req.Type,
                 });
                 SaveLocalMasks(masks);
-                return OkEmpty("已保存掩码");
+
+                // 旧版 save-mask / delete-mask 返回的是整份列表：界面据此刷新下拉，
+                // 自己猜新 Id 或只改一行都会与主副本漂移。
+                return Ok(new MaskListPayload { Masks = masks, Limit = 32, AffinityMaskSupported = true });
             }
 
             case WorkerPipeContract.CommandDeleteMask:
             {
                 var id = payload?.Trim().Trim('"') ?? string.Empty;
+                if (id.Length == 0)
+                {
+                    return new PipeResponse(false, "缺少掩码 Id", null);
+                }
+
                 var masks = LoadLocalMasks();
+                var removed = masks.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
                 masks.RemoveAll(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
                 SaveLocalMasks(masks);
-                return OkEmpty("已删除掩码");
+
+                // 规则与方案都留着这个引用的话，删完仍按快照继续绑、应用时又会被带回来。
+                // 旧版两条链都当场断开，这里照做：只清目标，规则本身与优先级保留。
+                int rules = 0;
+                int plans = 0;
+                var allPlans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
+                foreach (var plan in allPlans.OfType<SchedulingPlan>())
+                {
+                    var touched = plan.Rules
+                        .Select(rule => string.Equals(rule.MaskId, id, StringComparison.Ordinal)
+                            ? rule with { CpuMask = null, MaskId = null }
+                            : rule)
+                        .ToList();
+
+                    int changed = plan.Rules.Where(rule => string.Equals(rule.MaskId, id, StringComparison.Ordinal)).Count();
+                    if (changed == 0)
+                    {
+                        continue;
+                    }
+
+                    rules += changed;
+                    plans++;
+                    await conn.SavePlanAsync(plan with { Rules = touched, UpdatedAt = DateTimeOffset.Now }, ct).ConfigureAwait(false);
+                }
+
+                string detail = rules > 0
+                    ? $"，{rules} 条调度规则与 {plans} 个调度方案里的引用已恢复默认"
+                    : string.Empty;
+
+                return Ok(
+                    new MaskListPayload { Masks = masks, Limit = 32, AffinityMaskSupported = true },
+                    $"已删除掩码：{removed?.Name ?? id}{detail}");
             }
 
             case WorkerPipeContract.CommandQueryMaskUsage:
-                return Ok(new MaskUsagePayload());
+            {
+                var request = Deserialize<MaskUsagePayload>(payload);
+                var maskId = (request?.MaskId ?? string.Empty).Trim();
+                if (maskId.Length == 0)
+                {
+                    return new PipeResponse(false, "缺少掩码 Id。", null);
+                }
+
+                var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
+                var all = plans.OfType<SchedulingPlan>().ToList();
+
+                return Ok(new MaskUsagePayload
+                {
+                    MaskId = maskId,
+                    // 与旧版同口径：规则（当前规则集）与已保存方案各算一处引用。
+                    Rules = all.SelectMany(static p => p.Rules)
+                               .Count(r => string.Equals(r.MaskId, maskId, StringComparison.Ordinal)),
+                    Plans = all.Count(p => p.Rules.Any(r => string.Equals(r.MaskId, maskId, StringComparison.Ordinal))),
+                });
+            }
 
             case WorkerPipeContract.CommandQuerySchedulingRules:
             {
                 var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
-                var sched = plans.OfType<SchedulingPlan>().FirstOrDefault();
-                var list = sched?.Rules.Select(static r => new ScheduleRulePayload
-                {
-                    Id = r.ProcessMatch,
-                    ProcessName = r.ProcessMatch,
-                    TargetType = !string.IsNullOrWhiteSpace(r.CpuSets) ? "cpusets" : (!string.IsNullOrWhiteSpace(r.CpuMask) ? "mask" : "none"),
-                    TargetValue = r.CpuSets ?? r.CpuMask ?? string.Empty,
-                    Priority = r.Priority ?? "Normal",
-                    Enabled = true,
-                }).ToList() ?? [];
+                var live = ResolveLiveSchedulingPlan(plans);
+                var list = live?.Rules.Select(static rule => ToLegacyRulePayload(rule)).ToList() ?? [];
                 return Ok(list);
             }
 
@@ -560,39 +623,151 @@ public sealed class WorkerBridge
                     return new PipeResponse(false, "调度规则载荷为空。", null);
                 }
 
-                var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
-                var sched = plans.OfType<SchedulingPlan>().FirstOrDefault() ?? new SchedulingPlan
+                if (string.IsNullOrWhiteSpace(req.ProcessName))
                 {
-                    Id = "sched-default",
-                    Name = "默认调度方案",
-                    CreatedAt = DateTimeOffset.Now,
-                    UpdatedAt = DateTimeOffset.Now,
+                    return new PipeResponse(false, "processName 不能为空", null);
+                }
+
+                string processName = req.ProcessName.Trim();
+                string requestId = (req.Id ?? string.Empty).Trim();
+
+                List<SchedulingRule> rules = await LiveRulesAsync(conn, ct).ConfigureAwait(false);
+
+                int index = -1;
+                if (requestId.Length > 0)
+                {
+                    index = rules.FindIndex(r => string.Equals(RuleHandleOf(r), requestId, StringComparison.OrdinalIgnoreCase));
+                }
+
+                // Id 没命中就退回按进程名匹配：同名规则只留一条（旧版行为）。
+                if (index < 0)
+                {
+                    index = rules.FindIndex(r => string.Equals(r.ProcessMatch.Trim(), processName, StringComparison.OrdinalIgnoreCase));
+                }
+
+                SchedulingRule? existing = index >= 0 ? rules[index] : null;
+
+                string targetType = (req.TargetType ?? string.Empty).Trim();
+                string targetValue = (req.TargetValue ?? string.Empty).Trim();
+
+                string? cpuMask = null;
+                string? maskId = null;
+                string? cpuSets = null;
+
+                if (string.Equals(targetType, "mask", StringComparison.OrdinalIgnoreCase))
+                {
+                    // UI 传的是掩码 Id：掩码值由持有主副本的这一侧查、快照，界面不必复制一份解析逻辑。
+                    MaskEntryPayload? mask = LoadLocalMasks()
+                        .FirstOrDefault(m => string.Equals(m.Id, targetValue, StringComparison.OrdinalIgnoreCase));
+
+                    if (mask is null)
+                    {
+                        return new PipeResponse(false, $"掩码不存在：{targetValue}", null);
+                    }
+
+                    if (mask.Mask.HasHighBits)
+                    {
+                        return new PipeResponse(false, $"掩码「{mask.Name}」超过 64 个逻辑处理器，亲和性掩码无法表达，请改用 CPU Sets。", null);
+                    }
+
+                    maskId = mask.Id;
+                    cpuMask = FormatAffinityMask(mask.Mask);
+                }
+                else if (string.Equals(targetType, "ccd", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 旧版协议：core group 序号。换算成掩码后再存，落盘不再有 CCD 枚举。
+                    string ccdText = targetValue.StartsWith("CCD", StringComparison.OrdinalIgnoreCase)
+                        ? targetValue[3..]
+                        : targetValue;
+
+                    if (!int.TryParse(ccdText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int groupIndex))
+                    {
+                        return new PipeResponse(false, $"ccd 的 targetValue 必须是核心组序号，收到：{targetValue}", null);
+                    }
+
+                    string? groupMask = await TryResolveGroupMaskAsync(conn, groupIndex, ct).ConfigureAwait(false);
+                    if (groupMask is null)
+                    {
+                        return new PipeResponse(false, $"核心组 {groupIndex} 不存在或读不到拓扑。", null);
+                    }
+
+                    cpuMask = groupMask;
+                }
+                else if (string.Equals(targetType, "cpusets", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (targetValue.Length == 0)
+                    {
+                        return new PipeResponse(false, "targetType=cpusets 时 targetValue 必须是处理器集合（如 0-3,8-11）", null);
+                    }
+
+                    cpuSets = targetValue;
+                }
+                else if (!string.Equals(targetType, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new PipeResponse(false, $"targetType 必须是 mask、cpusets 或 none，收到：{req.TargetType}", null);
+                }
+
+                // Enabled 留空 = 不动这条规则，新建按启用处理（false 与「没传」是两件事）。
+                bool enabled = req.Enabled ?? existing?.Enabled ?? true;
+                string? priority = string.IsNullOrWhiteSpace(req.Priority) ? null : req.Priority;
+
+                SchedulingRule rule = new()
+                {
+                    // 覆盖时保留原 Id：换 Id 会让界面手里的行柄立刻失效。
+                    Id = existing?.Id ?? (requestId.Length > 0 ? requestId : Guid.NewGuid().ToString("N")),
+                    ProcessMatch = processName,
+                    CpuMask = cpuMask,
+                    MaskId = maskId,
+                    CpuSets = cpuSets,
+                    Priority = priority,
+                    // 旧版规则带路径回显，界面「路径」列直接读它。
+                    Path = string.IsNullOrWhiteSpace(existing?.Path) ? null : existing.Path,
+                    Enabled = enabled,
+                    Enforce = existing?.Enforce ?? true,
                 };
-                var rules = sched.Rules.Where(r => !string.Equals(r.ProcessMatch, req.ProcessName, StringComparison.OrdinalIgnoreCase)).ToList();
-                var isCpuSets = string.Equals(req.TargetType, "cpusets", StringComparison.OrdinalIgnoreCase);
-                var isMask = string.Equals(req.TargetType, "mask", StringComparison.OrdinalIgnoreCase);
-                rules.Add(new SchedulingRule
+
+                List<SchedulingRule> next = new(rules);
+                if (index >= 0)
                 {
-                    ProcessMatch = req.ProcessName,
-                    CpuMask = isMask ? req.TargetValue : null,
-                    CpuSets = isCpuSets ? req.TargetValue : null,
-                    Priority = string.IsNullOrWhiteSpace(req.Priority) ? null : req.Priority,
-                });
-                await conn.SavePlanAsync(sched with { Rules = rules, UpdatedAt = DateTimeOffset.Now }, ct).ConfigureAwait(false);
-                return OkEmpty("已保存调度规则");
+                    next[index] = rule;
+                }
+                else
+                {
+                    next.Add(rule);
+                }
+
+                await SaveLiveRulesAsync(conn, next, ct).ConfigureAwait(false);
+                return OkEmpty($"已保存规则：{processName}");
             }
 
             case WorkerPipeContract.CommandDeleteSchedulingRule:
             {
-                var procName = payload?.Trim().Trim('"') ?? string.Empty;
-                var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
-                var sched = plans.OfType<SchedulingPlan>().FirstOrDefault();
-                if (sched is not null)
+                string key = payload?.Trim().Trim('"') ?? string.Empty;
+                if (key.Length == 0)
                 {
-                    var rules = sched.Rules.Where(r => !string.Equals(r.ProcessMatch, procName, StringComparison.OrdinalIgnoreCase)).ToList();
-                    await conn.SavePlanAsync(sched with { Rules = rules, UpdatedAt = DateTimeOffset.Now }, ct).ConfigureAwait(false);
+                    return new PipeResponse(false, "Payload 必须是规则 Id（也可继续传进程名）", null);
                 }
-                return OkEmpty("已删除规则");
+
+                List<SchedulingRule> rules = await LiveRulesAsync(conn, ct).ConfigureAwait(false);
+
+                // 按 Id 删，找不到退回按名字（兼容旧界面与手工敲命令行的场景）。
+                int index = rules.FindIndex(r => string.Equals(RuleHandleOf(r), key, StringComparison.OrdinalIgnoreCase));
+                if (index < 0)
+                {
+                    index = rules.FindIndex(r => string.Equals(r.ProcessMatch.Trim(), key, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (index < 0)
+                {
+                    return new PipeResponse(false, $"规则不存在：{key}", null);
+                }
+
+                string removed = rules[index].ProcessMatch;
+                List<SchedulingRule> next = new(rules);
+                next.RemoveAt(index);
+
+                await SaveLiveRulesAsync(conn, next, ct).ConfigureAwait(false);
+                return OkEmpty($"已删除规则：{removed}");
             }
 
             case WorkerPipeContract.CommandClearAllSchedules:
@@ -852,7 +1027,10 @@ public sealed class WorkerBridge
         _ => ScenarioTrigger.ProcessRunning,
     };
 
-    private static PlanEntryPayload ToLegacyPlanPayload(Plan plan, bool isActive)
+    private static PlanEntryPayload ToLegacyPlanPayload(
+        Plan plan,
+        bool isActive,
+        IReadOnlyList<MaskEntryPayload>? masks = null)
     {
         var kind = plan.Kind switch
         {
@@ -915,9 +1093,181 @@ public sealed class WorkerBridge
         else if (plan is SchedulingPlan sched)
         {
             payload.RuleCount = sched.Rules.Count;
+
+            // 指纹供界面判断「当前规则是不是已经和这份方案一致」。
+            // 少了它，脏标记只能一直亮着 —— 有保存按钮永远点得动，用户分不清改没改。
+            payload.RuleDigest = ScheduleRuleDigest.Of(
+                sched.Rules.Select(rule => ToLegacyRulePayload(rule, masks)));
         }
 
         return payload;
+    }
+
+    /// <summary>
+    /// 规则的对外句柄：有 Id 用 Id，旧数据没有 Id 时退回进程名。
+    /// 删除、更新、指纹三处必须同口径，否则界面手里的行柄会对不上。
+    /// </summary>
+    private static string RuleHandleOf(SchedulingRule rule) =>
+        string.IsNullOrEmpty(rule.Id) ? rule.ProcessMatch : rule.Id;
+
+    /// <summary>
+    /// SchedulingRule → 旧协议投影。查询、方案指纹、掩码用量全走这一份，
+    /// 避免「查询按 Id、指纹按掩码位」两边永不相等。
+    /// </summary>
+    private static ScheduleRulePayload ToLegacyRulePayload(
+        SchedulingRule rule,
+        IReadOnlyList<MaskEntryPayload>? masks = null)
+    {
+        string targetType;
+        string targetValue;
+
+        if (rule.CpuSets is not null)
+        {
+            targetType = "cpusets";
+            targetValue = rule.CpuSets;
+        }
+        else if (rule.CpuMask is not null || rule.MaskId is not null)
+        {
+            targetType = "mask";
+            targetValue = MaskTargetValueOf(rule, masks);
+        }
+        else
+        {
+            targetType = "none";
+            targetValue = string.Empty;
+        }
+
+        return new ScheduleRulePayload
+        {
+            Id = RuleHandleOf(rule),
+            ProcessName = rule.ProcessMatch,
+            TargetType = targetType,
+            TargetValue = targetValue,
+            // 空串是「这条规则不碰优先级」，不是「标准」—— 写成 Normal 会在下次保存时真的写一次优先级。
+            Priority = rule.Priority ?? string.Empty,
+            Enabled = rule.Enabled,
+            Path = rule.Path ?? string.Empty,
+        };
+    }
+
+    /// <summary>
+    /// 规则指向的掩码，按 Id 输出。
+    /// 旧规则只有掩码位、没有 MaskId：按位反查掩码表补上，让规则与方案快照投影出同一个值。
+    /// </summary>
+    private static string MaskTargetValueOf(SchedulingRule rule, IReadOnlyList<MaskEntryPayload>? masks)
+    {
+        if (!string.IsNullOrEmpty(rule.MaskId))
+        {
+            return rule.MaskId;
+        }
+
+        if (rule.CpuMask is null || masks is null)
+        {
+            return rule.CpuMask ?? string.Empty;
+        }
+
+        foreach (MaskEntryPayload mask in masks)
+        {
+            if (string.Equals(FormatAffinityMask(mask.Mask), rule.CpuMask, StringComparison.OrdinalIgnoreCase))
+            {
+                return mask.Id;
+            }
+        }
+
+        return rule.CpuMask;
+    }
+
+    /// <summary>亲和性掩码的线上写法（后端按 <c>0x…</c> 十六进制解析）。</summary>
+    private static string FormatAffinityMask(CoreMask mask) => "0x" + mask.Low.ToString("X", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// 当前生效的调度规则集 = 最近一次应用过的调度方案；一份都没应用过时退回最早建的那份。
+    ///
+    /// 旧版的规则集是全局单例（schedules.json），方案只是它的快照；
+    /// 新版把规则存在方案里，因此必须指定「哪一份是活规则」。按「应用过」认，
+    /// 其余方案才是可切换的存档 —— 否则改了规则却打到别的方案上，界面永远对不上。
+    /// </summary>
+    private static SchedulingPlan? ResolveLiveSchedulingPlan(IEnumerable<Plan> plans)
+    {
+        var scheduling = plans.OfType<SchedulingPlan>().ToList();
+        if (scheduling.Count == 0)
+        {
+            return null;
+        }
+
+        return scheduling
+            .OrderByDescending(static p => p.LastApply?.State is PlanApplyState.Applied or PlanApplyState.Partial)
+            .ThenByDescending(static p => p.LastApply?.AppliedAt ?? DateTimeOffset.MinValue)
+            .ThenBy(static p => p.CreatedAt)
+            .First();
+    }
+
+    private static async Task<List<SchedulingRule>> LiveRulesAsync(AgentConnection conn, CancellationToken ct)
+    {
+        var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
+        return ResolveLiveSchedulingPlan(plans)?.Rules.ToList() ?? [];
+    }
+
+    /// <summary>把改好的规则写回当前规则集；一份调度方案都没有就建一份承载它。</summary>
+    private static async Task SaveLiveRulesAsync(
+        AgentConnection conn,
+        List<SchedulingRule> rules,
+        CancellationToken ct)
+    {
+        var plans = await conn.ListPlansAsync(ct).ConfigureAwait(false);
+        var live = ResolveLiveSchedulingPlan(plans);
+        var now = DateTimeOffset.Now;
+
+        SchedulingPlan plan = live is null
+            ? new SchedulingPlan
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = "默认调度方案",
+                CreatedAt = now,
+                UpdatedAt = now,
+                Rules = rules,
+            }
+            : live with { Rules = rules, UpdatedAt = now };
+
+        await conn.SavePlanAsync(plan, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 旧协议 <c>ccd</c> 目标：核心组序号 → 亲和性掩码。
+    /// 新界面只提供「掩码表 / 默认」，这条路径留给升级途中混搭的旧界面与命令行。
+    /// </summary>
+    private static async Task<string?> TryResolveGroupMaskAsync(
+        AgentConnection conn,
+        int groupIndex,
+        CancellationToken ct)
+    {
+        if (groupIndex < 0)
+        {
+            return null;
+        }
+
+        var tuning = await conn.ReadTuningAsync(ct).ConfigureAwait(false);
+        var ccdGroups = tuning.Cores
+            .Where(static c => c.Ccd.HasValue)
+            .GroupBy(static c => c.Ccd!.Value)
+            .OrderBy(static g => g.Key)
+            .ToList();
+
+        if (ccdGroups.Count == 0 || groupIndex >= ccdGroups.Count)
+        {
+            return null;
+        }
+
+        int bits = 0;
+        foreach (var core in ccdGroups[groupIndex])
+        {
+            if (core.Core is >= 0 and < 64)
+            {
+                bits |= 1 << core.Core;
+            }
+        }
+
+        return bits == 0 ? null : "0x" + bits.ToString("X", CultureInfo.InvariantCulture);
     }
 
     private static Plan FromLegacyPlanPayload(SavePlanPayload req)
