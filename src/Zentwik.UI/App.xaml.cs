@@ -315,6 +315,20 @@ public partial class App : Application
                 () => window.CloseForWorkerExit());
         }
 
+        // 诊断用：--page=Logs 直接切到指定页。与 --screenshot / --perf 不同，这里不抑制 IPC，
+        // 看到的是后台真实数据，用来核对数据链路而不必真的用鼠标点。
+        // 必须等首帧渲染后再切：在 Show() 之后就切，日志页的右栏会在首次布局里被压成 0 宽。
+        if (!e.Args.Contains("--perf") && !e.Args.Contains("--screenshot"))
+        {
+            string? startPage = e.Args.FirstOrDefault(a => a.StartsWith("--page=", StringComparison.Ordinal));
+            if (startPage is not null)
+            {
+                string page = startPage["--page=".Length..];
+                window.ContentRendered += (_, _) => window.Dispatcher.BeginInvoke(
+                    new Action(() => window.NavigateTo(page)));
+            }
+        }
+
         // 性能探针（诊断用）。
         if (e.Args.Contains("--perf"))
         {
@@ -925,9 +939,13 @@ public partial class App : Application
                     $"snapshot: success={snapshot.Success} msg={snapshot.Message} " +
                     $"chars={snapshot.Value?.Length ?? -1}");
 
-                List<ViewModels.LogEntryItem> parsed = ViewModels.LogsViewModel.Parse(snapshot.Value);
+                List<ViewModels.LogEntryItem> parsed = ViewModels.LogsViewModel.Parse(snapshot.Value, out ViewModels.LogStats stats);
 
                 sb.AppendLine($"parsed: {parsed.Count} 条");
+                sb.AppendLine(
+                    $"stats: total={stats.Total} info={stats.Info} warn={stats.Warn} error={stats.Error} " +
+                    $"fatal={stats.Critical} issue={stats.IssueLevel}");
+                sb.AppendLine($"path: {stats.Path}");
 
                 foreach (ViewModels.LogEntryItem item in parsed.Take(8))
                     sb.AppendLine($"  [{item.Time}] [{item.Level}] {item.Message}");

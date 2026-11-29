@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -684,8 +685,7 @@ public sealed class WorkerBridge
             case WorkerPipeContract.CommandSnapshotLogs:
             {
                 var logs = await conn.GetLogAsync(200, ct).ConfigureAwait(false);
-                var text = string.Join("\n", logs.Select(static l => $"{l.Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{l.Level}] {l.Message}"));
-                return new PipeResponse(true, "ok", text);
+                return new PipeResponse(true, "ok", BuildLogSnapshot(logs, await SafeDataDirectoryAsync(conn, ct).ConfigureAwait(false)));
             }
 
             case WorkerPipeContract.CommandClearLogs:
@@ -701,6 +701,114 @@ public sealed class WorkerBridge
 
             default:
                 return new PipeResponse(false, $"未映射的旧版命令：{command}", null);
+        }
+    }
+
+    /// <summary>
+    /// 拼旧版 <c>snapshot-logs</c> 的行文本。<c>Zentwik.UI.ViewModels.LogsViewModel.Parse</c> 只认这一套格式，
+    /// 别按「好看」改成 <c>时间 [级别] 消息</c>：那样列表会被整段跳过，或者被消息里自带的竖线切碎。
+    /// 首行统计、第二行目录、其余一行一条。
+    /// </summary>
+    private static string BuildLogSnapshot(IReadOnlyList<LogEntryDto> logs, string? dataDirectory)
+    {
+        int info = 0;
+        int warn = 0;
+        int error = 0;
+        LogEntryDto? lastWarn = null;
+        LogEntryDto? lastError = null;
+
+        foreach (LogEntryDto entry in logs)
+        {
+            switch (NormalizeLogLevel(entry.Level))
+            {
+                case "INFO":
+                    info++;
+                    break;
+                case "WARN":
+                    warn++;
+                    lastWarn = entry;
+                    break;
+                case "ERROR":
+                case "FATAL":
+                    error++;
+                    lastError = entry;
+                    break;
+            }
+        }
+
+        // 最近一条异常：错误优先，没有错误才退到警告。
+        LogEntryDto? issue = lastError ?? lastWarn;
+
+        var builder = new StringBuilder();
+
+        builder.Append("#stats|")
+               .Append(logs.Count.ToString(CultureInfo.InvariantCulture)).Append('|')
+               .Append(info.ToString(CultureInfo.InvariantCulture)).Append('|')
+               .Append(warn.ToString(CultureInfo.InvariantCulture)).Append('|')
+               .Append(error.ToString(CultureInfo.InvariantCulture)).Append('|')
+               .Append('0');   // 致命：新版日志只有 info/warn/error 三档
+
+        if (issue is null)
+        {
+            builder.Append("|||");
+        }
+        else
+        {
+            builder.Append('|')
+                   .Append(issue.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture))
+                   .Append('|')
+                   .Append(NormalizeLogLevel(issue.Level))
+                   .Append('|')
+                   .Append(EscapeLogMessage(ClipLogMessage(issue.Message)));
+        }
+
+        if (!string.IsNullOrEmpty(dataDirectory))
+        {
+            builder.Append('\n').Append("#path|").Append(Path.Combine(dataDirectory, "logs"));
+        }
+
+        foreach (LogEntryDto entry in logs)
+        {
+            builder.Append('\n')
+                   .Append(entry.Timestamp.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture))
+                   .Append('|')
+                   .Append(NormalizeLogLevel(entry.Level))
+                   .Append('|')
+                   .Append(EscapeLogMessage(entry.Message));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>新版级别是小写三档，旧版界面按 DEBUG/INFO/WARN/ERROR/FATAL 认，必须归一。</summary>
+    private static string NormalizeLogLevel(string level) => level.ToUpperInvariant() switch
+    {
+        "INFORMATION" => "INFO",
+        "WARNING" => "WARN",
+        "CRITICAL" => "FATAL",
+        var other => other,
+    };
+
+    /// <summary>协议按行切分，一条日志必须占一行；换行转成字面量 <c>\n</c>，界面再还原。</summary>
+    private static string EscapeLogMessage(string message) =>
+        message.Replace("\r\n", "\\n", StringComparison.Ordinal)
+               .Replace("\r", "\\n", StringComparison.Ordinal)
+               .Replace("\n", "\\n", StringComparison.Ordinal);
+
+    /// <summary>进统计行的异常只留摘要，整段照抄会把首行撑成一条长消息。</summary>
+    private static string ClipLogMessage(string message) =>
+        message.Length <= 300 ? message : string.Concat(message.AsSpan(0, 300), "…");
+
+    /// <summary>日志目录由服务端决定（服务模式 ProgramData、控制台模式 LocalAppData），客户端不猜。</summary>
+    private static async Task<string?> SafeDataDirectoryAsync(AgentConnection conn, CancellationToken ct)
+    {
+        try
+        {
+            return (await conn.GetStatusAsync(ct).ConfigureAwait(false)).DataDirectory;
+        }
+        catch
+        {
+            return null;
         }
     }
 

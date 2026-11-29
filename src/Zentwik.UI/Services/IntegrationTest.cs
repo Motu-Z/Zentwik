@@ -2252,10 +2252,14 @@ public static class IntegrationTest
                   && issueStats.IssueMessage == "反作弊|拒绝访问",
                   $"{issueStats.IssueLevel}/{issueStats.IssueMessage}");
 
-            Check("日志：日志目录与 Worker 同源（Roaming\\Zentwik\\Logs）",
-                  LogsViewModel.LogDirectory.EndsWith(
+            Check("日志：未拿到目录行时回退到旧版目录（Zentwik\\Logs）",
+                  logs.LogDirectory.EndsWith(
                       System.IO.Path.Combine("Zentwik", "Logs"), StringComparison.OrdinalIgnoreCase),
-                  LogsViewModel.LogDirectory);
+                  logs.LogDirectory);
+
+            // 目录行优先：真实目录由后台下发，界面不能猜。
+            _ = LogsViewModel.Parse("#path|C:\\ProgramData\\Zentwik\\logs", out LogStats pathStats);
+            Check("日志：解析目录行", pathStats.Path == "C:\\ProgramData\\Zentwik\\logs", pathStats.Path);
 
             string diagnostics = logs.BuildDiagnostics();
             Check("日志：诊断信息含环境 / 版本 / 后台状态 / 日志尾部",

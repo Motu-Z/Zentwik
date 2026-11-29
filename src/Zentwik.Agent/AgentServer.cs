@@ -280,7 +280,7 @@ public sealed class AgentServer
                 JsonSerializer.SerializeToUtf8Bytes(response, ZentwikJson.Default.ResponseEnvelope),
                 cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ProtocolException)
         {
         }
         finally

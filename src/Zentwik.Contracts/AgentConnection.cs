@@ -88,6 +88,12 @@ public sealed class AgentConnection : IAsyncDisposable
         CancellationToken ct = default)
     {
         var id = Interlocked.Increment(ref _nextId);
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new IpcTransportException("连接已关闭。");
+        }
+
         var request = new RequestEnvelope
         {
             V = ProtocolInfo.Version,
@@ -505,6 +511,20 @@ public sealed class AgentConnection : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
+        }
+
+        // 先等手上那一帧写完再收摊：Frames.WriteAsync 分「长度头 + 正文」两次写，
+        // 写到一半就 dispose 管道，服务端只会读到半帧（truncated frame body）。
+        // 拿不到锁（写卡死）就不等，2 秒后照旧拆。
+        try
+        {
+            await _writeGate.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
         }
 
         await _cts.CancelAsync().ConfigureAwait(false);

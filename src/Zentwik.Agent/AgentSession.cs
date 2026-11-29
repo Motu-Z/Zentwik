@@ -76,6 +76,12 @@ internal sealed class AgentSession : IAsyncDisposable
         catch (OperationCanceledException)
         {
         }
+        catch (FrameTruncatedException)
+        {
+            // 对端在一帧中途消失（关窗口、被强杀、诊断进程直接 Exit）。它是客户端没了，
+            // 不是协议被破坏 —— 记 INFO，别让每次正常退出都在日志里留一条 WARN。
+            _log.Info($"客户端在帧中途断开（pid {_caller.ProcessId}），丢弃该连接");
+        }
         catch (ProtocolException ex)
         {
             _log.Warn($"协议错误，断开连接（pid {_caller.ProcessId}）：{ex.Message}");

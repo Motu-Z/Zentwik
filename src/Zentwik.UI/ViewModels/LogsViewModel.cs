@@ -31,13 +31,19 @@ public sealed class LogsViewModel : ViewModelBase
     private LogFilterMode _filterMode = LogFilterMode.All;
     private string _searchText = string.Empty;
 
-    /// <summary>日志落盘目录</summary>
-    public static string LogDirectory { get; } = Path.Combine(
+    /// <summary>
+    /// 日志落盘目录。默认是旧版 Worker 的 Roaming 目录，只当兜底：
+    /// 新版日志由后台服务写在自己数据目录下的 logs（服务模式 ProgramData，控制台模式 LocalAppData），
+    /// 真实路径随快照的 <c>#path|</c> 行下发，拿到就覆盖。
+    /// </summary>
+    public string LogDirectory => _logDirectory;
+
+    private string _logDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Zentwik",
         "Logs");
 
-    /// <summary>右栏「文件信息」用。静态属性走不了实例绑定，这里透出一份。</summary>
+    /// <summary>右栏「文件信息」用。</summary>
     public string LogFolderPath => LogDirectory;
 
     /// <summary>右栏显示用的路径</summary>
@@ -45,11 +51,20 @@ public sealed class LogsViewModel : ViewModelBase
     {
         get
         {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            foreach ((Environment.SpecialFolder folder, string token) in new[]
+                     {
+                         (Environment.SpecialFolder.ApplicationData, "%AppData%"),
+                         (Environment.SpecialFolder.CommonApplicationData, "%ProgramData%"),
+                         (Environment.SpecialFolder.LocalApplicationData, "%LocalAppData%"),
+                     })
+            {
+                string root = Environment.GetFolderPath(folder);
 
-            return appData.Length > 0 && LogDirectory.StartsWith(appData, StringComparison.OrdinalIgnoreCase)
-                ? "%AppData%" + LogDirectory[appData.Length..]
-                : LogDirectory;
+                if (root.Length > 0 && LogDirectory.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    return token + LogDirectory[root.Length..];
+            }
+
+            return LogDirectory;
         }
     }
 
@@ -279,6 +294,15 @@ public sealed class LogsViewModel : ViewModelBase
         _latestIssue = string.IsNullOrEmpty(stats.IssueTime)
             ? null
             : new LogEntryItem(FormatTime(stats.IssueTime), stats.IssueLevel, stats.IssueMessage);
+
+        if (!string.IsNullOrEmpty(stats.Path)
+            && !string.Equals(stats.Path, _logDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            _logDirectory = stats.Path;
+            OnPropertyChanged(nameof(LogDirectory));
+            OnPropertyChanged(nameof(LogFolderPath));
+            OnPropertyChanged(nameof(LogFolderDisplay));
+        }
     }
 
     /// <summary>界面按 int 显示，超出按上限截断；一天几十万条也撞不到 int 上限。</summary>
@@ -287,8 +311,8 @@ public sealed class LogsViewModel : ViewModelBase
     internal static List<LogEntryItem> Parse(string? payload) => Parse(payload, out _);
 
     /// <summary>
-    /// 解析快照行文本：首行是 <c>#stats|总数|信息|警告|错误|致命</c>，
-    /// 其余是 <c>yyyy-MM-ddTHH:mm:ss.fff|级别|消息</c>。
+    /// 解析快照行文本：首行是 <c>#stats|总数|信息|警告|错误|致命|异常时间|异常级别|异常消息</c>，
+    /// 一行 <c>#path|目录</c>，其余是 <c>yyyy-MM-ddTHH:mm:ss.fff|级别|消息</c>。
     /// 拿不到统计行时 <paramref name="stats"/> 为全 0。
     /// </summary>
     internal static List<LogEntryItem> Parse(string? payload, out LogStats stats)
@@ -312,6 +336,12 @@ public sealed class LogsViewModel : ViewModelBase
                 continue;
             }
 
+            if (line.StartsWith(LogPathPrefix, StringComparison.Ordinal))
+            {
+                stats = stats with { Path = line[LogPathPrefix.Length..].Trim() };
+                continue;
+            }
+
             string[] parts = line.Split('|', 3);
 
             if (parts.Length < 3)
@@ -327,6 +357,9 @@ public sealed class LogsViewModel : ViewModelBase
     }
 
     private const string LogStatsPrefix = "#stats|";
+
+    /// <summary>快照里的目录行：日志文件实际落在哪由后台决定，界面不猜。</summary>
+    private const string LogPathPrefix = "#path|";
 
     private static LogStats ParseStats(string line)
     {
@@ -600,7 +633,7 @@ public sealed class LogsViewModel : ViewModelBase
     }
 }
 
-/// <summary>本次运行的累计条数。Worker 随日志快照首行下发，末尾三格是最近一条异常。</summary>
+/// <summary>统计条数。随日志快照首行下发，末尾三格是最近一条异常；Path 来自 <c>#path|</c> 行。</summary>
 internal readonly record struct LogStats(
     long Total,
     long Info,
@@ -609,7 +642,8 @@ internal readonly record struct LogStats(
     long Critical,
     string IssueTime = "",
     string IssueLevel = "",
-    string IssueMessage = "");
+    string IssueMessage = "",
+    string Path = "");
 
 public sealed class LogEntryItem
 {
