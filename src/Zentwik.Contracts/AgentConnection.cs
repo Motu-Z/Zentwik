@@ -15,6 +15,13 @@ public sealed class AgentConnection : IAsyncDisposable
 {
     private readonly NamedPipeClientStream _pipe;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<ResponseEnvelope>> _pending = new();
+
+    /// <summary>
+    /// 帧写入必须串行：Frames.WriteAsync 分「4 字节长度 + 正文」两次写，
+    /// 并发请求不加锁会让两帧的头与正文交错，服务端解出的正文首字节变成另一帧的长度头
+    /// （实测表现为「'/' is an invalid start of a value」+「invalid frame length」）。
+    /// </summary>
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _reader;
     private long _nextId;
@@ -81,6 +88,12 @@ public sealed class AgentConnection : IAsyncDisposable
         CancellationToken ct = default)
     {
         var id = Interlocked.Increment(ref _nextId);
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new IpcTransportException("连接已关闭。");
+        }
+
         var request = new RequestEnvelope
         {
             V = ProtocolInfo.Version,
@@ -96,7 +109,15 @@ public sealed class AgentConnection : IAsyncDisposable
 
         try
         {
-            await Frames.WriteAsync(_pipe, body, ct).ConfigureAwait(false);
+            await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await Frames.WriteAsync(_pipe, body, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
         }
         catch (Exception ex)
         {
@@ -492,6 +513,20 @@ public sealed class AgentConnection : IAsyncDisposable
             return;
         }
 
+        // 先等手上那一帧写完再收摊：Frames.WriteAsync 分「长度头 + 正文」两次写，
+        // 写到一半就 dispose 管道，服务端只会读到半帧（truncated frame body）。
+        // 拿不到锁（写卡死）就不等，2 秒后照旧拆。
+        try
+        {
+            await _writeGate.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         await _cts.CancelAsync().ConfigureAwait(false);
         try
         {
@@ -503,6 +538,7 @@ public sealed class AgentConnection : IAsyncDisposable
 
         await _pipe.DisposeAsync().ConfigureAwait(false);
         _cts.Dispose();
+        _writeGate.Dispose();
     }
 }
 

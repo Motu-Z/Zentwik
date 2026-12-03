@@ -597,6 +597,13 @@ public sealed class PlanCoordinator
             {
                 foreach (var rule in schedPlan.Rules)
                 {
+                    // 禁用规则不产生期望目标：遗留接管项会在下面被回退并移除，
+                    // 这正是「关掉规则 = 停止调度并交还控制权」的语义。
+                    if (!rule.Enabled)
+                    {
+                        continue;
+                    }
+
                     foreach (var process in _scheduler.Find(rule.ProcessMatch))
                     {
                         if (rule.CpuMask is not null)
@@ -649,7 +656,7 @@ public sealed class PlanCoordinator
             {
                 foreach (var rule in schedPlan.Rules)
                 {
-                    if (!rule.Enforce)
+                    if (!rule.Enabled || !rule.Enforce)
                     {
                         continue;
                     }
@@ -1627,13 +1634,15 @@ public sealed class PlanCoordinator
     {
         var outcomes = new List<TargetOutcome>();
         var hasCo = CurveOptimizerConfig.HasAnyCo(plan);
-        var needsAmd = hasCo || plan.FMaxLimitMhz is not null || plan.CurveShaper is not null;
+        var hasOc = plan.Oc is { } ocConfig && !ocConfig.IsEmpty;
+        var hasIntel = HasIntelTuning(plan);
+        var needsAmd = hasCo || plan.FMaxLimitMhz is not null || plan.CurveShaper is not null || hasOc;
         if (needsAmd)
         {
             var status = _tuning.Query();
             if (status.Availability != HardwareAvailability.Available)
             {
-                if (plan.IntelVoltageOffsetMillivolts is null)
+                if (!hasIntel)
                 {
                     return (Array.Empty<TargetOutcome>(), status.Detail ?? status.Availability.ToString());
                 }
@@ -1652,7 +1661,7 @@ public sealed class PlanCoordinator
                      && !string.Equals(plan.PlatformId, status.Platform, StringComparison.OrdinalIgnoreCase))
             {
                 var mismatch = $"方案绑定平台 {plan.PlatformId} 与当前平台 {status.Platform} 不匹配，已安全跳过 AMD 调校。";
-                if (plan.IntelVoltageOffsetMillivolts is null)
+                if (!hasIntel)
                 {
                     return (new[] { new TargetOutcome("cpu.amd", null, plan.PlatformId, status.Platform, LedgerStatus.Skipped, mismatch) }, mismatch);
                 }
@@ -1672,7 +1681,7 @@ public sealed class PlanCoordinator
         {
             if (!_tuning.TryReadOffsets(out var offsets, out var readError))
             {
-                if (plan.FMaxLimitMhz is null && plan.IntelVoltageOffsetMillivolts is null)
+                if (plan.FMaxLimitMhz is null && !hasIntel)
                 {
                     return (Array.Empty<TargetOutcome>(), readError ?? "读取当前偏移失败。");
                 }
@@ -1821,6 +1830,20 @@ public sealed class PlanCoordinator
 
         if (needsAmd && plan.FMaxLimitMhz is { } desiredFMax)
         {
+            // FMax 与运行时 OC 互斥：两者都在改频率上限，同时留在硬件上会互相覆盖。
+            // 写 FMax 前先释放本方案持有的 OC 目标，与 ApplyRuntimeOc 里回退 cpu.fmax 对称。
+            var releasedOc = ReleaseTargets(static entry => entry.Target.StartsWith("cpu.oc.", StringComparison.Ordinal));
+            if (releasedOc.Count > 0)
+            {
+                outcomes.Add(new TargetOutcome(
+                    "cpu.fmax.release-oc",
+                    null,
+                    null,
+                    null,
+                    LedgerStatus.Applied,
+                    $"已回退 {releasedOc.Count} 个运行时 OC 目标后写入 FMax。"));
+            }
+
             // 用户给的是绝对频率；越界钳到支持范围后再写，账本记钳制后的期望值与回读的真实值。
             // 不再钳制：用户写多少就发多少，越界由固件裁决，回读给出真实值（2026-11-28 决策）。
             var effectiveFMax = desiredFMax;
@@ -1875,7 +1898,11 @@ public sealed class PlanCoordinator
             }
         }
 
-        if (plan.IntelVoltageOffsetMillivolts is { } desiredMv)
+        if (plan.Intel is { } intelConfig)
+        {
+            outcomes.AddRange(ApplyIntel(intelConfig, plan.Id, source, priority));
+        }
+        else if (plan.IntelVoltageOffsetMillivolts is { } desiredMv)
         {
             if (!IntelVoltageOffsetBounds.IsWithinRange(desiredMv))
             {
@@ -1942,12 +1969,17 @@ public sealed class PlanCoordinator
             }
         }
 
+        if (plan.Oc is { } ocConfig2 && !ocConfig2.IsEmpty)
+        {
+            outcomes.AddRange(ApplyRuntimeOc(ocConfig2, plan.Id, source, priority));
+        }
+
         if (plan.PowerLimits is { } powerLimits)
         {
             outcomes.AddRange(ApplyPowerLimits(plan, powerLimits, source, priority, allowRaise));
         }
 
-        return (outcomes, outcomes.Count == 0 ? "方案没有核、FMax、Intel 电压偏移或功耗墙配置。" : null);
+        return (outcomes, outcomes.Count == 0 ? "方案没有核、FMax、Curve Shaper、运行时 OC、Intel 电压偏移或功耗墙配置。" : null);
     }
 
     /// <summary>
@@ -2231,6 +2263,11 @@ public sealed class PlanCoordinator
     private static bool IsUnverifiedPowerLimit(string target) =>
         string.Equals(target, "cpu.power.limit.tdc", StringComparison.Ordinal)
         || string.Equals(target, "cpu.power.limit.edc", StringComparison.Ordinal);
+
+    /// <summary>运行时 OC 里没有回读通道的项：写入只能记「SMU 已接受」，回退只能释放所有权。</summary>
+    private static bool IsWriteOnlyOcTarget(string target) =>
+        string.Equals(target, "cpu.oc.freq.all", StringComparison.Ordinal)
+        || string.Equals(target, "cpu.oc.voltage", StringComparison.Ordinal);
 
     /// <summary>当前有效的影子基线。跨整机重启后视为不存在——固件已复位，旧基线不代表当前状态。</summary>
     private PowerLimitBaseline? CurrentBaseline()
@@ -2667,6 +2704,228 @@ public sealed class PlanCoordinator
         return outcomes;
     }
 
+    /// <summary>方案是否带 Intel 调校（新复合字段或旧的单值字段）。</summary>
+    private static bool HasIntelTuning(CpuTuningPlan plan) =>
+        plan.Intel is not null || plan.IntelVoltageOffsetMillivolts is not null;
+
+    /// <summary>
+    /// Intel 三平面电压与八档睿频。逐项记账、写后回读：四个目标各自独立所有权，
+    /// 回退时只写回被本方案改过的那一项。
+    /// </summary>
+    private IReadOnlyList<TargetOutcome> ApplyIntel(
+        IntelTuningConfig config,
+        string planId,
+        string source,
+        int priority)
+    {
+        var outcomes = new List<TargetOutcome>();
+
+        if (_intel is null)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.intel", null, null, null, LedgerStatus.Skipped, "未装配 Intel MSR 调校通道。"));
+            return outcomes;
+        }
+
+        var status = _intel.Query();
+        if (status.Availability != HardwareAvailability.Available)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.intel", null, null, null, LedgerStatus.Skipped, status.Detail ?? status.Availability.ToString()));
+            return outcomes;
+        }
+
+        if (!_intel.TryRead(out var before, out var readError))
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.intel", null, null, null, LedgerStatus.Skipped, readError ?? "读取 Intel MSR 失败，未写入。"));
+            return outcomes;
+        }
+
+        // 平面位与 IntelMsrBits 同值：核心 0 / 核显 0x100 / 缓存 0x200。
+        var planes = new (int Plane, int? Desired, string Target, int Current)[]
+        {
+            (0, config.CoreMilliVolts, "cpu.intel.voltage", before.VoltageOffsetMillivolts),
+            (1 << 8, config.GraphicsMilliVolts, "cpu.intel.gt", before.GraphicsVoltageOffsetMillivolts),
+            (1 << 9, config.CacheMilliVolts, "cpu.intel.cache", before.CacheVoltageOffsetMillivolts),
+        };
+
+        foreach (var (plane, desired, target, current) in planes)
+        {
+            if (desired is not { } millivolts)
+            {
+                continue;
+            }
+
+            var currentText = current.ToString(CultureInfo.InvariantCulture);
+            var desiredText = millivolts.ToString(CultureInfo.InvariantCulture);
+
+            if (!IntelVoltageOffsetBounds.IsWithinRange(millivolts))
+            {
+                outcomes.Add(new TargetOutcome(
+                    target, currentText, desiredText, null, LedgerStatus.Skipped,
+                    IntelVoltageOffsetBounds.FormatRejection(millivolts)));
+                continue;
+            }
+
+            outcomes.Add(ApplyTarget(
+                target,
+                planId,
+                source,
+                priority,
+                currentText,
+                desiredText,
+                () => _intel.TryWriteVoltagePlane(plane, millivolts, out var writeError) ? null : writeError,
+                () => _intel.TryRead(out var after, out _)
+                    ? (plane switch
+                    {
+                        0 => after.VoltageOffsetMillivolts,
+                        1 << 8 => after.GraphicsVoltageOffsetMillivolts,
+                        _ => after.CacheVoltageOffsetMillivolts,
+                    }).ToString(CultureInfo.InvariantCulture)
+                    : null));
+        }
+
+        if (config.Ratios is { Count: > 0 } ratios)
+        {
+            if (ratios.Count > IntelTuningConfig.RatioSlots)
+            {
+                outcomes.Add(new TargetOutcome(
+                    "cpu.intel.turbo", null, null, null, LedgerStatus.Skipped,
+                    $"睿频倍频最多 {IntelTuningConfig.RatioSlots} 档，收到 {ratios.Count} 档。"));
+                return outcomes;
+            }
+
+            var desired = string.Join(",", ratios.Select(static r => r.ToString(CultureInfo.InvariantCulture)));
+            var current = before.TurboRatios is { Count: > 0 } beforeRatios
+                ? string.Join(",", beforeRatios.Select(static r => r.ToString(CultureInfo.InvariantCulture)))
+                : null;
+
+            outcomes.Add(ApplyTarget(
+                "cpu.intel.turbo",
+                planId,
+                source,
+                priority,
+                current,
+                desired,
+                () => _intel.TryWriteTurboRatios(ratios, out var turboError) ? null : turboError,
+                () => _intel.TryRead(out var after, out _) && after.TurboRatios is { Count: > 0 } afterRatios
+                    ? string.Join(",", afterRatios.Select(static r => r.ToString(CultureInfo.InvariantCulture)))
+                    : null));
+        }
+
+        return outcomes;
+    }
+
+    /// <summary>
+    /// AMD 运行时 OC。除 PBO Scalar 外没有回读通道：写入成功只能记
+    /// <see cref="LedgerStatus.Unknown"/>（SMU 已接受，实际值无法确认），不得冒充已生效。
+    /// 与 FMax 互斥，写入前先回退本方案或其它来源持有的 cpu.fmax。
+    /// </summary>
+    private IReadOnlyList<TargetOutcome> ApplyRuntimeOc(
+        RuntimeOcConfig config,
+        string planId,
+        string source,
+        int priority)
+    {
+        var outcomes = new List<TargetOutcome>();
+
+        if (_tuning is not IAmdOcProvider oc)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.oc", null, null, null, LedgerStatus.Skipped, "当前调校通道不支持运行时 OC。"));
+            return outcomes;
+        }
+
+        var releasedFMax = ReleaseTargets(static entry => string.Equals(entry.Target, "cpu.fmax", StringComparison.Ordinal));
+        if (releasedFMax.Count > 0)
+        {
+            outcomes.Add(new TargetOutcome(
+                "cpu.oc.release-fmax",
+                null,
+                null,
+                null,
+                LedgerStatus.Applied,
+                $"已回退 FMax 后写入运行时 OC。"));
+        }
+
+        if (config.AllCoreMhz is { } allMhz)
+        {
+            outcomes.Add(ApplyWriteOnly(
+                "cpu.oc.freq.all",
+                planId,
+                source,
+                priority,
+                allMhz.ToString(CultureInfo.InvariantCulture),
+                () => oc.TrySetAllCoreFrequency(allMhz, out var error) ? null : error,
+                "全核频率：SMU 已接受命令，无回读，数值无法确认。"));
+        }
+
+        if (config.CpuMilliVolts is { } millivolts)
+        {
+            outcomes.Add(ApplyWriteOnly(
+                "cpu.oc.voltage",
+                planId,
+                source,
+                priority,
+                millivolts.ToString(CultureInfo.InvariantCulture),
+                () => oc.TrySetCpuVid(millivolts, out var error) ? null : error,
+                "CPU 电压：SMU 已接受命令，无回读，数值无法确认。"));
+        }
+
+        if (config.PboScalar is { } scalar)
+        {
+            // PBO Scalar 是唯一有回读的 OC 项（0x6D，×100）。
+            var current = oc.TryReadPboScalar(out var beforeScalar, out _)
+                ? beforeScalar.ToString(CultureInfo.InvariantCulture)
+                : null;
+
+            outcomes.Add(ApplyTarget(
+                "cpu.oc.pbo",
+                planId,
+                source,
+                priority,
+                current,
+                scalar.ToString(CultureInfo.InvariantCulture),
+                () => oc.TrySetPboScalar(scalar, out var error) ? null : error,
+                () => oc.TryReadPboScalar(out var afterScalar, out _)
+                    ? afterScalar.ToString(CultureInfo.InvariantCulture)
+                    : null));
+        }
+
+        return outcomes;
+    }
+
+    /// <summary>
+    /// 无回读通道的写入：写成功即记 Unknown（SMU 接受，实际值不可确认），
+    /// 账本仍持有所有权以便按前值回退。
+    /// </summary>
+    private TargetOutcome ApplyWriteOnly(
+        string target,
+        string planId,
+        string source,
+        int priority,
+        string desired,
+        Func<string?> write,
+        string note)
+    {
+        var acquired = _ledger.Acquire(target, source, priority, null, desired, planId, OwnerFor(source), 0);
+        if (acquired is AcquireOutcome.DeniedUserOwned or AcquireOutcome.DeniedLowerPriority)
+        {
+            return new TargetOutcome(target, null, desired, null, LedgerStatus.Skipped, DenialReason(acquired));
+        }
+
+        var writeError = write();
+        if (writeError is not null)
+        {
+            _ledger.Fail(target, writeError);
+            return new TargetOutcome(target, null, desired, null, LedgerStatus.Failed, writeError);
+        }
+
+        _ledger.MarkUnknown(target, note);
+        return new TargetOutcome(target, null, desired, null, LedgerStatus.Unknown, note);
+    }
+
     private IReadOnlyList<TargetOutcome> ApplyCurveShaper(
         CurveShaperConfig config,
         string planId,
@@ -2789,6 +3048,12 @@ public sealed class PlanCoordinator
 
         foreach (var rule in plan.Rules)
         {
+            // 与持续监控同一口径：禁用的规则不下发。
+            if (!rule.Enabled)
+            {
+                continue;
+            }
+
             var processes = _scheduler.Find(rule.ProcessMatch);
             if (processes.Count == 0)
             {
@@ -3047,7 +3312,7 @@ public sealed class PlanCoordinator
 
             // 无回读通道的回退：写下去了但确认不了。必须释放所有权，否则条目永久被持有、
             // 方案删不掉、巡检也降不了频；备注留痕，不谎称已核实。
-            if (error is null && IsUnverifiedPowerLimit(entry.Target))
+            if (error is null && (IsUnverifiedPowerLimit(entry.Target) || IsWriteOnlyOcTarget(entry.Target)))
             {
                 var restoredValue = entry.PreviousValue ?? string.Empty;
                 _ledger.MarkRevertedUnverified(entry.Target, restoredValue, UnverifiedRevertNote);
@@ -3084,6 +3349,13 @@ public sealed class PlanCoordinator
 
     private (string? Actual, string? Error) RestoreTarget(LedgerEntry entry)
     {
+        // 运行时 OC 除 PBO Scalar 外没有回读通道，写入时也就没有可信前值：
+        // 回退无从下手，交给 Restore 释放所有权并记「未确认」，不谎称已恢复。
+        if (IsWriteOnlyOcTarget(entry.Target))
+        {
+            return (null, null);
+        }
+
         if (entry.PreviousValue is null)
         {
             return (null, "缺少前值，无法回退。");
@@ -3108,6 +3380,80 @@ public sealed class PlanCoordinator
 
             return _intel.TryRead(out var actual, out _)
                 ? (actual.VoltageOffsetMillivolts.ToString(CultureInfo.InvariantCulture), null)
+                : (null, "回读失败。");
+        }
+
+        if (entry.Target is "cpu.intel.gt" or "cpu.intel.cache")
+        {
+            if (_intel is null)
+            {
+                return (null, "未装配 Intel MSR 调校通道。");
+            }
+
+            if (!int.TryParse(entry.PreviousValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var planeMv))
+            {
+                return (null, "前值不是整数电压偏移。");
+            }
+
+            // 核显与缓存平面：写回前值后按同一平面回读。
+            var plane = entry.Target == "cpu.intel.gt" ? 1 << 8 : 1 << 9;
+            if (!_intel.TryWriteVoltagePlane(plane, planeMv, out var planeError))
+            {
+                return (null, planeError);
+            }
+
+            return _intel.TryRead(out var planeState, out _)
+                ? ((plane == 1 << 8 ? planeState.GraphicsVoltageOffsetMillivolts : planeState.CacheVoltageOffsetMillivolts)
+                    .ToString(CultureInfo.InvariantCulture), null)
+                : (null, "回读失败。");
+        }
+
+        if (string.Equals(entry.Target, "cpu.intel.turbo", StringComparison.Ordinal))
+        {
+            if (_intel is null)
+            {
+                return (null, "未装配 Intel MSR 调校通道。");
+            }
+
+            var previousRatios = entry.PreviousValue
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(static part => int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ratio) ? ratio : -1)
+                .ToArray();
+
+            if (previousRatios.Length == 0 || previousRatios.Any(static ratio => ratio < 0))
+            {
+                return (null, "睿频前值格式非法。");
+            }
+
+            if (!_intel.TryWriteTurboRatios(previousRatios, out var turboError))
+            {
+                return (null, turboError);
+            }
+
+            return _intel.TryRead(out var turboState, out _) && turboState.TurboRatios is { Count: > 0 } actualRatios
+                ? (string.Join(",", actualRatios.Select(static r => r.ToString(CultureInfo.InvariantCulture))), null)
+                : (null, "回读失败。");
+        }
+
+        if (string.Equals(entry.Target, "cpu.oc.pbo", StringComparison.Ordinal))
+        {
+            if (_tuning is not IAmdOcProvider ocRestore)
+            {
+                return (null, "当前调校通道不支持运行时 OC。");
+            }
+
+            if (!int.TryParse(entry.PreviousValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var prevScalar))
+            {
+                return (null, "PBO Scalar 前值不是整数。");
+            }
+
+            if (!ocRestore.TrySetPboScalar(prevScalar, out var scalarError))
+            {
+                return (null, scalarError);
+            }
+
+            return ocRestore.TryReadPboScalar(out var scalarActual, out _)
+                ? (scalarActual.ToString(CultureInfo.InvariantCulture), null)
                 : (null, "回读失败。");
         }
 

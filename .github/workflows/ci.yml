@@ -2,9 +2,9 @@ name: Zentwik Next | Continuous Integration
 
 on:
   push:
-    branches: [next]
+    branches: [next, 'feat/**', 'fix/**']
   pull_request:
-    branches: [next]
+    branches: [next, 'feat/**', 'fix/**']
   workflow_dispatch:
 
 concurrency:

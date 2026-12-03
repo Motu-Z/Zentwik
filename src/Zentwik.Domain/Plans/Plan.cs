@@ -44,5 +44,7 @@ public abstract record Plan
 
     public PlanApplyRecord? LastApply { get; init; }
 
+    // 类型只由 planType 判别字段表达；Kind 是同一信息的计算属性，写进 JSON 只是重复一份。
+    [JsonIgnore]
     public abstract PlanKind Kind { get; }
 }

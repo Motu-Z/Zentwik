@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Zentwik.Domain.Power;
 
 namespace Zentwik.Domain.Plans;
@@ -17,6 +18,8 @@ public sealed record CoreTuning
     public int? CcdIndex { get; init; }
 
     // 为 true 时表示显式保持自动/默认，不继承 DefaultOffset 或 CcdOffsets。
+    // false 是默认值，写进 JSON 只是噪音（16 核就是 16 行 "auto": false）。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Auto { get; init; }
 
     // Curve Optimizer 值：有符号整数步进，负值降压，没有物理单位。null 表示未单独指定单核偏移。
@@ -27,6 +30,7 @@ public sealed record CoreTuning
 
 public sealed record CpuTuningPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.CpuTuning;
 
     // 空表示未绑定平台，应用时按探测结果解析。
@@ -47,7 +51,14 @@ public sealed record CpuTuningPlan : Plan
     public int? FMaxLimitMhz { get; init; }
 
     // Intel MSR 0x150 核心电压偏移（mV，负值为降压，仅当前会话有效）。
+    // 保留单值字段兼容旧方案与 CLI；新界面写 Intel 三平面时用下面的 Intel 复合配置。
     public int? IntelVoltageOffsetMillivolts { get; init; }
+
+    // Intel 三平面电压与八档睿频上限。null 表示本方案不管理 Intel 调校。
+    public IntelTuningConfig? Intel { get; init; }
+
+    // AMD 运行时 OC（全核频率 / CPU 电压 / PBO Scalar）。与 FMaxLimitMhz 互斥：两者都是频率控制入口。
+    public RuntimeOcConfig? Oc { get; init; }
 
     // 硬件功耗墙（PPT FAST/SLOW、TDC、EDC）。null 表示本方案不管理功耗墙；各项内部 null 表示该项不改。
     // 按 PROJECT_BRIEF 的领域划分，电压/频率/功耗同属 CPU 调校，因此不另立第四类方案。
@@ -70,6 +81,39 @@ public sealed record CurveShaperConfig
     public int this[int tier, int band] => Values[(tier * BandCount) + band];
 }
 
+/// <summary>
+/// Intel 调校：三个电压平面（核心 / 核显 / 缓存，mV，负值为降压）与八档睿频上限（倍频）。
+/// 各项为 null 表示本方案不动该项；<see cref="Ratios"/> 为 null 或空表示不动倍频。
+/// </summary>
+public sealed record IntelTuningConfig
+{
+    public const int RatioSlots = 8;
+
+    public int? CoreMilliVolts { get; init; }
+
+    public int? GraphicsMilliVolts { get; init; }
+
+    public int? CacheMilliVolts { get; init; }
+
+    public IReadOnlyList<int>? Ratios { get; init; }
+}
+
+/// <summary>
+/// AMD 运行时 OC。与 <see cref="CpuTuningPlan.FMaxLimitMhz"/> 互斥：两者都在改频率上限，
+/// 同时存在时以 OC 为准并回退 FMax 账本项。
+/// </summary>
+public sealed record RuntimeOcConfig
+{
+    public int? AllCoreMhz { get; init; }
+
+    public int? CpuMilliVolts { get; init; }
+
+    public int? PboScalar { get; init; }
+
+    public bool IsEmpty =>
+        AllCoreMhz is null && CpuMilliVolts is null && PboScalar is null;
+}
+
 public sealed record PowerSettingEntry
 {
     public required string SettingId { get; init; }
@@ -83,6 +127,7 @@ public sealed record PowerSettingEntry
 
 public sealed record PowerPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.Power;
 
     // null 表示只覆盖参数、不切换方案。
@@ -93,9 +138,22 @@ public sealed record PowerPlan : Plan
 
 public sealed record SchedulingRule
 {
+    /// <summary>
+    /// 规则身份（32 位无横线 GUID）。删除与更新用的句柄，与「绑哪个进程」解耦。
+    /// null = 旧数据，读取时以进程名当句柄。
+    /// </summary>
+    /// <remarks>
+    /// 只有进程名做键时，用户改了规则里的进程名就会变成「旧名字那条还在、新名字多一条」。
+    /// 旧版为此刻意给每条规则一个 Id（schedules.json 无历史包袱，构造时即生成）。
+    /// </remarks>
+    public string? Id { get; init; }
+
     public required string ProcessMatch { get; init; }
 
     public string? CpuMask { get; init; }
+
+    /// <summary>掩码 Id 快照（CpuMask 的来源）。掩码改名不影响绑定，删除后仍可显示当初绑的是哪套。</summary>
+    public string? MaskId { get; init; }
 
     public string? Priority { get; init; }
 
@@ -104,10 +162,23 @@ public sealed record SchedulingRule
 
     // 进程自行改回设置时是否重新施加。
     public bool Enforce { get; init; } = true;
+
+    /// <summary>
+    /// 该规则是否启用。关掉的规则仍然保留，但不参与下发与持续监控 ——
+    /// 「先存着、暂时不想生效」是旧版就有的用法，不能因为切换存储就丢掉。
+    /// </summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// 规则来源路径。仅用于排障与界面回显，不参与匹配 ——
+    /// 同一程序换安装目录不该要求用户重配一次规则。
+    /// </summary>
+    public string? Path { get; init; }
 }
 
 public sealed record SchedulingPlan : Plan
 {
+    [JsonIgnore]
     public override PlanKind Kind => PlanKind.Scheduling;
 
     public IReadOnlyList<SchedulingRule> Rules { get; init; } = [];

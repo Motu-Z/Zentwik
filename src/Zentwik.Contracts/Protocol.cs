@@ -180,7 +180,14 @@ public sealed class ResponseEnvelope
         new() { V = ProtocolInfo.Version, Id = id, Op = op, Ok = true, Data = data };
 }
 
-public sealed class ProtocolException(string message) : Exception(message);
+public class ProtocolException(string message) : Exception(message);
+
+/// <summary>
+/// 对端在一帧中途断开。这不是协议违规：客户端进程被关掉（正常退出、强杀、诊断进程
+/// <c>Environment.Exit</c>）时，长度头已写出、正文还没写完，这里读到的就是 EOF。
+/// 分开一个类型，服务端才能按「客户端断开」记 INFO，而不是每次都报协议错误。
+/// </summary>
+public sealed class FrameTruncatedException(string message) : ProtocolException(message);
 
 /// <summary>
 /// 4 字节小端长度 + UTF-8 正文。长度前缀让分帧不依赖正文内容，超限也能在读取正文前拒绝。
@@ -197,8 +204,13 @@ public static class Frames
         var header = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
         await stream.WriteAsync(header, ct).ConfigureAwait(false);
-        await stream.WriteAsync(body, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
+
+        // 长度头已经出去了，正文就一定得写完：这里若跟着调用方取消，流上会留半帧，
+        // 服务端只能读到 truncated，而且后面的帧全部错位。给正文单独一个上限，
+        // 对端死掉时靠管道写失败退出，不靠取消。
+        using var bodyCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await stream.WriteAsync(body, bodyCts.Token).ConfigureAwait(false);
+        await stream.FlushAsync(bodyCts.Token).ConfigureAwait(false);
     }
 
     public static async Task<byte[]?> ReadAsync(Stream stream, CancellationToken ct)
@@ -212,7 +224,7 @@ public static class Frames
 
         if (read != 4)
         {
-            throw new ProtocolException("truncated frame header");
+            throw new FrameTruncatedException("truncated frame header");
         }
 
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -228,7 +240,7 @@ public static class Frames
             var filled = await stream.ReadAtLeastAsync(body, length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
             if (filled != length)
             {
-                throw new ProtocolException("truncated frame body");
+                throw new FrameTruncatedException("truncated frame body");
             }
 
             return body.ToArray();

@@ -1219,6 +1219,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
             rules.Add(new SchedulingRule
             {
+                Id = Guid.NewGuid().ToString("N"),
                 ProcessMatch = assignment[0],
                 CpuMask = mask,
                 Priority = priority,

@@ -36,7 +36,24 @@ public sealed class FrameTests
     public async Task Read_Rejects_Truncated_Header()
     {
         using var stream = new MemoryStream([0x01, 0x02]);
-        await Assert.ThrowsAsync<ProtocolException>(() =>
+
+        // 半帧 = 对端消失（进程被关/被杀），不是协议违规：单独一个类型，
+        // 服务端才能按「客户端断开」记 INFO，而不是每次退出都报协议错误。
+        await Assert.ThrowsAsync<FrameTruncatedException>(() =>
+            Frames.ReadAsync(stream, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Read_Rejects_Truncated_Body()
+    {
+        using var stream = new MemoryStream();
+        var header = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, 32);
+        await stream.WriteAsync(header, CancellationToken.None);
+        await stream.WriteAsync(new byte[10], CancellationToken.None);
+        stream.Position = 0;
+
+        await Assert.ThrowsAsync<FrameTruncatedException>(() =>
             Frames.ReadAsync(stream, CancellationToken.None));
     }
 
