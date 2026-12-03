@@ -158,7 +158,7 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
 
         _scheduler.TryRead(Pid, out var restored, out _, out _);
         Assert.Equal("0x3", restored);
-        Assert.DoesNotContain(_plans.Ledger.Entries, entry =>
-            string.Equals(entry.Target, $"sched.{Pid}.affinity", StringComparison.Ordinal));
+        Assert.DoesNotContain(_plans.Bindings, binding =>
+            binding.Pid == Pid && binding.Affinity is not null);
     }
 }

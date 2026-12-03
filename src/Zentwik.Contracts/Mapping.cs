@@ -1,6 +1,7 @@
 using Zentwik.Contracts.Dto;
 using Zentwik.Domain.Capabilities;
 using Zentwik.Domain.Plans;
+using Zentwik.Domain.Processes;
 using Zentwik.Domain.Scenes;
 using Zentwik.Domain.Settings;
 
@@ -61,5 +62,26 @@ public static class Mapping
         settings.Accent,
         settings.UiScale,
         settings.MonitorIntervalMs,
-        settings.SensorIntervalMs);
+        settings.SensorIntervalMs,
+        settings.AutoApplyTuning,
+        settings.SmartAntiBrick,
+        settings.SmartHibernateAware,
+        settings.WatchProcesses,
+        settings.Startup,
+        settings.CloseBehavior,
+        settings.ToastDurationSeconds,
+        settings.ErrorBubble,
+        settings.NotifyOnTraySuccess,
+        settings.ShowHintText);
+
+    public static CpuMaskDto ToDto(CpuMask mask) => new(
+        mask.Id,
+        mask.Name,
+        mask.Mask,
+        mask.Type,
+        CpuMaskRules.CoreCount(mask.Mask),
+        mask.Preset);
+
+    public static CpuMaskDto[] ToDto(IReadOnlyList<CpuMask> masks) =>
+        [.. masks.Select(ToDto)];
 }

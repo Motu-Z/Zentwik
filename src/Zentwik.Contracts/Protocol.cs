@@ -60,6 +60,20 @@ public static class Ops
     public const string SettingsGet = "settings.get";
     public const string SettingsSet = "settings.set";
 
+    /// <summary>自定义核心掩码库：列表 / 新增或覆盖 / 删除。三个都返回整份列表。</summary>
+    public const string MasksList = "masks.list";
+    public const string MasksSave = "masks.save";
+    public const string MasksDelete = "masks.delete";
+
+    /// <summary>启动护栏状态（连续失败次数、是否已拦截、最近一次开机重放的结论）。</summary>
+    public const string BootGuardStatus = "boot.guard.status";
+
+    /// <summary>手动重放已保存的调校，不受「启动时自动应用调校」开关约束；成功后清空护栏计数。</summary>
+    public const string TuningApplySaved = "tuning.apply";
+
+    /// <summary>导入旧版（main 分支）留在用户目录下的 plans/scenarios/masks/schedules 配置。</summary>
+    public const string LegacyImport = "legacy.import";
+
     /// <summary>只读进程枚举：全表 PID/名字/优先级，路径与 CPU% 只对账本内与选中的 PID 单查。</summary>
     public const string ProcessList = "process.list";
 
@@ -97,6 +111,9 @@ public static class Ops
 
     public const string DiagnosticsDoctor = "diagnostics.doctor";
     public const string DiagnosticsLog = "diagnostics.log";
+
+    /// <summary>把日志文件按级别与行数另存一份，路径由调用方给。</summary>
+    public const string DiagnosticsLogExport = "diagnostics.log.export";
 }
 
 public static class Events

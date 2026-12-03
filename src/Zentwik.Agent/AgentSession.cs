@@ -611,9 +611,66 @@ internal sealed class AgentSession : IAsyncDisposable
 
             case Ops.DiagnosticsLog:
             {
-                var limit = RequirePayload(request, ZentwikJson.Default.LogRequest).Limit;
-                var entries = _server.Log.Recent(limit).ToArray();
+                var body = RequirePayload(request, ZentwikJson.Default.LogRequest);
+                var entries = _server.Log.Recent(body.Limit, body.Level).ToArray();
                 return Ok(request, JsonSerializer.SerializeToElement(entries, ZentwikJson.Default.LogEntryDtoArray));
+            }
+
+            case Ops.DiagnosticsLogExport:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.LogExportRequest);
+                var path = string.IsNullOrWhiteSpace(body.Path) ? DefaultLogExportPath() : body.Path;
+                if (!Path.IsPathFullyQualified(path))
+                {
+                    throw new CoreException(ErrorCodes.PayloadInvalid, "导出路径必须是绝对路径。");
+                }
+
+                var (lines, bytes) = _server.Log.Export(path, body.Level, body.Limit);
+                _log.Info($"日志已导出到 {path}（{lines} 行，{bytes} 字节）。");
+                return Ok(request, JsonSerializer.SerializeToElement(
+                    new LogExportResultDto(path, lines, bytes),
+                    ZentwikJson.Default.LogExportResultDto));
+            }
+
+            case Ops.MasksList:
+                return Ok(request, JsonSerializer.SerializeToElement(
+                    Mapping.ToDto(_server.Masks.All),
+                    ZentwikJson.Default.CpuMaskDtoArray));
+
+            case Ops.MasksSave:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.CpuMaskSaveRequest);
+                var saved = await _server.Masks.UpsertAsync(body.Id, body.Name, body.Mask, body.Type, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(
+                    Mapping.ToDto(saved),
+                    ZentwikJson.Default.CpuMaskDtoArray));
+            }
+
+            case Ops.MasksDelete:
+            {
+                var id = RequirePayload(request, ZentwikJson.Default.IdRequest).Id;
+                var remaining = await _server.Masks.DeleteAsync(id, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(
+                    Mapping.ToDto(remaining),
+                    ZentwikJson.Default.CpuMaskDtoArray));
+            }
+
+            case Ops.BootGuardStatus:
+                return Ok(request, JsonSerializer.SerializeToElement(BootGuardDto(), ZentwikJson.Default.BootGuardStatusDto));
+
+            case Ops.TuningApplySaved:
+            {
+                // 用户显式点「应用」：绕过「启动时自动应用调校」开关，成功后护栏计数清零。
+                var settings = _server.Store.Current.Settings with { AutoApplyTuning = true };
+                await _server.StartupTuning.ApplyAsync(settings, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(BootGuardDto(), ZentwikJson.Default.BootGuardStatusDto));
+            }
+
+            case Ops.LegacyImport:
+            {
+                var body = RequirePayload(request, ZentwikJson.Default.LegacyImportRequest);
+                var result = await _server.LegacyImport.RunAsync(body.Directory, body.DryRun, ct).ConfigureAwait(false);
+                return Ok(request, JsonSerializer.SerializeToElement(result, ZentwikJson.Default.LegacyImportResultDto));
             }
 
             case Ops.TelemetrySubscribe:
@@ -765,11 +822,53 @@ internal sealed class AgentSession : IAsyncDisposable
             throw new CoreException(ErrorCodes.PayloadInvalid, error ?? "设置非法。");
         }
 
+        if (!UserSettingsRules.TryApplyBehavior(
+                updated,
+                patch.Startup,
+                patch.CloseBehavior,
+                patch.AutoApplyTuning,
+                patch.SmartAntiBrick,
+                patch.SmartHibernateAware,
+                patch.WatchProcesses,
+                patch.ErrorBubble,
+                patch.NotifyOnTraySuccess,
+                patch.ShowHintText,
+                out updated,
+                out error,
+                patch.ToastDurationSeconds))
+        {
+            throw new CoreException(ErrorCodes.PayloadInvalid, error ?? "设置非法。");
+        }
+
         var saved = await _server.Store.UpdateSettingsAsync(updated, ct).ConfigureAwait(false);
         var effective = saved?.Settings ?? updated;
-        _log.Info($"设置已更新：语言={effective.Language} 主题={effective.Theme} 强调色={effective.Accent} 缩放={effective.UiScale} 推送={effective.MonitorIntervalMs}ms 传感器={effective.SensorIntervalMs}ms");
+        _log.Info(
+            $"设置已更新：语言={effective.Language} 主题={effective.Theme} 强调色={effective.Accent} 缩放={effective.UiScale} "
+            + $"推送={effective.MonitorIntervalMs}ms 传感器={effective.SensorIntervalMs}ms "
+            + $"自启={effective.Startup} 关闭={effective.CloseBehavior} 开机调校={effective.AutoApplyTuning}");
 
         return Ok(request, JsonSerializer.SerializeToElement(Mapping.ToDto(effective), ZentwikJson.Default.SettingsDto));
+    }
+
+    private string DefaultLogExportPath() =>
+        Path.Combine(_server.Log.DirectoryPath, "exports", $"zentwik-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+
+    private BootGuardStatusDto BootGuardDto()
+    {
+        var status = _server.BootGuard.Read();
+        var settings = _server.Store.Current.Settings;
+        var last = _server.StartupTuning.LastOutcome;
+        return new BootGuardStatusDto(
+            status.Failures,
+            status.MaxFailures,
+            status.Blocked,
+            status.LastAttemptAt,
+            status.BlockedAt,
+            settings.AutoApplyTuning,
+            settings.SmartAntiBrick,
+            last?.Executed ?? false,
+            last?.Reason,
+            last?.Plans ?? []);
     }
 
     private ResponseEnvelope StartTelemetry(RequestEnvelope request)

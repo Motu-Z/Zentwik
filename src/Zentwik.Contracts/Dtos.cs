@@ -85,7 +85,17 @@ public sealed record SettingsDto(
     string Accent,
     double UiScale,
     int MonitorIntervalMs,
-    int SensorIntervalMs);
+    int SensorIntervalMs,
+    bool AutoApplyTuning,
+    bool SmartAntiBrick,
+    bool SmartHibernateAware,
+    bool WatchProcesses,
+    string Startup,
+    string CloseBehavior,
+    int ToastDurationSeconds,
+    bool ErrorBubble,
+    bool NotifyOnTraySuccess,
+    bool ShowHintText);
 
 /// <summary>部分更新：null 字段表示不修改。</summary>
 public sealed record SettingsPatch(
@@ -94,7 +104,17 @@ public sealed record SettingsPatch(
     string? Accent,
     double? UiScale,
     int? MonitorIntervalMs = null,
-    int? SensorIntervalMs = null);
+    int? SensorIntervalMs = null,
+    string? Startup = null,
+    string? CloseBehavior = null,
+    bool? AutoApplyTuning = null,
+    bool? SmartAntiBrick = null,
+    bool? SmartHibernateAware = null,
+    bool? WatchProcesses = null,
+    bool? ErrorBubble = null,
+    bool? NotifyOnTraySuccess = null,
+    bool? ShowHintText = null,
+    int? ToastDurationSeconds = null);
 
 /// <summary>SensorIntervalMs 为 null 时用设置里的值。</summary>
 public sealed record SubscriptionRequest(int IntervalMs, int? SensorIntervalMs = null);
@@ -115,7 +135,13 @@ public sealed record IdRequest(string Id);
 /// <summary>方案应用请求。AllowRaise 只对含 TDC/EDC 的 CPU 调校方案有意义。</summary>
 public sealed record PlanApplyRequest(string Id, bool AllowRaise = false);
 
-public sealed record LogRequest(int Limit);
+/// <summary>Level 为 null 表示不过滤（info / warn / error）。</summary>
+public sealed record LogRequest(int Limit, string? Level = null);
+
+/// <summary>导出日志。Path 为空时写到数据目录的 logs/exports 下，由服务端决定文件名。</summary>
+public sealed record LogExportRequest(string? Path = null, string? Level = null, int Limit = 2000);
+
+public sealed record LogExportResultDto(string Path, int Lines, long Bytes);
 
 /// <summary>
 /// 一个 Windows 电源方案。Guid 是系统标识，Name 是显示名。
@@ -390,3 +416,47 @@ public sealed record OcWriteResultDto(
     IReadOnlyList<string> Accepted,
     IReadOnlyList<string> Failed,
     string? Error);
+
+/// <summary>一条自定义核心掩码。CoreCount 由服务端按位图算好，客户端不必自己实现 popcount。</summary>
+public sealed record CpuMaskDto(
+    string Id,
+    string Name,
+    string Mask,
+    string Type,
+    int CoreCount,
+    bool Preset);
+
+/// <summary>新建或覆盖一条掩码。Id 为空表示新建。</summary>
+public sealed record CpuMaskSaveRequest(
+    string? Id,
+    string Name,
+    string Mask,
+    string? Type = null);
+
+/// <summary>启动护栏状态。<c>Maximum</c> 是连续失败上限，界面据此显示「n/3」。</summary>
+public sealed record BootGuardStatusDto(
+    int Failures,
+    int Maximum,
+    bool Blocked,
+    DateTimeOffset? LastAttemptAt,
+    DateTimeOffset? BlockedAt,
+    bool AutoApplyTuning,
+    bool SmartAntiBrick,
+    bool LastRunExecuted,
+    string? LastRunReason,
+    IReadOnlyList<string> LastRunPlans);
+
+/// <summary>导入旧版配置。Directory 为用户目录下的 Zentwik 文件夹；DryRun 只统计不落盘。</summary>
+public sealed record LegacyImportRequest(string? Directory, bool DryRun = false);
+
+public sealed record LegacyImportResultDto(
+    bool DryRun,
+    string Directory,
+    int Plans,
+    int Scenes,
+    int Masks,
+    bool SettingsUpdated,
+    IReadOnlyList<string> PlanNames,
+    int SceneRules,
+    IReadOnlyList<string> Skipped,
+    IReadOnlyList<string> Warnings);

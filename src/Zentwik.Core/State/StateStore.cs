@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Zentwik.Contracts.Json;
 using Zentwik.Core.Diagnostics;
 using Zentwik.Domain.Persistence;
+using Zentwik.Domain.Processes;
 using Zentwik.Domain.Settings;
 
 namespace Zentwik.Core.State;
@@ -68,14 +69,22 @@ public sealed class StateStore
 
             // 旧文件可能缺少后加的集合字段，反序列化会得到 null；缺失按空集合处理，不当作损坏。
             // 数值设置项缺失会得到 0，须回落默认值，否则会被当成"间隔调成 0"。
+            var ledger = document.Ledger ?? [];
+            var legacyScheduling = ledger.Where(static entry => entry.Target.StartsWith("sched.", StringComparison.Ordinal)).ToArray();
+            var keptLedger = legacyScheduling.Length == 0 ? ledger : ledger.Except(legacyScheduling).ToArray();
+
             Current = document with
             {
                 Settings = UserSettingsRules.Normalize(document.Settings ?? new UserSettings()),
                 Plans = document.Plans ?? [],
                 Scenes = document.Scenes ?? [],
-                Ledger = document.Ledger ?? [],
+                Ledger = keptLedger,
+                Masks = NormalizeMasks(document.Masks),
                 EnabledOptionalModules = document.EnabledOptionalModules ?? [],
             };
+
+            // 进程调度已改为内存态：旧文件里的 sched.* 条目没有跨重启意义，读入时丢掉并回写。
+            migrated |= legacyScheduling.Length > 0;
             // 载入条目不单列一行：启动汇总行会报「状态 已加载（方案 x / 场景 y / 账本 z）」。
             LoadState = migrated ? "已升级" : "已加载";
 
@@ -132,6 +141,45 @@ public sealed class StateStore
 
     public Task<StateDocument?> UpdateSettingsAsync(UserSettings settings, CancellationToken ct = default) =>
         UpdateAsync(current => current with { Settings = settings }, ct);
+
+    /// <summary>
+    /// 丢弃解析不了的掩码条目并把掩码文本规范化：坏了一条不该让整份掩码库消失。
+    /// 缺 Id 的旧条目补一个，否则删除与规则引用都无从下手。
+    /// </summary>
+    private static IReadOnlyList<CpuMask> NormalizeMasks(IReadOnlyList<CpuMask>? masks)
+    {
+        if (masks is not { Count: > 0 })
+        {
+            return [];
+        }
+
+        var normalized = new List<CpuMask>(masks.Count);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var mask in masks)
+        {
+            if (string.IsNullOrWhiteSpace(mask.Name) || !CpuMaskRules.TryParse(mask.Mask, out var bits) || bits == 0)
+            {
+                continue;
+            }
+
+            var id = string.IsNullOrWhiteSpace(mask.Id) ? Guid.NewGuid().ToString("N") : mask.Id;
+            if (!ids.Add(id))
+            {
+                continue;
+            }
+
+            normalized.Add(mask with
+            {
+                Id = id,
+                Name = mask.Name.Trim(),
+                Mask = CpuMaskRules.Format(bits),
+                Type = CpuMaskTypes.Parse(mask.Type),
+            });
+        }
+
+        return normalized;
+    }
 
     private async Task WriteAtomicAsync(StateDocument document, CancellationToken ct)
     {

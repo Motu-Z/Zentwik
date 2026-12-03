@@ -1,4 +1,3 @@
-using System.Globalization;
 using Zentwik.Domain.Ownership;
 using Zentwik.Platform;
 using Zentwik.Platform.Windows;
@@ -31,10 +30,8 @@ public sealed record ProcessRow(
 public sealed class ProcessQueryService(
     IProcessInventory inventory,
     IProcessScheduler scheduler,
-    StateLedger ledger)
+    PidBindingStore bindings)
 {
-    private const string SchedulingPrefix = "sched.";
-
     public IReadOnlyList<ProcessRow> List(int? selectedPid)
     {
         var detail = HeldProcessIds();
@@ -105,32 +102,14 @@ public sealed class ProcessQueryService(
             .ThenBy(static row => row.Pid)];
     }
 
-    private HashSet<int> HeldProcessIds()
-    {
-        var pids = new HashSet<int>();
-        foreach (var entry in ledger.Entries)
-        {
-            if (StateLedger.IsHeld(entry) && TryParsePid(entry.Target, out var pid))
-            {
-                pids.Add(pid);
-            }
-        }
-
-        return pids;
-    }
+    private HashSet<int> HeldProcessIds() => [.. bindings.Entries.Select(static binding => binding.Pid)];
 
     private Dictionary<int, string> HeldRuleSummaries()
     {
         var parts = new Dictionary<int, List<string>>();
-        foreach (var entry in ledger.Entries)
+        foreach (var (pid, field, claim) in bindings.AllClaims)
         {
-            if (!StateLedger.IsHeld(entry) || !TryParsePid(entry.Target, out var pid))
-            {
-                continue;
-            }
-
-            var field = entry.Target[(entry.Target.LastIndexOf('.') + 1)..];
-            if (entry.DesiredValue is not { } desired)
+            if (claim.Desired is not { } desired)
             {
                 continue;
             }
@@ -141,7 +120,7 @@ public sealed class ProcessQueryService(
                 parts[pid] = list;
             }
 
-            list.Add($"{field}={desired}");
+            list.Add($"{FieldName(field)}={desired}");
         }
 
         return parts.ToDictionary(
@@ -149,21 +128,10 @@ public sealed class ProcessQueryService(
             static pair => string.Join(", ", pair.Value));
     }
 
-    private static bool TryParsePid(string target, out int pid)
+    private static string FieldName(BindingField field) => field switch
     {
-        pid = 0;
-        if (!target.StartsWith(SchedulingPrefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var rest = target[SchedulingPrefix.Length..];
-        var dot = rest.IndexOf('.');
-        if (dot <= 0)
-        {
-            return false;
-        }
-
-        return int.TryParse(rest[..dot], NumberStyles.Integer, CultureInfo.InvariantCulture, out pid);
-    }
+        BindingField.Affinity => "affinity",
+        BindingField.Priority => "priority",
+        _ => "cpusets",
+    };
 }
