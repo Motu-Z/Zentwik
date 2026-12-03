@@ -62,10 +62,10 @@ public sealed class ProcessApplyTests : IAsyncLifetime
         Assert.True(result.Success, result.Error);
         Assert.Equal("0xF", result.CpuMask);
 
-        var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get($"sched.{Pid}.affinity"));
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
-        Assert.Equal(LedgerStatus.Applied, entry.Status);
+        var claim = Assert.IsType<BindingClaim>(_plans.Bindings.Single(binding => binding.Pid == Pid).Affinity);
+        Assert.Equal(OwnerKind.User, claim.Owner);
+        Assert.Equal(LedgerStatus.Applied, claim.Status);
+        Assert.Equal("0xF", claim.Actual);
     }
 
     [Fact]
@@ -76,6 +76,7 @@ public sealed class ProcessApplyTests : IAsyncLifetime
 
         Assert.Equal(ErrorCodes.ProcessStale, ex.Code);
         Assert.Empty(_plans.Ledger.Entries);
+        Assert.Empty(_plans.Bindings);
         Assert.Empty(_scheduler.Applied);
     }
 
@@ -91,14 +92,9 @@ public sealed class ProcessApplyTests : IAsyncLifetime
         Assert.True(cleared.Success, cleared.Error);
         Assert.Contains(Pid, _scheduler.ClearedAffinity);
 
-        var entry = _plans.Ledger.Get($"sched.{Pid}.affinity");
-        Assert.True(entry is null || entry.Owner != OwnerKind.User);
-
-        // 清除后账本要记清除后的真实值，不能留着清除前的旧掩码。
-        var all = Environment.ProcessorCount >= 64
-            ? ulong.MaxValue
-            : (1UL << Environment.ProcessorCount) - 1;
-        Assert.Equal($"0x{all:X}", entry?.ActualValue);
+        // 清除后接管项直接解绑，下一次规则评估再按方案下发。
+        Assert.Null(_plans.Bindings.FirstOrDefault(binding => binding.Pid == Pid)?.Affinity);
+        Assert.Null(_plans.Bindings.FirstOrDefault(binding => binding.Pid == Pid)?.Priority);
     }
 
     [Fact]

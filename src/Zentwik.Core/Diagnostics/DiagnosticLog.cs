@@ -97,7 +97,8 @@ public sealed class DiagnosticLog : IDisposable
 
     public IReadOnlyList<LogEntryDto> RecentErrors(int limit) => Recent(limit, "error");
 
-    private IReadOnlyList<LogEntryDto> Recent(int limit, string? level)
+    /// <summary>按级别过滤的环形缓冲。<paramref name="level"/> 为 null 表示不过滤。</summary>
+    public IReadOnlyList<LogEntryDto> Recent(int limit, string? level)
     {
         lock (_gate)
         {
@@ -107,6 +108,90 @@ public sealed class DiagnosticLog : IDisposable
                 .ToArray();
         }
     }
+
+    /// <summary>
+    /// 把日志文件按级别与行数过滤后另存一份。读的是磁盘上的分日文件而不是环形缓冲：
+    /// debug 行进文件不进缓冲，从缓冲导出等于把它们悄悄丢掉。
+    /// </summary>
+    /// <returns>写出的行数与字节数。</returns>
+    public (int Lines, long Bytes) Export(string path, string? level, int limit)
+    {
+        // 写自己的日志前先把手里的缓冲落盘，否则刚发生的那几行不在文件里。
+        lock (_gate)
+        {
+            FlushDebugLocked();
+            _writer?.Flush();
+        }
+
+        var lines = ReadLogLines(level, limit);
+        var text = string.Join(Environment.NewLine, lines);
+
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, lines.Count == 0 ? string.Empty : text + Environment.NewLine, Encoding.UTF8);
+
+        return (lines.Count, new FileInfo(path).Length);
+    }
+
+    /// <summary>从最新的分日文件往前收集，够 limit 行就停。</summary>
+    private List<string> ReadLogLines(string? level, int limit)
+    {
+        var collected = new List<string>();
+        var wanted = Math.Clamp(limit, 1, 200_000);
+
+        foreach (var path in System.IO.Directory.EnumerateFiles(_directory, "agent-*.log").OrderDescending())
+        {
+            string[] lines;
+            try
+            {
+                lines = ReadAllLinesShared(path);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            for (var i = lines.Length - 1; i >= 0 && collected.Count < wanted; i--)
+            {
+                if (MatchesLevel(lines[i], level))
+                {
+                    collected.Add(lines[i]);
+                }
+            }
+
+            if (collected.Count >= wanted)
+            {
+                break;
+            }
+        }
+
+        collected.Reverse();
+        return collected;
+    }
+
+    /// <summary>日志文件由本进程持写句柄，共享模式必须含 Write，否则连自己都读不开。</summary>
+    private static string[] ReadAllLinesShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return [.. lines];
+    }
+
+    /// <summary>级别在行内的位置由 <see cref="EmitLocked"/> 的格式决定：23 位时间戳 + 空格 + 5 位级别。</summary>
+    private static bool MatchesLevel(string line, string? level) =>
+        level is null
+        || (line.Length > 29
+            && string.Equals(line.Substring(24, 5).TrimEnd(), level, StringComparison.OrdinalIgnoreCase));
 
     private void Write(string level, string message, bool visibleToUi = true)
     {

@@ -109,9 +109,13 @@ var capabilities = new CapabilityService(
 // 同一个开机时间实例给协调器与场景引擎：两者都靠它判断「是否跨整机重启」。
 var bootInfo = new SystemBootInfo();
 var plans = new PlanCoordinator(store, tuning, power, scheduler, log, intel, powerStatus, powerLimits, () => modules.IsEnabled(ModuleIds.PowerLimits), bootInfo);
-var processQuery = new ProcessQueryService(processInventory, scheduler, plans.Ledger);
+var processQuery = new ProcessQueryService(processInventory, scheduler, plans.BindingStore);
 var powerSchemes = new PowerSchemeService(power, new PowerSchemeBackupStore(options.DataDirectory, log), log);
 var scenes = new SceneEngine(store, plans, scheduler, powerStatus, log, bootInfo);
+var masks = new MaskLibrary(store);
+var legacyImport = new LegacyImport(store, log);
+var bootGuard = new BootGuard(options.DataDirectory, log);
+var startupTuning = new StartupTuning(store, plans, bootGuard, log);
 
 // 必须在 RecoverAsync 之前：它会覆写 LastBootTimeUtc，之后再比对就永远相等。
 await plans.ClearStalePowerBaselineAsync().ConfigureAwait(false);
@@ -121,6 +125,13 @@ if (recovered.Count > 0)
     log.Info($"启动补回退 {recovered.Count} 项，成功 {recovered.Count(static outcome => outcome.Status == LedgerStatus.Reverted)} 项。");
 }
 
+// 开机静默重放已保存的调校。排在场景恢复之后：先让遗留写入回退掉，再写本次该生效的值。
+var startup = await startupTuning.ApplyAsync(store.Current.Settings).ConfigureAwait(false);
+if (!startup.Executed && startup.Reason.Length > 0)
+{
+    log.Debug($"启动调校：{startup.Reason}");
+}
+
 var version = typeof(AgentServer).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 var runtime = new AgentRuntime(version, options.ServiceMode, options.UseFake, DateTimeOffset.Now);
 var doctor = new DoctorService(store, capabilities, log, runtime, system, () => scenes.ActiveSceneId, modules);
@@ -128,7 +139,8 @@ var doctor = new DoctorService(store, capabilities, log, runtime, system, () => 
 var policy = new CallerPolicy(store.Current.OwnerSid, RequireInteractiveSession: true, IntegrityLevel.Medium);
 var server = new AgentServer(
     options, store, hub, capabilities, system, log, plans, scenes, doctor, tuning, intel, policy,
-    powerNotifications, powerSchemes, modules, powerLimits, processQuery);
+    powerNotifications, powerSchemes, modules, powerLimits, processQuery,
+    masks, legacyImport, bootGuard, startupTuning);
 
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>

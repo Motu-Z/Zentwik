@@ -89,6 +89,34 @@ public static class Help
                     zentwik monitor 不带参数时按它们采样。
                     """);
                 break;
+            case "masks":
+                Console.WriteLine("""
+                    zentwik masks <subcommand>
+
+                      list                                       列出掩码库
+                      save [--id ID] --name <名称> --mask <0xHEX> [--type cpuSets|affinityMask]
+                                                                 新建或按 Id 覆盖
+                      delete --id ID                             删除掩码
+
+                    名称按显示宽度算，上限 12（6 个中文或 12 个英文）；自建掩码最多 10 套。
+                    """);
+                break;
+            case "boot":
+                Console.WriteLine("""
+                    zentwik boot [status|apply]
+
+                    status  启动护栏状态与最近一次开机重放的结论
+                    apply   手动重放已保存的调校（不受启动开关约束），成功后清空护栏计数
+                    """);
+                break;
+            case "import":
+                Console.WriteLine("""
+                    zentwik import --dir <旧数据目录> [--dry-run]
+
+                    导入旧版 %APPDATA%\Zentwik 的 plans.json / scenarios.json / masks.json /
+                    schedules.json / tuning.json / ui-settings.json。按 Id 补缺，已存在的跳过。
+                    """);
+                break;
             case "power":
                 Console.WriteLine("""
                     zentwik power <subcommand>
@@ -193,8 +221,11 @@ public static class Help
               power                     Windows 电源方案管理
               powerlimit                硬件功耗墙读写
               settings                  界面与语言设置
+              masks                     自定义掩码库
+              boot                      启动护栏状态与手动重放调校
+              import                    导入旧版配置
               doctor                    诊断信息
-              logs                      最近日志
+              logs [--level L] [--export 路径]  最近日志 / 导出日志
               bundle [--out 路径]       一键打包诊断材料（zip）
               help [command]            帮助
               version                   版本

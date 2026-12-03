@@ -411,6 +411,60 @@ public sealed class AgentConnection : IAsyncDisposable
                 ct)
             .ConfigureAwait(false);
 
+    public async Task<IReadOnlyList<LogEntryDto>> GetLogAsync(int limit, string? level, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.DiagnosticsLog,
+                new LogRequest(limit, level),
+                ZentwikJson.Default.LogRequest,
+                ZentwikJson.Default.LogEntryDtoArray,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<LogExportResultDto> ExportLogAsync(LogExportRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.DiagnosticsLogExport,
+                request,
+                ZentwikJson.Default.LogExportRequest,
+                ZentwikJson.Default.LogExportResultDto,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<CpuMaskDto>> ListMasksAsync(CancellationToken ct = default) =>
+        await InvokeAsync(Ops.MasksList, ZentwikJson.Default.CpuMaskDtoArray, ct).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<CpuMaskDto>> SaveMaskAsync(CpuMaskSaveRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.MasksSave,
+                request,
+                ZentwikJson.Default.CpuMaskSaveRequest,
+                ZentwikJson.Default.CpuMaskDtoArray,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<CpuMaskDto>> DeleteMaskAsync(string id, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.MasksDelete,
+                new IdRequest(id),
+                ZentwikJson.Default.IdRequest,
+                ZentwikJson.Default.CpuMaskDtoArray,
+                ct)
+            .ConfigureAwait(false);
+
+    public async Task<BootGuardStatusDto> GetBootGuardStatusAsync(CancellationToken ct = default) =>
+        await InvokeAsync(Ops.BootGuardStatus, ZentwikJson.Default.BootGuardStatusDto, ct).ConfigureAwait(false);
+
+    public async Task<BootGuardStatusDto> ApplySavedTuningAsync(CancellationToken ct = default) =>
+        await InvokeAsync(Ops.TuningApplySaved, ZentwikJson.Default.BootGuardStatusDto, ct).ConfigureAwait(false);
+
+    public async Task<LegacyImportResultDto> ImportLegacyAsync(LegacyImportRequest request, CancellationToken ct = default) =>
+        await InvokeAsync(
+                Ops.LegacyImport,
+                request,
+                ZentwikJson.Default.LegacyImportRequest,
+                ZentwikJson.Default.LegacyImportResultDto,
+                ct)
+            .ConfigureAwait(false);
+
     public async Task<SubscriptionAck> SubscribeTelemetryAsync(int? intervalMs, int? sensorIntervalMs = null, CancellationToken ct = default) =>
         await InvokeAsync(
                 Ops.TelemetrySubscribe,

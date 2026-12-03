@@ -6,6 +6,7 @@ using Zentwik.Domain.Ownership;
 using Zentwik.Domain.Persistence;
 using Zentwik.Domain.Plans;
 using Zentwik.Domain.Power;
+using Zentwik.Domain.Processes;
 using Zentwik.Domain.Scenes;
 using Zentwik.Domain.Settings;
 
@@ -36,6 +37,14 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(HistoryDto))]
 [JsonSerializable(typeof(IdRequest))]
 [JsonSerializable(typeof(LogRequest))]
+[JsonSerializable(typeof(LogExportRequest))]
+[JsonSerializable(typeof(LogExportResultDto))]
+[JsonSerializable(typeof(CpuMaskDto))]
+[JsonSerializable(typeof(CpuMaskDto[]))]
+[JsonSerializable(typeof(CpuMaskSaveRequest))]
+[JsonSerializable(typeof(BootGuardStatusDto))]
+[JsonSerializable(typeof(LegacyImportRequest))]
+[JsonSerializable(typeof(LegacyImportResultDto))]
 [JsonSerializable(typeof(PowerSchemeDto))]
 [JsonSerializable(typeof(PowerSchemeDto[]))]
 [JsonSerializable(typeof(PowerSchemeCreateRequest))]
@@ -99,5 +108,8 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(LedgerEntry))]
 [JsonSerializable(typeof(LedgerEntry[]))]
 [JsonSerializable(typeof(StateDocument))]
+[JsonSerializable(typeof(BootGuardState))]
+[JsonSerializable(typeof(CpuMask))]
+[JsonSerializable(typeof(CpuMask[]))]
 [JsonSerializable(typeof(UserSettings))]
 public sealed partial class ZentwikJson : JsonSerializerContext;

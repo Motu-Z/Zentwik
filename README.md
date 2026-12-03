@@ -20,7 +20,7 @@ Desktop     WinForms 客户端（裸控件）
 
 ```bash
 dotnet build Zentwik.slnx          # 0 警告 0 错误（TreatWarningsAsErrors）
-dotnet test  Zentwik.slnx          # 227 个用例
+dotnet test  Zentwik.slnx          # 470 个用例
 ```
 
 界面测试（`tests/Zentwik.Desktop.Tests`）在单个 STA 线程里创建真实窗口，用自动化 peer 校验控件名称、用容器实例化数量校验列表虚拟化。
@@ -122,3 +122,9 @@ dotnet run --project src/Zentwik.Cli -- tuning --json
 已真机闭环（9955HX，2026-11-29 复核）：AMD 逐核 CO 读写与回退、FMax 写入闭环、FAST/SLOW 功耗墙写入、CPU Sets/亲和性/优先级三路径、调度持续 enforce、场景接管与回退、Session 0 服务连接。全核 CO `0x07` 也已于 2026-11-29 真机写入：16 核 `0xD5` 回读与请求一致，随后按账本前值逐核还原回原曲线；它与逐核 `0x06` 的路径选择由「纯 `DefaultOffset`、无 CCD/单核覆盖、无 `AutoOverride`」静态判定，日志不记录 SMU 命令号，故「走的是 `0x07`」属条件判定 + 回读一致，不是打点证据。
 
 仅单测 / 位域验证，尚未真机：Curve Shaper（`0x84` 读 / `0xA6` 写）与 Intel 全部通道（`0x150` 电压偏移、`0x1AD` 睿频上限）。Curve Shaper 在本机 Fire Range 9955HX 运行时被固件门控：`0x84` 返回 SMU `0xFD`（前置条件未满足，不是未知命令 `0xFE`），SMU Debug Tool 同样失败，可排除 Zentwik 实现问题；OC / CS 的使能落在 BIOS / APCB，需在 BIOS 中启用，因此 `0xA6` 写入在本机**永久阻塞**（拿不到可还原的基线，也没有回读可验证）。
+
+## 许可
+
+本项目以 **GNU General Public License v3.0** 发布，全文见 [`LICENSE`](LICENSE)。
+
+随包分发的第三方组件（PawnIO 二进制模块 `AMDFamily17.bin` 等）许可见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 与 [`licenses/`](licenses/)；模块以独立文件形式随包，未与 Zentwik 自身代码静态链接。

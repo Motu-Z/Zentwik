@@ -72,6 +72,71 @@ public sealed class DiagnosticLogTests : IDisposable
         Assert.Equal(1, CountLines(ReadLog()));
     }
 
+    [Fact]
+    public void Recent_Filters_By_Level()
+    {
+        IReadOnlyList<LogEntryDto> errors = [];
+
+        Run(log =>
+        {
+            log.Info("信息一");
+            log.Warn("警告一");
+            log.Error("错误一");
+            errors = log.Recent(10, "error");
+        });
+
+        Assert.Equal("错误一", Assert.Single(errors).Message);
+    }
+
+    [Fact]
+    public void Export_Writes_Filtered_Lines_And_Honours_Limit()
+    {
+        var target = Path.Combine(_directory, "exports", "tail.log");
+
+        Run(log =>
+        {
+            log.Info("信息一");
+            log.Warn("警告一");
+            log.Warn("警告二");
+            log.Error("错误一");
+
+            // 攒批的 info 也要在导出前落盘，否则条数对不上。
+            var (lines, bytes) = log.Export(target, "warn", 10);
+
+            Assert.Equal(2, lines);
+            Assert.True(bytes > 0);
+        });
+
+        var exported = File.ReadAllText(target);
+        Assert.Contains("警告一", exported, StringComparison.Ordinal);
+        Assert.Contains("警告二", exported, StringComparison.Ordinal);
+
+        // 级别是精确匹配，与 diagnostics.log 的过滤口径一致。
+        Assert.DoesNotContain("错误一", exported, StringComparison.Ordinal);
+        Assert.DoesNotContain("信息一", exported, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Export_Limit_Keeps_The_Newest_Lines()
+    {
+        var target = Path.Combine(_directory, "exports", "newest.log");
+
+        Run(log =>
+        {
+            for (var i = 1; i <= 5; i++)
+            {
+                log.Error($"错误 {i}");
+            }
+
+            log.Export(target, "error", 2);
+        });
+
+        var exported = File.ReadAllText(target);
+        Assert.DoesNotContain("错误 3", exported, StringComparison.Ordinal);
+        Assert.Contains("错误 4", exported, StringComparison.Ordinal);
+        Assert.Contains("错误 5", exported, StringComparison.Ordinal);
+    }
+
     private void Run(Action<DiagnosticLog> body)
     {
         using var log = new DiagnosticLog(_directory, echoToConsole: false);

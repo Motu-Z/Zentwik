@@ -175,11 +175,19 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     public void Process_List_Only_Queries_Paths_For_Ledger_And_Selected_Pids()
     {
         var inventory = new FakeProcessInventory();
-        var ledger = new StateLedger();
-        ledger.Acquire("sched.1000.affinity", "plan:p", 0, "0x3", "0xF", "p");
-        ledger.Commit("sched.1000.affinity", "0xF");
+        var bindings = new PidBindingStore();
+        bindings.Touch(1000, 0);
+        bindings.Set(1000, BindingField.Affinity, new BindingClaim
+        {
+            Source = "plan:p",
+            PlanId = "p",
+            Owner = OwnerKind.Plan,
+            Desired = "0xF",
+            Previous = "0x3",
+            Status = LedgerStatus.Applied,
+        });
 
-        var service = new ProcessQueryService(inventory, new FakeProcessScheduler(), ledger);
+        var service = new ProcessQueryService(inventory, new FakeProcessScheduler(), bindings);
         var rows = service.List(selectedPid: 2000);
 
         Assert.Equal([1000, 2000], inventory.LastDetailPids.Order().ToArray());

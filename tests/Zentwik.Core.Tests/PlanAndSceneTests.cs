@@ -370,20 +370,6 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var scheduler = new FakeProcessScheduler(new ProcessTarget(4242, "game"));
         await _store.UpdateAsync(document => document with
         {
-            Ledger =
-            [
-                new LedgerEntry
-                {
-                    Target = "sched.4242.affinity",
-                    Source = "user",
-                    Owner = OwnerKind.User,
-                    Priority = int.MaxValue,
-                    Status = LedgerStatus.Applied,
-                    ActualValue = "0x3",
-                    Restorable = false,
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                },
-            ],
             Plans =
             [
                 new SchedulingPlan
@@ -399,6 +385,15 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         });
 
         var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        coordinator.BindingStore.Set(4242, BindingField.Affinity, new BindingClaim
+        {
+            Source = "ui:direct",
+            Owner = OwnerKind.User,
+            Priority = int.MaxValue,
+            Status = LedgerStatus.Applied,
+            Desired = "0x3",
+            Actual = "0x3",
+        });
         var outcome = await coordinator.ApplyAsync("sched", "scene:game", 10);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
@@ -408,7 +403,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         Assert.Equal("High", applied.Priority);
         Assert.Equal(LedgerStatus.Skipped, outcome.Targets.Single(t => t.Target == "sched.4242.affinity").Status);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "sched.4242.priority").Status);
-        Assert.Equal(OwnerKind.User, coordinator.Entries.Single(e => e.Target == "sched.4242.affinity").Owner);
+        Assert.Equal(OwnerKind.User, Claim(coordinator, 4242, BindingField.Affinity).Owner);
     }
 
     [Fact]
@@ -463,12 +458,12 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
-        Assert.NotNull(coordinator.Entries.SingleOrDefault(e => e.Target == "sched.1001.affinity"));
+        Assert.NotNull(Claim(coordinator, 1001, BindingField.Affinity));
 
         scheduler.RemoveProcess(1001);
         await coordinator.EnforceSchedulingAsync(scenes.ActiveSceneId);
 
-        Assert.DoesNotContain(coordinator.Entries, e => e.Target.StartsWith("sched.1001.", StringComparison.Ordinal));
+        Assert.DoesNotContain(coordinator.Bindings, binding => binding.Pid == 1001);
     }
 
     [Fact]
@@ -484,12 +479,12 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         scheduler.AddProcess(new ProcessTarget(2002, "game"), initialMask: "0x5", initialPriority: "BelowNormal");
         await coordinator.EnforceSchedulingAsync(scenes.ActiveSceneId);
 
-        var affinity = coordinator.Entries.Single(e => e.Target == "sched.2002.affinity");
-        var priority = coordinator.Entries.Single(e => e.Target == "sched.2002.priority");
-        Assert.Equal("0x5", affinity.PreviousValue);
-        Assert.Equal("0xF", affinity.ActualValue);
-        Assert.Equal("BelowNormal", priority.PreviousValue);
-        Assert.Equal("High", priority.ActualValue);
+        var affinity = Claim(coordinator, 2002, BindingField.Affinity);
+        var priority = Claim(coordinator, 2002, BindingField.Priority);
+        Assert.Equal("0x5", affinity.Previous);
+        Assert.Equal("0xF", affinity.Actual);
+        Assert.Equal("BelowNormal", priority.Previous);
+        Assert.Equal("High", priority.Actual);
     }
 
     [Fact]
@@ -512,9 +507,9 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var priorityApplied = Assert.Single(scheduler.Applied, entry => entry.Priority is not null);
         Assert.Equal("High", priorityApplied.Priority);
 
-        var affinity = coordinator.Entries.Single(e => e.Target == "sched.1001.affinity");
-        Assert.Equal("0x3", affinity.PreviousValue);
-        Assert.Equal("0xF", affinity.ActualValue);
+        var affinity = Claim(coordinator, 1001, BindingField.Affinity);
+        Assert.Equal("0x3", affinity.Previous);
+        Assert.Equal("0xF", affinity.Actual);
     }
 
     [Fact]
@@ -538,45 +533,35 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task EnforceScheduling_Respects_UserOwned_And_HigherPriority_Scene_Isolation()
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
-        await _store.UpdateAsync(document => document with
-        {
-            Ledger =
-            [
-                new LedgerEntry
-                {
-                    Target = "sched.1001.affinity",
-                    Source = "user",
-                    Owner = OwnerKind.User,
-                    Priority = int.MaxValue,
-                    Status = LedgerStatus.Applied,
-                    ActualValue = "0x3",
-                    Restorable = false,
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                },
-                new LedgerEntry
-                {
-                    Target = "sched.1001.priority",
-                    PlanId = "higher-plan",
-                    Source = "scene:higher",
-                    Owner = OwnerKind.Scene,
-                    Priority = 100,
-                    Status = LedgerStatus.Applied,
-                    PreviousValue = "Normal",
-                    DesiredValue = "AboveNormal",
-                    ActualValue = "AboveNormal",
-                    Restorable = true,
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                },
-            ],
-        });
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true, scenePriority: 10);
 
         var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        coordinator.BindingStore.Set(1001, BindingField.Affinity, new BindingClaim
+        {
+            Source = "ui:direct",
+            Owner = OwnerKind.User,
+            Priority = int.MaxValue,
+            Status = LedgerStatus.Applied,
+            Desired = "0x3",
+            Actual = "0x3",
+        });
+        coordinator.BindingStore.Set(1001, BindingField.Priority, new BindingClaim
+        {
+            PlanId = "higher-plan",
+            Source = "scene:higher",
+            Owner = OwnerKind.Scene,
+            Priority = 100,
+            Status = LedgerStatus.Applied,
+            Previous = "Normal",
+            Desired = "AboveNormal",
+            Actual = "AboveNormal",
+        });
+
         await coordinator.EnforceSchedulingAsync("sched-scene");
 
         Assert.Empty(scheduler.Applied);
-        Assert.Equal(OwnerKind.User, coordinator.Entries.Single(e => e.Target == "sched.1001.affinity").Owner);
-        Assert.Equal("scene:higher", coordinator.Entries.Single(e => e.Target == "sched.1001.priority").Source);
+        Assert.Equal(OwnerKind.User, Claim(coordinator, 1001, BindingField.Affinity).Owner);
+        Assert.Equal("scene:higher", Claim(coordinator, 1001, BindingField.Priority).Source);
     }
 
     [Fact]
@@ -783,7 +768,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, int.MaxValue - 1);
-        Assert.Equal("0x3", coordinator.Entries.Single(static e => e.Target == "sched.5001.affinity").PreviousValue);
+        Assert.Equal("0x3", Claim(coordinator, 5001, BindingField.Affinity).Previous);
 
         // 原进程退出后 PID 被新进程复用，新进程的初始掩码不是旧基线。
         scheduler.RemoveProcess(5001);
@@ -791,9 +776,9 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         await coordinator.EnforceSchedulingAsync(null);
 
-        var entry = coordinator.Entries.Single(static e => e.Target == "sched.5001.affinity");
-        Assert.Equal("0x7", entry.PreviousValue);
-        Assert.Equal("0xF", entry.ActualValue);
+        var entry = Claim(coordinator, 5001, BindingField.Affinity);
+        Assert.Equal("0x7", entry.Previous);
+        Assert.Equal("0xF", entry.Actual);
     }
 
     [Fact]
@@ -865,7 +850,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         Assert.Equal(PlanApplyState.Failed, outcome.State);
         Assert.Equal(LedgerStatus.Failed, Assert.Single(outcome.Targets).Status);
-        Assert.Equal(LedgerStatus.Failed, coordinator.Ledger.Get("sched.3003.cpusets")!.Status);
+        Assert.Equal(LedgerStatus.Failed, Claim(coordinator, 3003, BindingField.CpuSets).Status);
     }
 
     [Fact]
@@ -942,8 +927,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
-        Assert.NotNull(coordinator.Entries.SingleOrDefault(e => e.Target == "sched.4001.affinity"));
-        Assert.NotNull(coordinator.Entries.SingleOrDefault(e => e.Target == "sched.4001.priority"));
+        Assert.NotNull(Claim(coordinator, 4001, BindingField.Affinity));
+        Assert.NotNull(Claim(coordinator, 4001, BindingField.Priority));
 
         // 模拟配置变更：移除 CpuMask，仅保留 Priority
         await _store.UpdateAsync(document => document with
@@ -958,8 +943,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         await coordinator.EnforceSchedulingAsync(scenes.ActiveSceneId);
 
-        Assert.DoesNotContain(coordinator.Entries, e => e.Target == "sched.4001.affinity");
-        Assert.Contains(coordinator.Entries, e => e.Target == "sched.4001.priority" && e.Status == LedgerStatus.Applied);
+        Assert.Null(ClaimOrNull(coordinator, 4001, BindingField.Affinity));
+        Assert.Equal(LedgerStatus.Applied, Claim(coordinator, 4001, BindingField.Priority).Status);
         Assert.True(scheduler.TryRead(4001, out var maskAfter, out var prioAfter, out _));
         Assert.Equal("0x3", maskAfter);
         Assert.Equal("High", prioAfter);
@@ -982,6 +967,21 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         await watcher.StopAsync();
         Assert.False(watcher.IsRunning);
     }
+
+    private static BindingClaim Claim(PlanCoordinator coordinator, int pid, BindingField field) =>
+        ClaimOrNull(coordinator, pid, field) ?? throw new Xunit.Sdk.XunitException($"缺少 {pid} 的 {field} 接管记录。");
+
+    private static BindingClaim? ClaimOrNull(PlanCoordinator coordinator, int pid, BindingField field) =>
+        coordinator.Bindings.FirstOrDefault(binding => binding.Pid == pid) switch
+        {
+            null => null,
+            var binding => field switch
+            {
+                BindingField.Affinity => binding.Affinity,
+                BindingField.Priority => binding.Priority,
+                _ => binding.CpuSets,
+            },
+        };
 
     private async Task SeedSchedulingSceneAsync(
         string processMatch,

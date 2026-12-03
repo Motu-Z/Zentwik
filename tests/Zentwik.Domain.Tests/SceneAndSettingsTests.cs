@@ -176,6 +176,70 @@ public sealed class UserSettingsRulesTests
         Assert.NotNull(error);
         Assert.Same(current, updated);
     }
+
+    [Fact]
+    public void Behavior_Defaults_Match_Old_Client()
+    {
+        var settings = new UserSettings();
+
+        Assert.True(settings.AutoApplyTuning);
+        Assert.True(settings.SmartAntiBrick);
+        Assert.True(settings.SmartHibernateAware);
+        Assert.True(settings.WatchProcesses);
+        Assert.True(settings.ErrorBubble);
+        Assert.True(settings.ShowHintText);
+        Assert.False(settings.NotifyOnTraySuccess);
+        Assert.Equal("WorkerWithTray", settings.Startup);
+        Assert.Equal("Tray", settings.CloseBehavior);
+        Assert.Equal(3, settings.ToastDurationSeconds);
+    }
+
+    [Fact]
+    public void Behavior_Patch_Only_Touches_Given_Fields()
+    {
+        var current = new UserSettings();
+        var ok = UserSettingsRules.TryApplyBehavior(
+            current, "WorkerOnly", "Exit", autoApplyTuning: false, smartAntiBrick: null,
+            smartHibernateAware: null, watchProcesses: null, errorBubble: null,
+            notifyOnTraySuccess: true, showHintText: null,
+            out var updated, out var error, toastDurationSeconds: 8);
+
+        Assert.True(ok);
+        Assert.Null(error);
+        Assert.Equal("WorkerOnly", updated.Startup);
+        Assert.Equal("Exit", updated.CloseBehavior);
+        Assert.False(updated.AutoApplyTuning);
+        Assert.True(updated.NotifyOnTraySuccess);
+        Assert.True(updated.SmartAntiBrick);
+        Assert.Equal(8, updated.ToastDurationSeconds);
+    }
+
+    [Theory]
+    [InlineData("Sometimes", null, null)]
+    [InlineData(null, "Hide", null)]
+    [InlineData(null, null, 0)]
+    [InlineData(null, null, 31)]
+    public void Behavior_Patch_Rejects_Unknown_Values(string? startup, string? close, int? toast)
+    {
+        var current = new UserSettings();
+        var ok = UserSettingsRules.TryApplyBehavior(
+            current, startup, close, null, null, null, null, null, null, null,
+            out var updated, out var error, toast);
+
+        Assert.False(ok);
+        Assert.NotNull(error);
+        Assert.Same(current, updated);
+    }
+
+    [Fact]
+    public void Normalize_Repairs_Missing_Behavior_Strings()
+    {
+        // STJ 对缺失的字符串字段填 null，直接落盘会写出空启动形态。
+        var normalized = UserSettingsRules.Normalize(new UserSettings { Startup = null!, CloseBehavior = "bogus" });
+
+        Assert.Equal(UserSettingsRules.StartupServiceTray, normalized.Startup);
+        Assert.Equal(UserSettingsRules.CloseTray, normalized.CloseBehavior);
+    }
 }
 
 public sealed class LocalizationCatalogTests

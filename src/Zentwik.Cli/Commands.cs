@@ -35,6 +35,9 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "oc" => await OcAsync(ct),
             "process" => await ProcessAsync(ct),
             "settings" => await SettingsAsync(ct),
+            "masks" => await MasksAsync(ct),
+            "boot" => await BootAsync(ct),
+            "import" => await ImportAsync(ct),
             "doctor" => await DoctorAsync(ct),
             "logs" => await LogsAsync(ct),
             "bundle" => await BundleAsync(ct),
@@ -1444,20 +1447,40 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> SettingsAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe", "--language", "--theme", "--accent", "--scale", "--monitor-interval", "--sensor-interval");
+        args.EnsureOnly(
+            "--pipe", "--language", "--theme", "--accent", "--scale", "--monitor-interval", "--sensor-interval",
+            "--startup", "--close-behavior", "--toast-seconds", "--auto-apply-tuning", "--smart-anti-brick",
+            "--smart-hibernate-aware", "--watch-processes", "--error-bubble", "--notify-on-tray-success",
+            "--show-hint-text");
 
         var hasPatch = args.Value("--language") is not null
                        || args.Value("--theme") is not null
                        || args.Value("--accent") is not null
                        || args.Value("--scale") is not null
                        || args.Value("--monitor-interval") is not null
-                       || args.Value("--sensor-interval") is not null;
+                       || args.Value("--sensor-interval") is not null
+                       || args.Value("--startup") is not null
+                       || args.Value("--close-behavior") is not null
+                       || args.Value("--toast-seconds") is not null
+                       || args.Value("--auto-apply-tuning") is not null
+                       || args.Value("--smart-anti-brick") is not null
+                       || args.Value("--smart-hibernate-aware") is not null
+                       || args.Value("--watch-processes") is not null
+                       || args.Value("--error-bubble") is not null
+                       || args.Value("--notify-on-tray-success") is not null
+                       || args.Value("--show-hint-text") is not null;
 
         if (!hasPatch)
         {
             var current = await connection.GetSettingsAsync(ct);
             output.JsonValue(current, ZentwikJson.Default.SettingsDto);
             output.Line($"language={current.Language} theme={current.Theme} accent={current.Accent} scale={current.UiScale:0.##} monitor={current.MonitorIntervalMs}ms sensor={DescribeSensorInterval(current.SensorIntervalMs)}");
+            output.Line(
+                $"startup={current.Startup} close={current.CloseBehavior} toast={current.ToastDurationSeconds}s "
+                + $"autoApply={Output.Status(current.AutoApplyTuning)} antiBrick={Output.Status(current.SmartAntiBrick)} "
+                + $"hibernateAware={Output.Status(current.SmartHibernateAware)} watchProcesses={Output.Status(current.WatchProcesses)} "
+                + $"errorBubble={Output.Status(current.ErrorBubble)} traySuccess={Output.Status(current.NotifyOnTraySuccess)} "
+                + $"hintText={Output.Status(current.ShowHintText)}");
             return ExitCodes.Ok;
         }
 
@@ -1480,7 +1503,23 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             : null;
 
         var saved = await connection.SetSettingsAsync(
-            new SettingsPatch(args.Value("--language"), args.Value("--theme"), args.Value("--accent"), scale, monitorInterval, sensorInterval),
+            new SettingsPatch(
+                args.Value("--language"),
+                args.Value("--theme"),
+                args.Value("--accent"),
+                scale,
+                monitorInterval,
+                sensorInterval,
+                args.Value("--startup"),
+                args.Value("--close-behavior"),
+                ParseOptionalBool("--auto-apply-tuning"),
+                ParseOptionalBool("--smart-anti-brick"),
+                ParseOptionalBool("--smart-hibernate-aware"),
+                ParseOptionalBool("--watch-processes"),
+                ParseOptionalBool("--error-bubble"),
+                ParseOptionalBool("--notify-on-tray-success"),
+                ParseOptionalBool("--show-hint-text"),
+                args.Value("--toast-seconds") is { } toastText ? ParseInt(toastText, 3, 1, 30) : null),
             ct);
 
         output.JsonValue(saved, ZentwikJson.Default.SettingsDto);
@@ -1489,6 +1528,22 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
     }
 
     private static string DescribeSensorInterval(int milliseconds) => $"{milliseconds}ms";
+
+    /// <summary>布尔参数：接受 true/false、on/off、1/0；缺省返回 null 表示不改。</summary>
+    private bool? ParseOptionalBool(string name)
+    {
+        if (args.Value(name) is not { } text)
+        {
+            return null;
+        }
+
+        return text.Trim().ToLowerInvariant() switch
+        {
+            "1" or "true" or "on" or "yes" => true,
+            "0" or "false" or "off" or "no" => false,
+            _ => throw new CliUsageException($"{name} 只接受 true/false。"),
+        };
+    }
 
     /// <summary>
     /// 单行摘要只放"窗口内最高一核的平均频率"：平均值会被睡眠核拉低到接近 0，
@@ -1577,9 +1632,21 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> LogsAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe", "--limit");
+        args.EnsureOnly("--pipe", "--limit", "--level", "--export");
         var limit = ParseInt(args.Value("--limit"), 50, 1, 200);
-        var entries = await connection.GetLogAsync(limit, ct);
+
+        if (args.Value("--export") is { } target)
+        {
+            var exported = await connection.ExportLogAsync(
+                new LogExportRequest(target, args.Value("--level"), limit),
+                ct);
+            output.JsonValue(exported, ZentwikJson.Default.LogExportResultDto);
+            output.Line($"exported {exported.Lines} 行 → {exported.Path}（{exported.Bytes} 字节）");
+            return ExitCodes.Ok;
+        }
+
+        var level = args.Value("--level");
+        var entries = await connection.GetLogAsync(limit, level, ct);
         output.JsonValue(entries.ToArray(), ZentwikJson.Default.LogEntryDtoArray);
 
         if (!output.Json)
@@ -1588,6 +1655,92 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             {
                 Console.WriteLine($"{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff} {entry.Level,-5} {entry.Message}");
             }
+        }
+
+        return ExitCodes.Ok;
+    }
+
+    /// <summary>掩码库：list / save / delete。三个子命令都回显整份列表，省一次往返。</summary>
+    private async Task<int> MasksAsync(CancellationToken ct)
+    {
+        var action = args.Positionals.Count > 1 ? args.Positionals[1] : "list";
+        args.EnsureOnly("--pipe", "--id", "--name", "--mask", "--type");
+
+        IReadOnlyList<CpuMaskDto> masks = action switch
+        {
+            "list" => await connection.ListMasksAsync(ct),
+            "save" => await connection.SaveMaskAsync(
+                new CpuMaskSaveRequest(
+                    args.Value("--id"),
+                    args.Require("--name"),
+                    args.Require("--mask"),
+                    args.Value("--type")),
+                ct),
+            "delete" => await connection.DeleteMaskAsync(args.Require("--id"), ct),
+            _ => throw new CliUsageException($"未知 masks 子命令：{action}"),
+        };
+
+        output.JsonValue(masks.ToArray(), ZentwikJson.Default.CpuMaskDtoArray);
+        if (!output.Json)
+        {
+            foreach (var mask in masks)
+            {
+                Console.WriteLine($"{mask.Id}  {mask.Name,-12} {mask.Mask,-18} {mask.Type,-12} {mask.CoreCount} cores{(mask.Preset ? "  preset" : string.Empty)}");
+            }
+        }
+
+        return ExitCodes.Ok;
+    }
+
+    /// <summary>启动护栏状态；<c>apply</c> 手动重放已保存的调校并清空计数。</summary>
+    private async Task<int> BootAsync(CancellationToken ct)
+    {
+        var action = args.Positionals.Count > 1 ? args.Positionals[1] : "status";
+        args.EnsureOnly("--pipe");
+
+        var status = action switch
+        {
+            "status" => await connection.GetBootGuardStatusAsync(ct),
+            "apply" => await connection.ApplySavedTuningAsync(ct),
+            _ => throw new CliUsageException($"未知 boot 子命令：{action}"),
+        };
+
+        output.JsonValue(status, ZentwikJson.Default.BootGuardStatusDto);
+        output.Line(
+            $"guard failures={status.Failures}/{status.Maximum} blocked={Output.Status(status.Blocked)} "
+            + $"autoApply={Output.Status(status.AutoApplyTuning)} antiBrick={Output.Status(status.SmartAntiBrick)}");
+        output.Line(
+            $"last-run executed={Output.Status(status.LastRunExecuted)} plans={string.Join(",", status.LastRunPlans)} {status.LastRunReason}");
+        return ExitCodes.Ok;
+    }
+
+    /// <summary>导入旧版配置。<c>--dry-run</c> 只统计，不落盘。</summary>
+    private async Task<int> ImportAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--dir", "--dry-run");
+
+        var result = await connection.ImportLegacyAsync(
+            new LegacyImportRequest(args.Value("--dir"), args.Flag("--dry-run")),
+            ct);
+
+        output.JsonValue(result, ZentwikJson.Default.LegacyImportResultDto);
+        output.Line(
+            $"imported plans={result.Plans} scenes={result.Scenes} masks={result.Masks} "
+            + $"settings={(result.SettingsUpdated ? "updated" : "unchanged")}{(result.DryRun ? "  (dry run)" : string.Empty)}");
+
+        foreach (var name in result.PlanNames)
+        {
+            output.Line($"  plan   {name}");
+        }
+
+        foreach (var skipped in result.Skipped)
+        {
+            output.Line($"  skip   {skipped}");
+        }
+
+        foreach (var warning in result.Warnings)
+        {
+            output.Line($"  warn   {warning}");
         }
 
         return ExitCodes.Ok;

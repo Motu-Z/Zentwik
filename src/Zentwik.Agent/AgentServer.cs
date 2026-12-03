@@ -38,6 +38,10 @@ public sealed class AgentServer
     private readonly CallerPolicy _policy;
     private readonly SchedulingWatcher _watcher;
     private readonly IPowerNotificationSource? _powerNotifications;
+    private readonly MaskLibrary _masks;
+    private readonly LegacyImport _legacyImport;
+    private readonly BootGuard _bootGuard;
+    private readonly StartupTuning _startupTuning;
     private readonly DateTimeOffset _startedAt = DateTimeOffset.Now;
     private readonly List<AgentSession> _sessions = [];
     private readonly Lock _sessionsGate = new();
@@ -59,7 +63,11 @@ public sealed class AgentServer
         PowerSchemeService? powerSchemes = null,
         ModuleService? modules = null,
         IPowerLimitProvider? powerLimits = null,
-        ProcessQueryService? processes = null)
+        ProcessQueryService? processes = null,
+        MaskLibrary? masks = null,
+        LegacyImport? legacyImport = null,
+        BootGuard? bootGuard = null,
+        StartupTuning? startupTuning = null)
     {
         _options = options;
         _store = store;
@@ -78,8 +86,20 @@ public sealed class AgentServer
         _intel = intel;
         _policy = policy;
         _powerNotifications = powerNotifications;
+        _masks = masks ?? new MaskLibrary(store);
+        _legacyImport = legacyImport ?? new LegacyImport(store, log);
+        _bootGuard = bootGuard ?? new BootGuard(store.DataDirectory, log);
+        _startupTuning = startupTuning ?? new StartupTuning(store, plans, _bootGuard, log);
         _watcher = new SchedulingWatcher(_scenes, _plans, _log);
     }
+
+    public MaskLibrary Masks => _masks;
+
+    public LegacyImport LegacyImport => _legacyImport;
+
+    public BootGuard BootGuard => _bootGuard;
+
+    public StartupTuning StartupTuning => _startupTuning;
 
     public event Action<SceneActivation>? SceneChanged;
 
@@ -244,8 +264,13 @@ public sealed class AgentServer
     {
         try
         {
-            var result = await _plans.ReconcileAfterResumeAsync(ct).ConfigureAwait(false);
-            _log.Info($"系统恢复核对：确认 {result.Verified}，重写 {result.Reapplied}，用户接管 {result.TakenOver}，未知 {result.Unknown}。");
+            // SMU 寄存器在 S3 会被主板清回默认；关掉「智能休眠感知」就不补写，只重新评估场景。
+            if (_store.Current.Settings.SmartHibernateAware)
+            {
+                var result = await _plans.ReconcileAfterResumeAsync(ct).ConfigureAwait(false);
+                _log.Info($"系统恢复核对：确认 {result.Verified}，重写 {result.Reapplied}，用户接管 {result.TakenOver}，未知 {result.Unknown}。");
+            }
+
             await _scenes.EvaluateAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
