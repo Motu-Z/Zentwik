@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../pages/log_page.dart';
 import '../pages/monitor_page.dart';
+import '../pages/plan_page.dart';
 import '../pages/power_page.dart';
 import '../pages/process_page.dart';
 import '../pages/scene_page.dart';
@@ -26,6 +27,7 @@ class _ShellPageState extends State<ShellPage> {
 
   static const _destinations = <SidebarDestination>[
     SidebarDestination(glyph: AppGlyphs.dashboard, label: '监控'),
+    SidebarDestination(glyph: AppGlyphs.profiles, label: '方案'),
     SidebarDestination(glyph: AppGlyphs.sliders, label: '调校'),
     SidebarDestination(glyph: AppGlyphs.connections, label: '进程'),
     SidebarDestination(glyph: AppGlyphs.bolt, label: '电源'),
@@ -36,6 +38,7 @@ class _ShellPageState extends State<ShellPage> {
 
   static const _pages = <Widget>[
     MonitorPage(),
+    PlanPage(),
     TuningPage(),
     ProcessPage(),
     PowerPage(),

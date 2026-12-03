@@ -50,6 +50,14 @@ abstract final class Ops {
   static const String settingsGet = 'settings.get';
   static const String settingsSet = 'settings.set';
 
+  static const String masksList = 'masks.list';
+  static const String masksSave = 'masks.save';
+  static const String masksDelete = 'masks.delete';
+
+  static const String bootGuardStatus = 'boot.guard.status';
+  static const String tuningApplySaved = 'tuning.apply';
+  static const String legacyImport = 'legacy.import';
+
   static const String processList = 'process.list';
   static const String processApply = 'process.apply';
 
@@ -68,6 +76,7 @@ abstract final class Ops {
 
   static const String diagnosticsDoctor = 'diagnostics.doctor';
   static const String diagnosticsLog = 'diagnostics.log';
+  static const String diagnosticsLogExport = 'diagnostics.log.export';
 }
 
 /// 事件名，与 `Events` 一一对应。
@@ -535,8 +544,59 @@ class ProtocolClient {
   Future<DoctorDto> doctor() async =>
       DoctorDto.fromJson(_asMap(await request(Ops.diagnosticsDoctor)));
 
-  Future<List<LogEntryDto>> logs({int limit = 200}) async => _asList(
-    await request(Ops.diagnosticsLog, {'limit': limit}),
-    LogEntryDto.fromJson,
+  Future<List<LogEntryDto>> logs({int limit = 200, String? level}) async =>
+      _asList(
+        await request(Ops.diagnosticsLog, {
+          'limit': limit,
+          if (level != null && level.isNotEmpty) 'level': level,
+        }),
+        LogEntryDto.fromJson,
+      );
+
+  /// 导出日志。`path` 留空时由服务端写到数据目录的 `logs/exports`。
+  Future<LogExportResultDto> exportLogs({
+    String? path,
+    String? level,
+    int limit = 2000,
+  }) async => LogExportResultDto.fromJson(
+    _asMap(
+      await request(
+        Ops.diagnosticsLogExport,
+        LogExportRequest(path: path, level: level, limit: limit).toJson(),
+      ),
+    ),
+  );
+
+  // --- 掩码库 ---
+
+  Future<List<CpuMaskDto>> listMasks() async =>
+      _asList(await request(Ops.masksList), CpuMaskDto.fromJson);
+
+  /// 新建或覆盖掩码；服务端返回覆盖后的完整列表，界面直接整表替换。
+  Future<List<CpuMaskDto>> saveMask(CpuMaskSaveRequest body) async => _asList(
+    await request(Ops.masksSave, body.toJson()),
+    CpuMaskDto.fromJson,
+  );
+
+  Future<List<CpuMaskDto>> deleteMask(String id) async => _asList(
+    await request(Ops.masksDelete, {'id': id}),
+    CpuMaskDto.fromJson,
+  );
+
+  // --- 启动护栏与开机调校 ---
+
+  Future<BootGuardStatusDto> bootGuard() async =>
+      BootGuardStatusDto.fromJson(_asMap(await request(Ops.bootGuardStatus)));
+
+  /// 用户显式点「应用」：绕过自动应用开关，成功后护栏计数清零。
+  Future<BootGuardStatusDto> applySavedTuning() async =>
+      BootGuardStatusDto.fromJson(_asMap(await request(Ops.tuningApplySaved)));
+
+  // --- 旧版导入 ---
+
+  Future<LegacyImportResultDto> importLegacy(
+    LegacyImportRequest body,
+  ) async => LegacyImportResultDto.fromJson(
+    _asMap(await request(Ops.legacyImport, body.toJson())),
   );
 }

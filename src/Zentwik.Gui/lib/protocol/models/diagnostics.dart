@@ -104,3 +104,36 @@ class DoctorDto {
   final List<ModuleDto> modules;
   final List<LogEntryDto> recentErrors;
 }
+
+/// 导出日志。`path` 为空时写到数据目录的 `logs/exports` 下，文件名由服务端决定。
+class LogExportRequest {
+  const LogExportRequest({this.path, this.level, this.limit = 2000});
+
+  final String? path;
+  final String? level;
+  final int limit;
+
+  Map<String, Object?> toJson() {
+    final map = <String, Object?>{'limit': limit};
+    if (path != null && path!.trim().isNotEmpty) map['path'] = path!.trim();
+    if (level != null && level!.isNotEmpty) map['level'] = level;
+    return map;
+  }
+}
+
+/// `LogExportResultDto`：导出结果，`path` 是服务端实际写入的绝对路径。
+class LogExportResultDto {
+  const LogExportResultDto({this.path, this.lines, this.bytes});
+
+  factory LogExportResultDto.fromJson(Map<String, Object?> json) {
+    return LogExportResultDto(
+      path: jsonString(json['path']),
+      lines: jsonInt(json['lines']),
+      bytes: jsonInt(json['bytes']),
+    );
+  }
+
+  final String? path;
+  final int? lines;
+  final int? bytes;
+}

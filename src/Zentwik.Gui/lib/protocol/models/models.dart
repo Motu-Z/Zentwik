@@ -1,9 +1,11 @@
 export 'agent_status_dto.dart';
+export 'boot.dart';
 export 'capability_dto.dart';
 export 'diagnostics.dart';
 export 'hardware.dart';
 export 'json_helpers.dart';
 export 'ledger_entry.dart';
+export 'masks.dart';
 export 'module_dto.dart';
 export 'plans.dart';
 export 'power.dart';

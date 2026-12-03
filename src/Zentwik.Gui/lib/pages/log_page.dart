@@ -7,7 +7,10 @@ import '../state/app_scope.dart';
 import '../ui/scaffold/scaffold.dart';
 import '../ui/widgets/common.dart';
 
-/// 日志页：诊断概要 + 最近日志。
+/// 日志页：诊断概要 + 按级别过滤 + 导出。
+///
+/// 过滤在服务端做（`diagnostics.log` 的 `level` 字段），界面不再二次筛选，
+/// 否则「取 400 条再筛」会把更早的同类日志漏掉。
 class LogPage extends StatefulWidget {
   const LogPage({super.key});
 
@@ -16,17 +19,20 @@ class LogPage extends StatefulWidget {
 }
 
 class _LogPageState extends State<LogPage> {
+  static const int _pageLimit = 400;
+
   bool _loaded = false;
   bool _busy = false;
   String? _error;
   DoctorDto? _doctor;
   List<LogEntryDto> _entries = const [];
   String _level = '';
+  String? _exportPath;
 
   static const _levels = <(String, String)>[
     ('', '全部'),
     ('error', 'Error'),
-    ('warning', 'Warning'),
+    ('warn', 'Warn'),
     ('info', 'Info'),
   ];
 
@@ -48,7 +54,10 @@ class _LogPageState extends State<LogPage> {
     setState(() => _busy = true);
     try {
       final doctor = await client.doctor();
-      final entries = await client.logs(limit: 400);
+      final entries = await client.logs(
+        limit: _pageLimit,
+        level: _level.isEmpty ? null : _level,
+      );
       if (!mounted) {
         return;
       }
@@ -69,13 +78,34 @@ class _LogPageState extends State<LogPage> {
     }
   }
 
-  List<LogEntryDto> get _visible {
-    if (_level.isEmpty) {
-      return _entries;
+  Future<void> _export() async {
+    final client = AppStateScope.of(context).client;
+    if (client == null) {
+      return;
     }
-    return _entries
-        .where((entry) => (entry.level ?? '').toLowerCase() == _level)
-        .toList(growable: false);
+    setState(() => _busy = true);
+    try {
+      final result = await client.exportLogs(
+        level: _level.isEmpty ? null : _level,
+        limit: 2000,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _exportPath = result.path;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error.toString());
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
   @override
@@ -96,17 +126,30 @@ class _LogPageState extends State<LogPage> {
                     SegmentedControl<String>(
                       segments: _levels,
                       value: _level,
-                      onChanged: (value) => setState(() => _level = value),
+                      onChanged: (value) {
+                        setState(() => _level = value);
+                        _reload();
+                      },
                     ),
                     const Spacer(),
                     OutlinedButton(
                       onPressed: state.isConnected && !_busy ? _reload : null,
                       child: const Text('刷新'),
                     ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: state.isConnected && !_busy ? _export : null,
+                      child: const Text('导出'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 if (_error != null) NoticeBar(message: _error!, isError: true),
+                if (_exportPath != null)
+                  NoticeBar(
+                    message: '已导出到 $_exportPath',
+                    onDismiss: () => setState(() => _exportPath = null),
+                  ),
                 if (!state.isConnected)
                   const EmptyHint(text: '未连接代理：日志需要 Agent 在线。')
                 else ...[
@@ -177,10 +220,12 @@ class _LogPageState extends State<LogPage> {
   }
 
   Widget _logCard() {
-    final rows = _visible;
+    final rows = _entries;
     return SectionCard(
       title: '日志',
-      subtitle: '${rows.length} 条（上限 400）',
+      subtitle:
+          '${rows.length} 条（上限 $_pageLimit）'
+          '${_level.isEmpty ? '' : ' · 仅 $_level'}',
       child: rows.isEmpty
           ? const EmptyHint(text: '没有日志。')
           : Column(

@@ -33,9 +33,12 @@ class _ProcessPageState extends State<ProcessPage> {
   bool _noticeError = false;
   String _filter = '';
   List<ProcessEntryDto> _processes = const [];
+  List<CpuMaskDto> _masks = const [];
   ProcessEntryDto? _selected;
   final TextEditingController _mask = TextEditingController();
   final TextEditingController _cpuSets = TextEditingController();
+  final TextEditingController _maskName = TextEditingController();
+  String _maskType = CpuMaskPolicy.typeCpuSets;
   String _priority = '';
 
   @override
@@ -52,6 +55,7 @@ class _ProcessPageState extends State<ProcessPage> {
   void dispose() {
     _mask.dispose();
     _cpuSets.dispose();
+    _maskName.dispose();
     super.dispose();
   }
 
@@ -63,11 +67,13 @@ class _ProcessPageState extends State<ProcessPage> {
     setState(() => _busy = true);
     try {
       final list = await client.listProcesses(selectedPid: _selected?.pid);
+      final masks = await client.listMasks();
       if (!mounted) {
         return;
       }
       setState(() {
         _processes = list;
+        _masks = masks;
         if (_selected != null) {
           _selected = list
               .where((entry) => entry.pid == _selected!.pid)
@@ -221,6 +227,8 @@ class _ProcessPageState extends State<ProcessPage> {
                 if (!state.isConnected)
                   const EmptyHint(text: '未连接代理：进程枚举需要 Agent 在线。')
                 else ...[
+                  _maskLibraryCard(),
+                  const SizedBox(height: 16),
                   _selectedCard(),
                   const SizedBox(height: 16),
                   _listCard(),
@@ -231,6 +239,229 @@ class _ProcessPageState extends State<ProcessPage> {
         ],
       ),
     );
+  }
+
+  Widget _maskLibraryCard() {
+    final custom = _masks.where((mask) => !mask.isPreset).length;
+    final name = _maskName.text.trim();
+    final weight = CpuMaskPolicy.nameWeight(name);
+    final nameOk = CpuMaskPolicy.isNameValid(name);
+
+    return SectionCard(
+      title: '掩码库',
+      subtitle:
+          '${_masks.length} 套 · 自建 $custom/${CpuMaskPolicy.maxCustomCount}'
+          '（预置不占配额）· 名称最多 6 个中文或 12 个英文',
+      actions: [
+        FilledButton(
+          onPressed: _busy || !nameOk ? null : _saveMask,
+          child: const Text('保存'),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_masks.isEmpty)
+            const EmptyHint(text: '还没有掩码：填名称与位图后保存，或在下面直接写掩码下发。')
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final mask in _masks)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 140,
+                          child: Text(
+                            mask.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.footnote.of(context),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 120,
+                          child: Text(
+                            mask.mask ?? '—',
+                            style: AppTextStyle.caption1.of(context),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 70,
+                          child: Text(
+                            '${mask.coreCount ?? '—'} 核',
+                            style: AppTextStyle.caption1.of(context).copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 110,
+                          child: Text(
+                            mask.type == CpuMaskPolicy.typeAffinityMask
+                                ? '亲和掩码'
+                                : 'CPU Sets',
+                            style: AppTextStyle.caption1.of(context).copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 70,
+                          child: mask.isPreset
+                              ? Text(
+                                  '预置',
+                                  style: AppTextStyle.caption2.of(context)
+                                      .copyWith(
+                                        color: context.colorScheme.primary,
+                                      ),
+                                )
+                              : null,
+                        ),
+                        Expanded(
+                          child: Text(
+                            mask.id ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.caption2.of(context).copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => _applyMaskToForm(mask),
+                          child: const Text('套用'),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _busy || mask.isPreset || mask.id == null
+                              ? null
+                              : () => _deleteMask(mask),
+                          child: const Text('删除'),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          Row(
+            children: [
+              SizedBox(
+                width: 200,
+                child: TextField(
+                  controller: _maskName,
+                  decoration: InputDecoration(
+                    hintText: '掩码名称',
+                    helperText: '$weight/${CpuMaskPolicy.maxNameWeight}',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: 12),
+              SegmentedControl<String>(
+                segments: const [
+                  (CpuMaskPolicy.typeCpuSets, 'CPU Sets'),
+                  (CpuMaskPolicy.typeAffinityMask, '亲和掩码'),
+                ],
+                value: _maskType,
+                onChanged: (value) => setState(() => _maskType = value),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '位图取上面「CPU 掩码」输入框的值',
+                style: AppTextStyle.caption2.of(context).copyWith(
+                  color: context.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _applyMaskToForm(CpuMaskDto mask) {
+    final value = mask.mask ?? '';
+    setState(() {
+      if (mask.type == CpuMaskPolicy.typeAffinityMask) {
+        _mask.text = value;
+      } else {
+        _cpuSets.text = value;
+      }
+      _maskName.text = mask.displayName;
+      _maskType = mask.type ?? CpuMaskPolicy.typeCpuSets;
+    });
+    _ok(
+      mask.type == CpuMaskPolicy.typeAffinityMask
+          ? '已填入 CPU 掩码：$value'
+          : '已填入 CPU Sets：$value',
+    );
+  }
+
+  Future<void> _saveMask() async {
+    final client = AppStateScope.of(context).client;
+    if (client == null) {
+      return;
+    }
+    final name = _maskName.text.trim();
+    final mask = _mask.text.trim().isEmpty ? _cpuSets.text.trim() : _mask.text.trim();
+    if (!CpuMaskPolicy.isNameValid(name)) {
+      setState(() {
+        _noticeError = true;
+        _notice = '名称不能为空，且最多 6 个中文或 12 个英文。';
+      });
+      return;
+    }
+    if (mask.isEmpty) {
+      setState(() {
+        _noticeError = true;
+        _notice = '位图为空：先在「CPU 掩码」里填一个非零十六进制位图。';
+      });
+      return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final masks = await client.saveMask(
+        CpuMaskSaveRequest(name: name, mask: mask, type: _maskType),
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _masks = masks);
+      _ok('已保存掩码 $name（共 ${masks.length} 套）');
+    } catch (error) {
+      _fail(error);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _deleteMask(CpuMaskDto mask) async {
+    final client = AppStateScope.of(context).client;
+    if (client == null || mask.id == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final masks = await client.deleteMask(mask.id!);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _masks = masks);
+      _ok('已删除掩码 ${mask.displayName}');
+    } catch (error) {
+      _fail(error);
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
   Widget _selectedCard() {

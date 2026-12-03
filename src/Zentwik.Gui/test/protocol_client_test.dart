@@ -223,5 +223,100 @@ void main() {
       expect(Ops.diagnosticsDoctor, 'diagnostics.doctor');
       expect(Events.sceneChanged, 'scene.changed');
     });
+
+    test('DS2 新增的 7 个 op 与契约一致', () {
+      expect(Ops.masksList, 'masks.list');
+      expect(Ops.masksSave, 'masks.save');
+      expect(Ops.masksDelete, 'masks.delete');
+      expect(Ops.bootGuardStatus, 'boot.guard.status');
+      expect(Ops.tuningApplySaved, 'tuning.apply');
+      expect(Ops.legacyImport, 'legacy.import');
+      expect(Ops.diagnosticsLogExport, 'diagnostics.log.export');
+    });
+  });
+
+  group('设置 16 字段', () {
+    const full = {
+      'language': 'zh',
+      'theme': 'dark',
+      'accent': 'teal',
+      'uiScale': 1.25,
+      'monitorIntervalMs': 500,
+      'sensorIntervalMs': 2000,
+      'autoApplyTuning': true,
+      'smartAntiBrick': true,
+      'smartHibernateAware': false,
+      'watchProcesses': true,
+      'startup': 'WorkerWithTray',
+      'closeBehavior': 'Tray',
+      'toastDurationSeconds': 5,
+      'errorBubble': true,
+      'notifyOnTraySuccess': false,
+      'showHintText': true,
+    };
+
+    test('解析全部 16 项', () {
+      final settings = SettingsDto.fromJson(full);
+      expect(settings.uiScale, 1.25);
+      expect(settings.autoApplyTuning, true);
+      expect(settings.smartAntiBrick, true);
+      expect(settings.smartHibernateAware, false);
+      expect(settings.watchProcesses, true);
+      expect(settings.startup, 'WorkerWithTray');
+      expect(settings.closeBehavior, 'Tray');
+      expect(settings.toastDurationSeconds, 5);
+      expect(settings.errorBubble, true);
+      expect(settings.notifyOnTraySuccess, false);
+      expect(settings.showHintText, true);
+    });
+
+    test('部分更新只序列化非 null 字段', () {
+      const patch = SettingsPatch(autoApplyTuning: false, startup: 'None');
+      final json = patch.toJson();
+      expect(json.keys.toSet(), {'autoApplyTuning', 'startup'});
+      expect(json['autoApplyTuning'], false);
+    });
+  });
+
+  group('掩码与导入载荷', () {
+    test('masks.save 只在有 id 时带上 id', () {
+      final created = const CpuMaskSaveRequest(
+        name: '大核',
+        mask: '0xFF',
+      ).toJson();
+      expect(created.containsKey('id'), isFalse);
+      expect(created['name'], '大核');
+
+      final updated = const CpuMaskSaveRequest(
+        id: 'abc',
+        name: '大核',
+        mask: '0xFF',
+        type: 'cpuSets',
+      ).toJson();
+      expect(updated['id'], 'abc');
+      expect(updated['type'], 'cpuSets');
+    });
+
+    test('legacy.import 不带目录时只发 dryRun', () {
+      expect(const LegacyImportRequest(dryRun: true).toJson(), {
+        'dryRun': true,
+      });
+    });
+
+    test('日志导出按 level 与 limit 组包', () {
+      expect(
+        const LogExportRequest(level: 'error', limit: 500).toJson(),
+        {'limit': 500, 'level': 'error'},
+      );
+    });
+
+    test('护栏计数按 n/max 展示', () {
+      final guard = BootGuardStatusDto.fromJson({
+        'failures': 2,
+        'maximum': 3,
+        'blocked': false,
+      });
+      expect(guard.counter, '2/3');
+    });
   });
 }

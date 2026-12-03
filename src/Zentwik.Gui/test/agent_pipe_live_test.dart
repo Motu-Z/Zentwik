@@ -32,6 +32,15 @@ void main() {
       expect(sample.processorCount, greaterThan(0));
       expect(sample.memoryTotalBytes, greaterThan(0));
 
+      // DS2 新增契约：掩码库与启动护栏都要能读通。
+      final masks = await client.listMasks();
+      expect(masks, isNotNull);
+      final guard = await client.bootGuard();
+      expect(guard.maximum, greaterThan(0));
+
+      final settings = await client.getSettings();
+      expect(settings.toastDurationSeconds, isNotNull);
+
       await client.close();
     }, skip: live ? false : '需要本机 Agent 在线，设 ZENTWIK_LIVE=1 开启');
   });
