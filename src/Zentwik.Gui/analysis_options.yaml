@@ -1,0 +1,14 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    # 第三方代码原样保留，不参与本工程的 lint 与格式化。
+    - third_party/**
+    - build/**
+    - windows/**
+
+linter:
+  rules:
+    prefer_single_quotes: true
+    always_declare_return_types: true
+    avoid_print: true

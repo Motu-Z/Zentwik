@@ -1,0 +1,28 @@
+name: zentwik_gui
+description: Zentwik 桌面客户端（FlClash prism_ui 移植）
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # GPL-3.0，来自 Motu-Z/FlClash plugins/prism_ui，见 third_party/prism_ui/LICENSE 与 NOTICE
+  prism_ui:
+    path: third_party/prism_ui
+
+  # GPL-3.0，来自 Motu-Z/FlClash plugins/dynamic_color，只取 Windows DWM 强调色
+  dynamic_color:
+    path: third_party/dynamic_color
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # 界面全部由 prism_ui 绘制，不引入 Material。
+  uses-material-design: false
