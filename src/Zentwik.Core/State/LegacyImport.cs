@@ -6,11 +6,9 @@ using System.Text.Json.Serialization.Metadata;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Legacy;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Processes;
-using Zentwik.Domain.Scenes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
+
+using Zentwik.Core.State;
 
 namespace Zentwik.Core.State;
 

@@ -1,15 +1,15 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using System.Text.Json;
 using Xunit;
 using Zentwik.Contracts.Json;
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.State;
-using Zentwik.Domain.Persistence;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
-using Zentwik.Domain.Scenes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -25,7 +25,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
     private BootGuard _guard = null!;
 
     public async Task InitializeAsync()
@@ -35,7 +35,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
         await _store.LoadAsync();
 
         _tuning = new FakeCpuTuningProvider(4);
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
         _guard = new BootGuard(_directory, _log);
     }
 
@@ -88,7 +88,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
     public async Task Startup_Replays_Saved_Tuning()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}", 0);
+        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}");
 
         SimulateReboot();
 
@@ -106,7 +106,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
     public async Task Startup_Skips_When_AutoApply_Turned_Off()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}", 0);
+        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}");
         SimulateReboot();
 
         var startup = new StartupTuning(_store, _plans, _guard, _log);
@@ -122,7 +122,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
     public async Task Startup_Skips_When_Guard_Blocked_And_Keeps_Data()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}", 0);
+        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}");
 
         for (var i = 0; i < BootGuard.MaxConsecutiveFailures; i++)
         {
@@ -156,7 +156,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
         };
 
         var limits = new FakePowerLimitProvider();
-        var coordinator = new PlanCoordinator(
+        var coordinator = new PlanService(
             _store,
             _tuning,
             new FakePowerPolicyService(),
@@ -165,7 +165,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
             powerLimits: limits);
 
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        await coordinator.ApplyAsync(plan.Id, $"plan:{plan.Id}", 0, allowRaise: true);
+        await coordinator.ApplyAsync(plan.Id, $"plan:{plan.Id}", allowRaise: true);
 
         SimulateReboot();
 
@@ -181,7 +181,7 @@ public sealed class BootGuardAndImportTests : IAsyncLifetime
     public async Task Startup_Skips_Plans_Owned_By_A_Scene()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, $"scene:{plan.Id}", 10);
+        await _plans.ApplyAsync(plan.Id, $"scene:{plan.Id}");
         SimulateReboot();
 
         var startup = new StartupTuning(_store, _plans, _guard, _log);

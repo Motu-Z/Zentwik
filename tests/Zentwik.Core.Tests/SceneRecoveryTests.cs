@@ -1,11 +1,12 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.Scenes;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Scenes;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -19,7 +20,7 @@ public sealed class SceneRecoveryTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
     private SceneEngine _scenes = null!;
 
     public async Task InitializeAsync()
@@ -109,7 +110,7 @@ public sealed class SceneRecoveryTests : IAsyncLifetime
         var pending = _plans.Entries.Single();
         Assert.Equal(LedgerStatus.Applied, pending.Status);
         Assert.True(pending.Restorable);
-        Assert.Equal(OwnerKind.Scene, pending.Owner);
+        Assert.StartsWith("scene:", pending.Source);
 
         _tuning.FailWrites = false;
         var recovered = await _scenes.RecoverAsync();
@@ -127,19 +128,19 @@ public sealed class SceneRecoveryTests : IAsyncLifetime
         var store = new StateStore(_directory, _log);
         await store.LoadAsync();
         _store = store;
-        _plans = new PlanCoordinator(store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
         _scenes = new SceneEngine(store, _plans, new FakeProcessScheduler(), new FakePowerStatus(), _log, _boot);
         return _scenes;
     }
 
-    private async Task<(DiagnosticLog Log, StateStore Store, FakeCpuTuningProvider Tuning, PlanCoordinator Plans, SceneEngine Scenes)>
+    private async Task<(DiagnosticLog Log, StateStore Store, FakeCpuTuningProvider Tuning, PlanService Plans, SceneEngine Scenes)>
         BuildAsync()
     {
         var log = new DiagnosticLog(_directory, echoToConsole: false);
         var store = new StateStore(_directory, log);
         await store.LoadAsync();
         var tuning = new FakeCpuTuningProvider(4);
-        var plans = new PlanCoordinator(store, tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), log);
+        var plans = new PlanService(store, tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), log);
         var scenes = new SceneEngine(store, plans, new FakeProcessScheduler(), new FakePowerStatus(), log, _boot);
         return (log, store, tuning, plans, scenes);
     }
@@ -173,7 +174,7 @@ public sealed class SceneRecoveryTests : IAsyncLifetime
             ],
         });
 
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
         _scenes = new SceneEngine(_store, _plans, new FakeProcessScheduler(), new FakePowerStatus(), _log, _boot);
     }
 

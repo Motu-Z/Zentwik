@@ -1,5 +1,5 @@
 using Xunit;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform.Fakes;
 
 namespace Zentwik.Platform.Tests;

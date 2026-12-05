@@ -7,7 +7,7 @@ using System.Globalization;
 using System.Windows.Input;
 using Zentwik.Contracts.Dto;
 using Zentwik.Desktop.Services;
-using Zentwik.Domain.Plans;
+using Zentwik.Contracts.Model;
 using Zentwik.Desktop.ViewModels;
 using Zentwik.Localization;
 
@@ -187,12 +187,6 @@ public sealed class MainForm : Form
     private Button _releaseButton = null!;
     private SplitContainer? _tuningSplit;
 
-    // 模块
-    private readonly DataGridView _modulesGrid = NewGrid(45, 60, 35, 25, 25, 80, 90);
-    private Button _refreshModulesButton = null!;
-    private Button _enableModuleButton = null!;
-    private Button _disableModuleButton = null!;
-
     // 电源
     private readonly Label _powerLimitsSummaryLabel = new() { AutoSize = true, Dock = DockStyle.Fill };
     private readonly Label _fastWattsCaption = Caption();
@@ -290,7 +284,6 @@ public sealed class MainForm : Form
     private readonly GroupBox _doctorErrorsBox = new() { Dock = DockStyle.Fill };
     private readonly GroupBox _settingsBox = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly GroupBox _plansBox = new() { Dock = DockStyle.Fill };
-    private readonly GroupBox _modulesBox = new() { Dock = DockStyle.Fill };
     private readonly GroupBox _doctorBox = new() { Dock = DockStyle.Fill };
     private readonly GroupBox _processListBox = new() { Dock = DockStyle.Fill };
     private readonly GroupBox _maskBox = new() { Dock = DockStyle.Fill };
@@ -378,7 +371,7 @@ public sealed class MainForm : Form
         _statusStrip.Items.Add(_dataDirStatus);
 
         // 右格是纯技术标识（服务名 + 管道名），不进本地化表。
-        _dataDirStatus.Text = "ZentwikAgent · \\\\.\\pipe\\zentwik-agent";
+        _dataDirStatus.Text = "ZentwikService · \\\\.\\pipe\\zentwik-service";
     }
 
     private void BuildNoticePanel()
@@ -701,24 +694,6 @@ public sealed class MainForm : Form
 
     // ---------------------------------------------------------------- 模块分组（挂在设置页）
 
-    private void BuildModulesGroup()
-    {
-        _refreshModulesButton = new Button { AutoSize = true };
-        _enableModuleButton = new Button { AutoSize = true };
-        _disableModuleButton = new Button { AutoSize = true };
-
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        buttons.Controls.AddRange([_refreshModulesButton, _enableModuleButton, _disableModuleButton]);
-
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.Controls.Add(_modulesGrid, 0, 0);
-        root.Controls.Add(buttons, 0, 1);
-        _modulesBox.Controls.Add(root);
-    }
-
     // ---------------------------------------------------------------- 电源页
 
     private void BuildPowerPage()
@@ -930,18 +905,15 @@ public sealed class MainForm : Form
 
         _settingsBox.Controls.Add(form);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.Controls.Add(_settingsBox, 0, 0);
         root.Controls.Add(_baselineBox, 0, 1);
-        root.Controls.Add(_modulesBox, 0, 2);
         _settingsPage.Controls.Add(root);
 
         BuildBaselineGroup();
-        BuildModulesGroup();
     }
 
     private void BuildBaselineGroup()
@@ -981,7 +953,6 @@ public sealed class MainForm : Form
         _vm.Scenes.CollectionChanged += (_, _) => ReloadScenes();
         _vm.CoreOffsets.CollectionChanged += (_, _) => ReloadCores();
         _vm.LedgerEntries.CollectionChanged += (_, _) => ReloadLedger();
-        _vm.Modules.CollectionChanged += (_, _) => ReloadModules();
         _vm.Processes.CollectionChanged += (_, _) => ReloadProcesses();
         _vm.PowerSchemes.CollectionChanged += (_, _) => ReloadPowerSchemes();
         _vm.PowerBackups.CollectionChanged += (_, _) => ReloadPowerBackups();
@@ -1005,7 +976,6 @@ public sealed class MainForm : Form
         _plansGrid.SelectionChanged += OnPlansSelected;
         _scenesGrid.SelectionChanged += OnScenesSelected;
         _ledgerGrid.SelectionChanged += OnLedgerSelected;
-        _modulesGrid.SelectionChanged += OnModulesSelected;
         _powerSchemesGrid.SelectionChanged += OnPowerSchemesSelected;
         _powerBackupsGrid.SelectionChanged += OnPowerBackupsSelected;
 
@@ -1069,10 +1039,6 @@ public sealed class MainForm : Form
             null, _directOcFreqBox.Text, _directOcVidBox.Text, _directOcScalarBox.Text);
         _saveToPlanButton.Click += async (_, _) => await _vm.SaveToSelectedPlanAsync();
         _vm.PlanCoreOffsetsChanged += (_, _) => SyncPlanForm();
-
-        Bind(_refreshModulesButton, _vm.RefreshModulesCommand);
-        BindWithConfirm(_enableModuleButton, _vm.EnableModuleCommand, () => string.Format(_catalog["modules.confirm_enable"], _vm.SelectedModule?.Name ?? string.Empty));
-        BindWithConfirm(_disableModuleButton, _vm.DisableModuleCommand, () => string.Format(_catalog["modules.confirm_disable"], _vm.SelectedModule?.Name ?? string.Empty));
 
         Bind(_refreshPowerButton, _vm.RefreshPowerCommand);
         Bind(_readPowerLimitsButton, _vm.ReadPowerLimitsCommand);
@@ -1280,9 +1246,6 @@ public sealed class MainForm : Form
         Register(_applyProcessButton, "process.apply");
         Register(_clearProcessButton, "process.clear");
 
-        Register(_refreshModulesButton, "common.refresh");
-        Register(_enableModuleButton, "modules.enable");
-        Register(_disableModuleButton, "modules.disable");
 
         Register(_powerLimitsBox, "power.limits");
         Register(_fastWattsCaption, "power.limits_fast");
@@ -1320,14 +1283,12 @@ public sealed class MainForm : Form
         Register(_baselineHintLabel, "settings.baseline_hint");
         Register(_declareBaselineButton, "settings.baseline_declare");
         Register(_clearBaselineButton, "settings.baseline_clear");
-        Register(_modulesBox, "modules.title");
 
         AddHeaders(_capsGrid, "caps.id", "caps.state", "caps.detail");
         AddHeaders(_historyGrid, "monitor.history.time", "monitor.history.cpu", "monitor.history.memory", "monitor.history.processes", "monitor.history.temp", "monitor.history.power");
         AddHeaders(_plansGrid, "plans.kind", "plans.name", "plans.caption", "plans.state");
         AddHeaders(_scenesGrid, "scenes.name", "scenes.priority", "scenes.target", "scenes.enabled", "scenes.active", "scenes.outcome");
         AddHeaders(_ledgerGrid, "ledger.target", "ledger.owner", "ledger.status", "ledger.values", "ledger.failure");
-        AddHeaders(_modulesGrid, "modules.id", "modules.name", "modules.state", "modules.optional", "modules.enabled", "modules.capabilities", "modules.detail");
         AddHeaders(_powerSchemesGrid, "power.scheme.name", "power.scheme.guid", "power.scheme.active", "power.scheme.builtin", "power.scheme.visible");
         AddHeaders(_powerBackupsGrid, "power.backup.id", "power.backup.name", "power.backup.created", "power.backup.count");
         AddHeaders(_logGrid, "log.time", "log.level", "log.message");
@@ -1781,7 +1742,6 @@ public sealed class MainForm : Form
         ReloadScenes();
         ReloadCores();
         ReloadLedger();
-        ReloadModules();
         ReloadPowerSchemes();
         ReloadPowerBackups();
         ReloadLogs();
@@ -2057,39 +2017,6 @@ public sealed class MainForm : Form
         }
     }
 
-    private void ReloadModules()
-    {
-        _syncing = true;
-        try
-        {
-            var selectedId = _vm.SelectedModule?.Id;
-            _modulesGrid.Rows.Clear();
-            DataGridViewRow? match = null;
-            foreach (var module in _vm.Modules)
-            {
-                var index = _modulesGrid.Rows.Add(
-                    module.Id,
-                    module.Name,
-                    module.State,
-                    module.Optional ? _catalog["common.yes"] : _catalog["common.no"],
-                    module.Enabled ? _catalog["common.yes"] : _catalog["common.no"],
-                    module.Capabilities,
-                    module.Detail);
-                _modulesGrid.Rows[index].Tag = module;
-                if (module.Id == selectedId) { match = _modulesGrid.Rows[index]; }
-            }
-
-            if (match is not null && match.Cells.Count > 0)
-            {
-                _modulesGrid.CurrentCell = match.Cells[0];
-            }
-        }
-        finally
-        {
-            _syncing = false;
-        }
-    }
-
     private void ReloadPowerSchemes()
     {
         _syncing = true;
@@ -2210,14 +2137,6 @@ public sealed class MainForm : Form
         if (!_syncing)
         {
             _vm.SelectedLedger = _ledgerGrid.CurrentRow?.Tag as LedgerRow;
-        }
-    }
-
-    private void OnModulesSelected(object? sender, EventArgs e)
-    {
-        if (!_syncing)
-        {
-            _vm.SelectedModule = _modulesGrid.CurrentRow?.Tag as ModuleRow;
         }
     }
 

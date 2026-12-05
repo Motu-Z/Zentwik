@@ -8,7 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Zentwik.Contracts\Zentwik.Contracts.csproj" />
-    <ProjectReference Include="..\..\src\Zentwik.Agent\Zentwik.Agent.csproj" />
+    <ProjectReference Include="..\..\src\Zentwik.Service\Zentwik.Service.csproj" />
     <ProjectReference Include="..\..\src\Zentwik.Platform\Zentwik.Platform.csproj" />
   </ItemGroup>
 

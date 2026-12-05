@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Zentwik.Contracts.Json;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Domain.Persistence;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Core.Plans;
 

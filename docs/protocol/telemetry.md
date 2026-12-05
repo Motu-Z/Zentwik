@@ -1,4 +1,4 @@
-# 遥测与可选组件 · 字段契约
+﻿# 遥测与可选组件 · 字段契约
 
 给表现层（WPF/CLI）接遥测和可选组件时用的字段约定。以 `src/Zentwik.Contracts/Dtos.cs` 的 record 定义为准，本文只解释语义，不重复类型定义。
 
@@ -6,7 +6,7 @@
 
 - 所有跨进程 JSON 都是 **camelCase**（`PropertyNamingPolicy = CamelCase`），字段名即 record 构造参数名转小写首字母。
 - **值为 null 的字段整段省略**（`DefaultIgnoreCondition = WhenWritingNull`）。所以客户端读不到某个 key，等价于该项是 null，不要当成 0。
-- 管道名 `zentwik-agent`，协议版本 2，单帧上限 4 MiB。
+- 管道名 `zentwik-service`，协议版本 2，单帧上限 4 MiB。
 - 表现层只依赖 `Zentwik.Contracts`，不得引用 `Platform`，不得持有设备句柄。
 
 ## 遥测
@@ -52,32 +52,33 @@
 
 ## 设置
 
-`SettingsDto(Language, Theme, Accent, UiScale, MonitorIntervalMs, SensorIntervalMs)`；`SettingsPatch` 同名可空字段，null 表示不改。
+`SettingsDto` 含外观项（`Language`、`Theme`、`Accent`、`UiScale`）、采样项（`MonitorIntervalMs`、`SensorIntervalMs`）与行为开关（`AutoApplyTuning`、`SmartAntiBrick`、`SmartHibernateAware`、`WatchProcesses`、`PowerLimitsEnabled`、`ScenesEnabled`、`Startup`、`CloseBehavior`、`ToastDurationSeconds`、`ErrorBubble`、`NotifyOnTraySuccess`、`ShowHintText`）；`SettingsPatch` 同名可空字段，null 表示不改。
 
 | 字段 | 范围 | 默认 |
 |---|---|---|
 | `monitorIntervalMs` | 500–5000 | 1000 |
 | `sensorIntervalMs` | 500–30000 | 1000 |
 
-## 可选组件
+## 能力清单
 
-模块 `ModuleDto(Id, Name, State, Detail?, Capabilities[], Optional, Enabled)`；能力 `CapabilityDto(Id, State, Detail?, Requires[])`。
+能力 `CapabilityDto(Id, State, Detail?, Requires[])`，由 `capabilities.list` 返回。
 
 能力状态字符串：`unavailable` / `installed` / `enabled` / `loaded` / `running` / `degraded` / `failed`。
 
-模块清单（`modules.list`，切换 `modules.enable` / `modules.disable`）：
+| 能力 Id | 说明 |
+|---|---|
+| `monitor.telemetry.system` | 系统级 CPU/内存采样 |
+| `monitor.telemetry.cpu.sensors` | 温度与封装功耗（可缺席，不拖垮监控） |
+| `system.power.policy` | Windows 电源方案与策略读写 |
+| `hardware.amd.smu` | AMD RSMU 调校通道 |
+| `hardware.intel.msr` | Intel MSR 调校通道（任一厂商缺席不算降级） |
+| `hardware.amd.power.limit` | AMD 功耗墙（RSMU DPTC） |
+| `system.scheduling.affinity` / `system.scheduling.cpusets` | 进程调度两条路径 |
+| `automation.scene.engine` | 场景引擎 |
 
-| 模块 Id | 能力 | Optional |
-|---|---|---|
-| `monitoring` | `monitor.telemetry.system`、`monitor.telemetry.cpu.sensors` | 否（能力 AnyOf：传感器缺席不拖垮监控） |
-| `power` | `system.power.policy` | 否 |
-| `cpu-tuning` | `hardware.amd.smu`、`hardware.intel.msr` | 否（AnyOf：另一厂商缺席不算降级） |
-| `scheduling` | `system.scheduling.affinity`、`system.scheduling.cpusets` | 否 |
-| `automation` | `automation.scene.engine` | 否 |
-| `diagnostics` | — | 否 |
-| `power-limits` | `hardware.amd.power.limit` | **是，默认关** |
+「可选组件」这一层已取消：硬件功耗墙改由 `SettingsDto.powerLimitsEnabled`（默认关）控制，`modules.*` 与 `ModuleDto` 已从协议删除。
 
-### 功耗墙（可选组件启用后）
+### 功耗墙（`powerLimitsEnabled` 打开后）
 
 `PowerLimitStateDto`：`stapmWatts`/`fastWatts`/`slowWatts` 是当前值（来自 PM 表），`fusedFastWatts`/`fusedSlowWatts`/`fusedTdcAmps` 是熔断值（来自 SMU 命令），两者**不能互相替代**。
 

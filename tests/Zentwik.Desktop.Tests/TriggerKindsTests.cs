@@ -1,12 +1,19 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Zentwik.Core.Diagnostics;
 using Xunit;
 using Zentwik.Desktop.ViewModels;
-using Zentwik.Domain.Scenes;
+using Zentwik.Contracts.Model;
 using Zentwik.Localization;
 
 namespace Zentwik.Desktop.Tests;
 
 /// <summary>
-/// 场景触发类型下拉的数据源。后端（Domain 常量、AgentSession 校验、SceneEngine 边沿判定）
+/// 场景触发类型下拉的数据源。后端（Domain 常量、ClientSession 校验、SceneEngine 边沿判定）
 /// 早已支持 processExited，缺的一直是视图模型的这一份列表——漏一项就等于界面上选不到。
 /// </summary>
 public sealed class TriggerKindsTests

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Zentwik.Contracts.Dto;
 
 namespace Zentwik.Core.Diagnostics;
@@ -138,7 +138,13 @@ public sealed class DiagnosticLog : IDisposable
         var collected = new List<string>();
         var wanted = Math.Clamp(limit, 1, 200_000);
 
-        foreach (var path in System.IO.Directory.EnumerateFiles(_directory, "agent-*.log").OrderDescending())
+        // 旧版本写的是 agent-*.log：改名后仍要读得到，否则升级当天历史日志会从日志页消失。
+        var files = System.IO.Directory
+            .EnumerateFiles(_directory, "service-*.log")
+            .Concat(System.IO.Directory.EnumerateFiles(_directory, "agent-*.log"))
+            .OrderDescending();
+
+        foreach (var path in files)
         {
             string[] lines;
             try
@@ -294,11 +300,11 @@ public sealed class DiagnosticLog : IDisposable
         _writer?.Dispose();
         _unflushed = 0;
         _currentDay = today;
-        var path = Path.Combine(_directory, $"agent-{today:yyyyMMdd}.log");
+        var path = Path.Combine(_directory, $"service-{today:yyyyMMdd}.log");
         var info = new FileInfo(path);
         if (info.Exists && info.Length > MaxFileBytes)
         {
-            File.Move(path, Path.Combine(_directory, $"agent-{today:yyyyMMdd}-{DateTime.Now:HHmmss}.log"), overwrite: true);
+            File.Move(path, Path.Combine(_directory, $"service-{today:yyyyMMdd}-{DateTime.Now:HHmmss}.log"), overwrite: true);
         }
 
         _writer = new StreamWriter(path, append: true, Encoding.UTF8);

@@ -1,8 +1,12 @@
-using Xunit;
-using Zentwik.Core.Diagnostics;
+using Zentwik.Core;
 using Zentwik.Core.Plans;
 using Zentwik.Core.State;
-using Zentwik.Domain.Plans;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Xunit;
+using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -31,7 +35,7 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeProcessScheduler _scheduler = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
 
     public async Task InitializeAsync()
     {
@@ -40,7 +44,7 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
         await _store.LoadAsync();
 
         _scheduler = new FakeProcessScheduler(new ProcessTarget(Pid, "demo"));
-        _plans = new PlanCoordinator(
+        _plans = new PlanService(
             _store,
             new FakeCpuTuningProvider(4),
             new FakePowerPolicyService(),
@@ -75,7 +79,7 @@ public sealed class SchedulingEnforceTests : IAsyncLifetime
         {
             Plans = [.. document.Plans.Where(candidate => candidate.Id != planId), plan],
         });
-        await _plans.ApplyAsync(planId, "plan:" + planId, 0);
+        await _plans.ApplyAsync(planId, "plan:" + planId);
     }
 
     [Fact]

@@ -1,6 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Zentwik.Core.Diagnostics;
 using Xunit;
 using Zentwik.Desktop.ViewModels;
-using Zentwik.Domain.Plans;
+using Zentwik.Contracts.Model;
 using Zentwik.Localization;
 
 namespace Zentwik.Desktop.Tests;

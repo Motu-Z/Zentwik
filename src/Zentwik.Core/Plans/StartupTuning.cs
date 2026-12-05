@@ -1,8 +1,7 @@
 using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
+
 using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Settings;
 
 namespace Zentwik.Core.Plans;
 
@@ -24,7 +23,7 @@ public sealed record StartupTuningOutcome(
 /// 只重放 CPU 调校方案，且剥掉功耗墙：功耗墙是会话级、固件重启已复位，静默拉高没有依据。
 /// 护栏只在真正要写之前才置位；写入被硬件拒绝不算砖——砖的定义是机器起不来。
 /// </remarks>
-public sealed class StartupTuning(StateStore store, PlanCoordinator plans, BootGuard guard, DiagnosticLog log)
+public sealed class StartupTuning(StateStore store, PlanService plans, BootGuard guard, DiagnosticLog log)
 {
     /// <summary>最近一次启动重放的结论，供 <c>boot.guard.status</c> 回显。</summary>
     public StartupTuningOutcome? LastOutcome { get; private set; }
@@ -140,9 +139,10 @@ public sealed class StartupTuning(StateStore store, PlanCoordinator plans, BootG
 
         // 场景持有的写入由场景自己维持：重放要么抢走所有权、要么在场景退出时回退不到。
         var held = ledger.Where(entry => string.Equals(entry.PlanId, plan.Id, StringComparison.Ordinal)
-                                         && StateLedger.IsHeld(entry)).ToArray();
+                                         && AppliedState.IsHeld(entry)).ToArray();
 
-        return held.Length == 0 || held.Any(static entry => entry.Owner == OwnerKind.Plan);
+        // 场景持有的写入由场景自己维持；只有「方案自己写下去」的记录才需要开机重放。
+        return held.Length == 0 || held.Any(static entry => entry.Source.StartsWith("plan:", StringComparison.Ordinal));
     }
 
     private static bool HasReplayableTargets(CpuTuningPlan plan) =>

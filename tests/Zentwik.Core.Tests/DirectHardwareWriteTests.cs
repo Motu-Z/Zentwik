@@ -1,10 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Contracts.Dto;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -22,7 +25,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
     private FakeIntelTuningProvider _intel = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
 
     public async Task InitializeAsync()
     {
@@ -32,7 +35,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
 
         _tuning = new FakeCpuTuningProvider(8, 4);
         _intel = new FakeIntelTuningProvider();
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log, _intel);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log, _intel);
     }
 
     public Task DisposeAsync()
@@ -66,9 +69,8 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
         Assert.Equal(0, _tuning.OffsetWrites);
 
         var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cpu.co.0"));
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
         Assert.Equal("ui:direct", entry.Source);
+        Assert.False(entry.Restorable);
         Assert.Equal("-10", entry.ActualValue);
         Assert.Equal("0", entry.PreviousValue);
         Assert.Equal(-10, OffsetOf(0));
@@ -98,7 +100,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
         Assert.False(result.Success);
         var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cpu.co.0"));
         Assert.Equal(LedgerStatus.Failed, entry.Status);
-        Assert.Equal(OwnerKind.User, entry.Owner);
+        Assert.Equal("ui:direct", entry.Source);
         Assert.Equal(0, OffsetOf(0));
     }
 
@@ -114,7 +116,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Scene_Or_Plan_Apply_Cannot_Overwrite_User_Direct_Write()
+    public async Task Scene_Apply_Overwrites_User_Direct_Write_Last_Write_Wins()
     {
         await _plans.WriteCoOnceAsync(Co((0, -10), (1, -10), (2, -10), (3, -10), (4, -10), (5, -10), (6, -10), (7, -10)));
 
@@ -128,13 +130,14 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "scene:auto", 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "scene:auto");
 
-        Assert.Equal(PlanApplyState.NotApplied, outcome.State);
-        Assert.All(outcome.Targets, static target => Assert.Equal(LedgerStatus.Skipped, target.Status));
-        // 硬件保持用户手调值，账本仍归用户。
-        Assert.Equal(-10, OffsetOf(0));
-        Assert.Equal(OwnerKind.User, Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cpu.co.0")).Owner);
+        // 最后写入生效：场景应用的方案值覆盖用户手调值，账本改记场景来源且可回退。
+        Assert.Equal(PlanApplyState.Applied, outcome.State);
+        Assert.Equal(-30, OffsetOf(0));
+        var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cpu.co.0"));
+        Assert.Equal("scene:auto", entry.Source);
+        Assert.True(entry.Restorable);
     }
 
     [Fact]
@@ -147,9 +150,8 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
         Assert.True(result.Success, result.Error);
         Assert.Equal(5200, result.ActualMhz);
         var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cpu.fmax"));
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
         Assert.Equal("ui:direct", entry.Source);
+        Assert.False(entry.Restorable);
     }
 
     [Fact]
@@ -180,7 +182,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
         foreach (var target in new[] { "cpu.intel.voltage", "cpu.intel.gt", "cpu.intel.cache", "cpu.intel.turbo" })
         {
             var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get(target));
-            Assert.Equal(OwnerKind.User, entry.Owner);
+            Assert.Equal("ui:direct", entry.Source);
             Assert.False(entry.Restorable);
         }
     }
@@ -201,7 +203,7 @@ public sealed class DirectHardwareWriteTests : IAsyncLifetime
     [Fact]
     public async Task IntelWrite_Without_Provider_Is_Rejected()
     {
-        var amdOnly = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        var amdOnly = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
 
         var result = await amdOnly.WriteIntelOnceAsync(new IntelWriteRequest(-50, null, null, null));
 

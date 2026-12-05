@@ -1,9 +1,5 @@
 using Zentwik.Contracts.Dto;
-using Zentwik.Domain.Capabilities;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Processes;
-using Zentwik.Domain.Scenes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Contracts;
 
@@ -67,6 +63,8 @@ public static class Mapping
         settings.SmartAntiBrick,
         settings.SmartHibernateAware,
         settings.WatchProcesses,
+        settings.PowerLimitsEnabled,
+        settings.ScenesEnabled,
         settings.Startup,
         settings.CloseBehavior,
         settings.ToastDurationSeconds,

@@ -1,6 +1,5 @@
-﻿using System.Globalization;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
+using System.Globalization;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 
 namespace Zentwik.Platform.Windows;

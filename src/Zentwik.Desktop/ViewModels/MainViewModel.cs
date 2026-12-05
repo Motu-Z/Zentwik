@@ -5,9 +5,7 @@ using System.Text.Json;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Json;
 using Zentwik.Contracts.Protocol;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Scenes;
+using Zentwik.Contracts.Model;
 using Zentwik.Localization;
 
 namespace Zentwik.Desktop.ViewModels;
@@ -23,7 +21,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly SynchronizationContext _ui;
     private readonly CancellationTokenSource _cts = new();
 
-    private AgentConnection? _connection;
+    private ServiceConnection? _connection;
     private bool _suppressPersist = true;
     private bool _isConnected;
     private string _statusText;
@@ -76,7 +74,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private PlanRow? _selectedPlan;
     private SceneRow? _selectedScene;
     private LedgerRow? _selectedLedger;
-    private ModuleRow? _selectedModule;
     private PowerSchemeRow? _selectedPowerScheme;
     private PowerBackupRow? _selectedPowerBackup;
 
@@ -145,9 +142,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshTuningCommand = new AsyncRelayCommand(RefreshTuningAndLedgerAsync, () => IsConnected);
         ReleaseTakeoverCommand = new AsyncRelayCommand(ReleaseSelectedTakeoverAsync, () => IsConnected && SelectedLedger is { IsUserOwned: true });
 
-        RefreshModulesCommand = new AsyncRelayCommand(RefreshModulesAsync, () => IsConnected);
-        EnableModuleCommand = new AsyncRelayCommand(EnableSelectedModuleAsync, () => IsConnected && SelectedModule is { Enabled: false });
-        DisableModuleCommand = new AsyncRelayCommand(DisableSelectedModuleAsync, () => IsConnected && SelectedModule is { Enabled: true });
 
         RefreshPowerCommand = new AsyncRelayCommand(RefreshPowerAsync, () => IsConnected);
         ReadPowerLimitsCommand = new AsyncRelayCommand(ReadPowerLimitsAsync, () => IsConnected);
@@ -190,7 +184,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<LedgerRow> LedgerEntries { get; } = [];
 
-    public ObservableCollection<ModuleRow> Modules { get; } = [];
 
     public ObservableCollection<PowerSchemeRow> PowerSchemes { get; } = [];
 
@@ -250,9 +243,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public AsyncRelayCommand DeleteSceneCommand { get; }
     public AsyncRelayCommand RefreshTuningCommand { get; }
     public AsyncRelayCommand ReleaseTakeoverCommand { get; }
-    public AsyncRelayCommand RefreshModulesCommand { get; }
-    public AsyncRelayCommand EnableModuleCommand { get; }
-    public AsyncRelayCommand DisableModuleCommand { get; }
     public AsyncRelayCommand RefreshPowerCommand { get; }
     public AsyncRelayCommand ReadPowerLimitsCommand { get; }
     public AsyncRelayCommand ApplyPowerLimitsCommand { get; }
@@ -476,19 +466,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    public ModuleRow? SelectedModule
-    {
-        get => _selectedModule;
-        set
-        {
-            if (Set(ref _selectedModule, value))
-            {
-                EnableModuleCommand.RaiseCanExecuteChanged();
-                DisableModuleCommand.RaiseCanExecuteChanged();
-            }
-        }
-    }
-
     public PowerSchemeRow? SelectedPowerScheme
     {
         get => _selectedPowerScheme;
@@ -660,7 +637,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             }, null);
             await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -718,7 +695,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             }, null);
             await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -780,7 +757,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             }, null);
             await RefreshTuningAndLedgerAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1070,7 +1047,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             try
             {
-                var connection = await AgentConnection
+                var connection = await ServiceConnection
                     .ConnectAsync(ProtocolInfo.PipeName, TimeSpan.FromSeconds(2), _cts.Token)
                     .ConfigureAwait(false);
 
@@ -1090,9 +1067,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
                 return;
             }
-            catch (Exception ex) when (ex is TimeoutException or IpcTransportException or IOException or AgentRequestException)
+            catch (Exception ex) when (ex is TimeoutException or IpcTransportException or IOException or ServiceRequestException)
             {
-                if (ex is AgentRequestException reqEx)
+                if (ex is ServiceRequestException reqEx)
                 {
                     _ui.Post(_ => ShowNotice(reqEx.Detail ?? reqEx.Message, isError: true), null);
                 }
@@ -1121,13 +1098,13 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
     }
 
-    private async Task RefreshAllCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task RefreshAllCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         var status = await connection.GetStatusAsync(ct).ConfigureAwait(false);
         var capabilities = await connection.ListCapabilitiesAsync(ct).ConfigureAwait(false);
@@ -1182,7 +1159,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         }, null);
 
         await RefreshHistoryCoreAsync(connection, ct).ConfigureAwait(false);
-        await RefreshModulesCoreAsync(connection, ct).ConfigureAwait(false);
         await RefreshPowerCoreAsync(connection, ct).ConfigureAwait(false);
         await RefreshLogCoreAsync(connection, ct).ConfigureAwait(false);
         await RefreshDoctorCoreAsync(connection, ct).ConfigureAwait(false);
@@ -1199,19 +1175,15 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         await RefreshHistoryCoreAsync(connection, _cts.Token).ConfigureAwait(false);
     }
 
-    private async Task RefreshHistoryCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task RefreshHistoryCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
-            var history = await connection.GetTelemetryHistoryAsync(HistoryLength, ct).ConfigureAwait(false);
-            var rows = history.Samples
-                .Reverse()
-                .Select(BuildTelemetryHistoryRow)
-                .ToList();
-
-            _ui.Post(_ => Replace(TelemetryHistory, rows), null);
+            // 历史只由本地采样累积（服务端不再提供历史查询接口）：刷新即清空重来。
+            await Task.CompletedTask.ConfigureAwait(false);
+            _ui.Post(_ => TelemetryHistory.Clear(), null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1250,7 +1222,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 await RefreshProcessesAsync().ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1281,7 +1253,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 await RefreshProcessesAsync().ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1311,7 +1283,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 SelectedProcess = Processes.FirstOrDefault(row => row.Pid == selectedPid);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1328,90 +1300,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         row.Rule ?? "—",
         row.StartTicks ?? 0);
 
-    private async Task RefreshModulesAsync()
-    {
-        var connection = _connection;
-        if (connection is null)
-        {
-            return;
-        }
-
-        await RefreshModulesCoreAsync(connection, _cts.Token).ConfigureAwait(false);
-    }
-
-    private async Task RefreshModulesCoreAsync(AgentConnection connection, CancellationToken ct)
-    {
-        try
-        {
-            var modules = await connection.ListModulesAsync(ct).ConfigureAwait(false);
-            _ui.Post(_ => ApplyModules(modules), null);
-        }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
-        {
-            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
-        }
-    }
-
-    private void ApplyModules(IReadOnlyList<ModuleDto> modules)
-    {
-        var selectedId = SelectedModule?.Id;
-        Replace(Modules, modules.Select(BuildModuleRow));
-        SelectedModule = Modules.FirstOrDefault(m => m.Id == selectedId) ?? Modules.FirstOrDefault();
-    }
-
-    private async Task EnableSelectedModuleAsync()
-    {
-        var connection = _connection;
-        var selected = SelectedModule;
-        if (connection is null || selected is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var modules = await connection.EnableModuleAsync(selected.Id, _cts.Token).ConfigureAwait(false);
-            _ui.Post(_ =>
-            {
-                ApplyModules(modules);
-                ShowNotice(T("notice.module.enabled", selected.Name), isError: false);
-            }, null);
-        }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
-        {
-            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
-        }
-    }
-
-    private async Task DisableSelectedModuleAsync()
-    {
-        var connection = _connection;
-        var selected = SelectedModule;
-        if (connection is null || selected is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var modules = await connection.DisableModuleAsync(selected.Id, _cts.Token).ConfigureAwait(false);
-            _ui.Post(_ =>
-            {
-                ApplyModules(modules);
-                ShowNotice(T("notice.module.disabled", selected.Name), isError: false);
-            }, null);
-        }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
-        {
-            _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
-        }
-    }
-
     /// <summary>
     /// 取一次本机 FMax 允许窗口，只用来做输入框提示。服务端按会话缓存探测结果，
     /// 所以这里每次刷新都调也不会反复写硬件；失败静默（不给用户弹提示）。
     /// </summary>
-    private async Task LoadFMaxRangeHintAsync(AgentConnection connection, CancellationToken ct)
+    private async Task LoadFMaxRangeHintAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -1423,7 +1316,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                     : string.Empty;
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => FMaxRangeHint = string.Empty, null);
         }
@@ -1432,7 +1325,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     /// <summary>
     /// 取一次 Curve Shaper 支持情况：不支持时表单把 CS 选项置灰，不弹错误、不影响 CO/FMax。
     /// </summary>
-    private async Task LoadCurveShaperSupportAsync(AgentConnection connection, CancellationToken ct)
+    private async Task LoadCurveShaperSupportAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -1445,7 +1338,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 CurveShaperHint = cs.Supported ? string.Empty : T("plans.cs_unsupported");
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ =>
             {
@@ -1456,13 +1349,13 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>只读探测运行时 OC 能力；旧服务没有该 op 时按不可用处理，不弹错。</summary>
-    private static async Task<OcProbeDto> LoadOcSupportAsync(AgentConnection connection, CancellationToken ct)
+    private static async Task<OcProbeDto> LoadOcSupportAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
             return await connection.ProbeOcAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             return new OcProbeDto(false, 0, ex.DetailOrMessage());
         }
@@ -1529,7 +1422,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 }
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1546,7 +1439,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
     }
 
-    private async Task RefreshPowerCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task RefreshPowerCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -1564,7 +1457,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 SelectedPowerBackup = PowerBackups.FirstOrDefault(b => b.Id == selectedBackupId) ?? PowerBackups.FirstOrDefault();
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1583,7 +1476,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         await ReadPowerLimitsCoreAsync(connection, _cts.Token).ConfigureAwait(false);
     }
 
-    private async Task ReadPowerLimitsCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task ReadPowerLimitsCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -1604,7 +1497,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 UpdateBaselineSummary(limits);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ =>
             {
@@ -1663,7 +1556,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 ShowNotice(T("settings.baseline_declared"), isError: false);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1691,7 +1584,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 ShowNotice(T("settings.baseline_cleared"), isError: false);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1794,7 +1687,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                     .ApplyPowerLimitsAsync(new PowerLimitApplyRequest(fast, slow, tdc, edc), _cts.Token)
                     .ConfigureAwait(false);
             }
-            catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+            catch (ServiceRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
             {
                 if (!ConfirmRaise(BuildRaiseMessage(tdc, edc)))
                 {
@@ -1820,7 +1713,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
             _ui.Post(_ => ShowNotice(summary, isError: hasError), null);
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1844,7 +1737,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             _ui.Post(_ => ShowNotice(T("notice.power.scheme.activated", activated.Name), isError: false), null);
             await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1870,7 +1763,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             }, null);
             await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1896,7 +1789,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             }, null);
             await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1917,7 +1810,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             _ui.Post(_ => ShowNotice(T("notice.power.scheme.backed_up", selected.Name, backup.Id), isError: false), null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1940,7 +1833,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 ? T("notice.power.scheme.deleted", selected.Name)
                 : T("notice.power.scheme.delete_failed", selected.Name), isError: !result.Deleted), null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1961,7 +1854,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshPowerCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             _ui.Post(_ => ShowNotice(T("notice.power.backup.restored", result.Scheme.Name, result.Applied, result.Failed), isError: result.Failed > 0), null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -1978,7 +1871,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         await RefreshLogCoreAsync(connection, _cts.Token).ConfigureAwait(false);
     }
 
-    private async Task RefreshLogCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task RefreshLogCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -1986,7 +1879,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             var rows = entries.Reverse().Select(BuildLogRow).ToList();
             _ui.Post(_ => Replace(Logs, rows), null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
         }
@@ -2003,7 +1896,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         await RefreshDoctorCoreAsync(connection, _cts.Token).ConfigureAwait(false);
     }
 
-    private async Task RefreshDoctorCoreAsync(AgentConnection connection, CancellationToken ct)
+    private async Task RefreshDoctorCoreAsync(ServiceConnection connection, CancellationToken ct)
     {
         try
         {
@@ -2020,7 +1913,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 Replace(DoctorErrors, errorRows);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             _ui.Post(_ =>
             {
@@ -2054,7 +1947,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 UpdateHardwareSummaries(status, amdTuning, intelTuning);
             }, null);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2083,7 +1976,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.plan.saved", saved.Name, saved.Revision), isError: false);
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2120,7 +2013,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.plan.overwritten", saved.Name, saved.Revision), isError: false);
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2262,7 +2155,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 result = await connection.ApplyPlanAsync(selected.Id, allowRaise: false, _cts.Token).ConfigureAwait(false);
             }
-            catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+            catch (ServiceRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
             {
                 if (!ConfirmRaise(BuildRaiseMessageForPlan(selected.Id)))
                 {
@@ -2276,7 +2169,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice($"{result.PlanId} ({result.State}): {result.Outcome}", isError: result.State is "failed");
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2298,7 +2191,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             var failed = result.Targets.Any(static t => t.Status == "failed");
             ShowNotice($"{result.PlanId}: {result.Outcome}", isError: failed);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2319,7 +2212,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.plan.deleted", selected.Id), isError: false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2372,7 +2265,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.scene.saved", saved.Name), isError: false);
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2393,7 +2286,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice($"{result.SceneId}: {result.Outcome}", isError: !result.Active);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2413,7 +2306,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(result.Outcome, isError: false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2434,7 +2327,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await connection.SaveSceneAsync(scene with { Enabled = !scene.Enabled }, _cts.Token).ConfigureAwait(false);
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2455,7 +2348,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             await RefreshAllCoreAsync(connection, _cts.Token).ConfigureAwait(false);
             ShowNotice(T("notice.scene.deleted", selected.Id), isError: false);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2478,7 +2371,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 ? T("notice.takeover.released", selected.Target)
                 : T("notice.takeover.not_user_owned", selected.Target), isError: !released);
         }
-        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+        catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
         {
             ShowNotice(ex.DetailOrMessage(), isError: true);
         }
@@ -2597,7 +2490,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 await connection.SetSettingsAsync(patch, _cts.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IpcTransportException or TimeoutException or AgentRequestException)
+            catch (Exception ex) when (ex is IpcTransportException or TimeoutException or ServiceRequestException)
             {
                 _ui.Post(_ => ShowNotice(ex.DetailOrMessage(), isError: true), null);
             }
@@ -2641,7 +2534,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             : $"{_catalog["status.active_scene"]}: {_activeSceneId}";
     }
 
-    private void UpdateRuntimeLabels(AgentStatusDto status)
+    private void UpdateRuntimeLabels(ServiceStatusDto status)
     {
         var privilege = status.Elevated ? _catalog["status.elevated"] : _catalog["status.standard"];
         var mode = status.RunningAsService ? "Service" : "Console";
@@ -2650,7 +2543,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         UpdateActiveSceneText();
     }
 
-    private void UpdateHardwareSummaries(AgentStatusDto status, TuningSnapshotDto amd, IntelTuningSnapshotDto intel)
+    private void UpdateHardwareSummaries(ServiceStatusDto status, TuningSnapshotDto amd, IntelTuningSnapshotDto intel)
     {
         var active = string.IsNullOrEmpty(status.ActiveSceneId) ? _catalog["status.no_scene"] : status.ActiveSceneId;
         HardwareSummary = T("status.hardware_summary",
@@ -2691,9 +2584,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         DeleteSceneCommand.RaiseCanExecuteChanged();
         RefreshTuningCommand.RaiseCanExecuteChanged();
         ReleaseTakeoverCommand.RaiseCanExecuteChanged();
-        RefreshModulesCommand.RaiseCanExecuteChanged();
-        EnableModuleCommand.RaiseCanExecuteChanged();
-        DisableModuleCommand.RaiseCanExecuteChanged();
         RefreshPowerCommand.RaiseCanExecuteChanged();
         ReadPowerLimitsCommand.RaiseCanExecuteChanged();
         ApplyPowerLimitsCommand.RaiseCanExecuteChanged();
@@ -2772,15 +2662,6 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             power);
     }
 
-    private static ModuleRow BuildModuleRow(ModuleDto module) => new(
-        module.Id,
-        module.Name,
-        module.State,
-        module.Optional,
-        module.Enabled,
-        string.Join(", ", module.Capabilities),
-        module.Detail ?? string.Empty);
-
     private static PowerSchemeRow BuildPowerSchemeRow(PowerSchemeDto scheme) => new(
         scheme.Guid,
         scheme.Name,
@@ -2842,11 +2723,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
     private static LedgerRow BuildLedgerRow(LedgerEntry entry) => new(
         entry.Target,
-        entry.Owner.ToString(),
+        entry.Source,
         entry.Status.ToString(),
         $"prev={entry.PreviousValue ?? "-"} → desired={entry.DesiredValue ?? "-"} → actual={entry.ActualValue ?? "-"}",
         entry.Failure ?? string.Empty,
-        entry.Owner == OwnerKind.User);
+        !entry.Restorable);
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
     {
@@ -2872,7 +2753,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 internal static class ExceptionTextExtensions
 {
     public static string DetailOrMessage(this Exception ex) =>
-        ex is AgentRequestException req ? req.Detail ?? req.Message : ex.Message;
+        ex is ServiceRequestException req ? req.Detail ?? req.Message : ex.Message;
 }
 
 public sealed record CapabilityRow(string Id, string State, string Detail);
@@ -2890,14 +2771,6 @@ public sealed record ProcessRowView(
 
 public sealed record TelemetryHistoryRow(string Time, string Cpu, string Memory, string Processes, string Temperature, string Power);
 
-public sealed record ModuleRow(
-    string Id,
-    string Name,
-    string State,
-    bool Optional,
-    bool Enabled,
-    string Capabilities,
-    string Detail);
 
 public sealed record PowerSchemeRow(
     Guid Guid,

@@ -1,4 +1,6 @@
 using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
+
 using Zentwik.Core.Plans;
 
 namespace Zentwik.Core.Scenes;
@@ -16,7 +18,7 @@ public sealed class SchedulingWatcher : IAsyncDisposable
     private static readonly TimeSpan IdleInterval = TimeSpan.FromSeconds(20);
 
     private readonly SceneEngine _scenes;
-    private readonly PlanCoordinator _plans;
+    private readonly PlanService _plans;
     private readonly DiagnosticLog _log;
     private readonly TimeSpan _interval;
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -27,7 +29,7 @@ public sealed class SchedulingWatcher : IAsyncDisposable
 
     public SchedulingWatcher(
         SceneEngine scenes,
-        PlanCoordinator plans,
+        PlanService plans,
         DiagnosticLog log,
         TimeSpan? interval = null)
     {

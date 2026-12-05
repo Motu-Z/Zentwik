@@ -1,14 +1,14 @@
-﻿; Zentwik 安装包脚本
+; Zentwik 安装包脚本
 ; 由 scripts/build-installer.ps1 调用，版本通过 /DMyAppVersion 传入。
 ;
-; 设计取舍：安装器只做三件事——放文件、停服务、调 Agent 自己的 --install-service。
-; 服务的创建/升级/删除逻辑只存在于 C#（src/Zentwik.Agent/Service/ServiceInstaller.cs），
+; 设计取舍：安装器只做三件事——放文件、停服务、调 Service 自己的 --install-service。
+; 服务的创建/升级/删除逻辑只存在于 C#（src/Zentwik.Service/Service/ServiceInstaller.cs），
 ; 安装器不重复实现一份，换打包器时服务行为不变。
 
 #define MyAppName "Zentwik"
 #define MyAppShortName "Zentwik"
 #define MyAppPublisher "Motu"
-#define AgentExe "Zentwik.Agent.exe"
+#define ServiceExe "Zentwik.Service.exe"
 #define CliExe "zentwik.exe"
 #define DataDirName "Zentwik"
 
@@ -67,7 +67,7 @@ Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 
 [UninstallRun]
 ; 必须在删文件之前停掉并删除服务，否则服务会指向已被删除的可执行文件。
-Filename: "{app}\{#AgentExe}"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
+Filename: "{app}\{#ServiceExe}"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
 
 [Code]
 function PawnIoPresent(): Boolean;
@@ -79,13 +79,13 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
-  AgentPath: String;
+  ServicePath: String;
 begin
   Result := '';
-  AgentPath := ExpandConstant('{app}\{#AgentExe}');
-  if FileExists(AgentPath) then
+  ServicePath := ExpandConstant('{app}\{#ServiceExe}');
+  if FileExists(ServicePath) then
   begin
-    Exec(AgentPath, '--stop-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ServicePath, '--stop-service', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -93,23 +93,23 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   Params: String;
-  AgentPath: String;
+  ServicePath: String;
   Exited: Boolean;
 begin
   if CurStep <> ssPostInstall then
     Exit;
 
-  AgentPath := ExpandConstant('{app}\{#AgentExe}');
+  ServicePath := ExpandConstant('{app}\{#ServiceExe}');
   Params := '--install-service --data-dir "' + ExpandConstant('{commonappdata}\{#DataDirName}') + '"';
   if WizardIsTaskSelected('powerlimits') then
-    Params := Params + ' --enable-module power-limits';
+    Params := Params + ' --enable-power-limits';
 
-  Exited := Exec(AgentPath, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exited := Exec(ServicePath, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if (not Exited) or (ResultCode <> 0) then
   begin
     MsgBox('服务安装未完成（退出码 ' + IntToStr(ResultCode) + '）。' + #13#10 + #13#10 +
            '文件已就位，可在管理员命令行执行：' + #13#10 +
-           '"' + AgentPath + '" --install-service', mbError, MB_OK);
+           '"' + ServicePath + '" --install-service', mbError, MB_OK);
   end
   else if not PawnIoPresent() then
   begin

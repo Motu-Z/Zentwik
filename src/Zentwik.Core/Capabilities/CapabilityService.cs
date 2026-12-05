@@ -1,4 +1,4 @@
-using Zentwik.Domain.Capabilities;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 
 namespace Zentwik.Core.Capabilities;

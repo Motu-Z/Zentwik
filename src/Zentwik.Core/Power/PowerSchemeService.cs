@@ -1,7 +1,6 @@
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 
 namespace Zentwik.Core.Power;

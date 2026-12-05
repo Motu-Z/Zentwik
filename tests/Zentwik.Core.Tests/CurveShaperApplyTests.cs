@@ -1,9 +1,12 @@
-using Xunit;
-using Zentwik.Core.Diagnostics;
+using Zentwik.Core;
 using Zentwik.Core.Plans;
 using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Xunit;
+using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -19,7 +22,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
 
     public async Task InitializeAsync()
     {
@@ -28,7 +31,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         await _store.LoadAsync();
 
         _tuning = new FakeCpuTuningProvider(16, 8);
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
     }
 
     public Task DisposeAsync()
@@ -68,7 +71,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         var plan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         // 只有频段 0 有差异，其余四段与当前值相同 → 不发无意义的写入。
@@ -92,7 +95,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         var plan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.NotEqual(PlanApplyState.Applied, outcome.State);
         var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cs.tier.0"));
@@ -107,7 +110,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         var plan = CsPlan(new int[15]);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 全部目标都被跳过 → 不是「部分成功」，而是「没有应用任何东西」。
         Assert.Equal(PlanApplyState.NotApplied, outcome.State);
@@ -129,12 +132,12 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
             UpdatedAt = DateTimeOffset.Now,
         };
         await _store.UpdateAsync(document => document with { Plans = [coPlan] });
-        await _plans.ApplyAsync(coPlan.Id, "plan:" + coPlan.Id, 0);
+        await _plans.ApplyAsync(coPlan.Id, "plan:" + coPlan.Id);
         Assert.NotEqual(0, OffsetOf(0));
 
         var csPlan = CsPlan(new int[15]);
         await _store.UpdateAsync(document => document with { Plans = [coPlan, csPlan] });
-        await _plans.ApplyAsync(csPlan.Id, "plan:" + csPlan.Id, 0);
+        await _plans.ApplyAsync(csPlan.Id, "plan:" + csPlan.Id);
 
         // CO 被自动回退：核心偏移回到 0，账本条目已释放。
         Assert.Equal(0, OffsetOf(0));
@@ -149,7 +152,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         values[0] = -5;
         var csPlan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [csPlan] });
-        await _plans.ApplyAsync(csPlan.Id, "plan:" + csPlan.Id, 0);
+        await _plans.ApplyAsync(csPlan.Id, "plan:" + csPlan.Id);
         Assert.Equal(-5, _tuning.CurveShaper[0]);
 
         var coPlan = new CpuTuningPlan
@@ -161,7 +164,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
             UpdatedAt = DateTimeOffset.Now,
         };
         await _store.UpdateAsync(document => document with { Plans = [csPlan, coPlan] });
-        var outcome = await _plans.ApplyAsync(coPlan.Id, "plan:" + coPlan.Id, 0);
+        var outcome = await _plans.ApplyAsync(coPlan.Id, "plan:" + coPlan.Id);
 
         // CS 被自动回退：频段写回原值，账本条目释放；CO 真正生效。
         Assert.Equal(0, _tuning.CurveShaper[0]);
@@ -185,7 +188,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         values[0] = -5;
         var plan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 模拟重启后固件把 CS 丢回默认：账本还在，硬件已是 0。
         _tuning.CurveShaper[0] = 0;
@@ -200,13 +203,13 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Drift_Treats_External_Cs_Change_As_User_Takeover()
+    public async Task Drift_Records_External_Cs_Change()
     {
         var values = new int[15];
         values[0] = -5;
         var plan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 外部工具改了频段 0 的中温段。
         _tuning.CurveShaper[1] = -20;
@@ -215,8 +218,8 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
 
         Assert.Contains("cs.tier.0", taken);
         var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get("cs.tier.0"));
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
+        Assert.StartsWith("plan:", entry.Source);
+        Assert.True(entry.Drifted);
     }
 
     [Fact]
@@ -226,7 +229,7 @@ public sealed class CurveShaperApplyTests : IAsyncLifetime
         values[0] = -5;
         var plan = CsPlan(values);
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         var revert = await _plans.RevertPlanAsync(plan.Id);
 

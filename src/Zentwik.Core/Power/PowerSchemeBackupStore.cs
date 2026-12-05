@@ -2,8 +2,7 @@ using System.Text.Json;
 using Zentwik.Contracts.Json;
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Core.Power;
 

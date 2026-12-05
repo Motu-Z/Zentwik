@@ -1,4 +1,4 @@
-namespace Zentwik.Cli;
+﻿namespace Zentwik.Cli;
 
 public sealed class CliUsageException(string message) : Exception(message);
 
@@ -38,7 +38,7 @@ public sealed class CommandLine
                 value = args[++i];
             }
 
-            if (name is "--core" or "--rule" or "--set" or "--plan" or "--trigger")
+            if (name is "--core" or "--rule" or "--set" or "--plan" or "--exit-plan" or "--trigger")
             {
                 if (!line._repeats.TryGetValue(name, out var list))
                 {

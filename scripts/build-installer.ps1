@@ -59,15 +59,15 @@ if (-not $SkipPublish) {
 
     # 两个项目发布到同一目录：Contracts/Domain/Localization 目标框架一致，同名 dll 内容相同，不存在覆盖冲突。
     Write-Host "发布代理与服务端…"
-    dotnet publish (Join-Path $root "src\Zentwik.Agent") -c $Configuration -o $pkg | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "发布 Agent 失败。" }
+    dotnet publish (Join-Path $root "src\Zentwik.Service") -c $Configuration -o $pkg | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "发布 Service 失败。" }
 
     Write-Host "发布命令行…"
     dotnet publish (Join-Path $root "src\Zentwik.Cli") -c $Configuration -o $pkg | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "发布 CLI 失败。" }
 }
 
-foreach ($required in @("Zentwik.Agent.exe", "zentwik.exe", "PawnIO\RyzenSMU.bin")) {
+foreach ($required in @("Zentwik.Service.exe", "zentwik.exe", "PawnIO\RyzenSMU.bin")) {
     if (-not (Test-Path (Join-Path $pkg $required))) {
         throw "发布目录缺少 $required。"
     }

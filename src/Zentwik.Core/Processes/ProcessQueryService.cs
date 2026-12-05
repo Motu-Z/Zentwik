@@ -1,4 +1,5 @@
-using Zentwik.Domain.Ownership;
+using Zentwik.Contracts.Model;
+using Zentwik.Core.State;
 using Zentwik.Platform;
 using Zentwik.Platform.Windows;
 

@@ -1,12 +1,12 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.Scenes;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Persistence;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Scenes;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -19,7 +19,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
     private FakePowerStatus _powerStatus = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
     private SceneEngine _scenes = null!;
 
     public async Task InitializeAsync()
@@ -30,7 +30,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         _tuning = new FakeCpuTuningProvider(4);
         _powerStatus = new FakePowerStatus(onAc: true);
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
         _scenes = new SceneEngine(_store, _plans, new FakeProcessScheduler(), _powerStatus, _log);
     }
 
@@ -50,7 +50,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var plan = await SeedPlanAsync();
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.True(_tuning.TryReadOffsets(out var offsets, out _));
@@ -67,14 +67,14 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task Unavailable_Provider_Fails_Without_Writing_Ledger()
     {
         var plan = await SeedPlanAsync();
-        var coordinator = new PlanCoordinator(
+        var coordinator = new PlanService(
             _store,
             new UnavailableTuningProvider(),
             new FakePowerPolicyService(),
             new FakeProcessScheduler(),
             _log);
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Failed, outcome.State);
         Assert.Empty(outcome.Targets);
@@ -86,7 +86,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task User_Owned_Target_Is_Not_Overwritten()
+    public async Task User_Direct_Write_Is_Overwritten_By_Later_Apply()
     {
         var plan = await SeedPlanAsync();
         await _store.UpdateAsync(document => document with
@@ -97,8 +97,6 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
                 {
                     Target = "cpu.co.0",
                     Source = "user",
-                    Owner = OwnerKind.User,
-                    Priority = int.MaxValue,
                     Status = LedgerStatus.Applied,
                     ActualValue = "0",
                     Restorable = false,
@@ -107,13 +105,14 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
             ],
         });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
-        var outcome = await coordinator.ApplyAsync(plan.Id, "scene:test", 10);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "scene:test");
 
-        Assert.Equal(PlanApplyState.NotApplied, outcome.State);
+        // 最后写入生效：账本里没有「用户优先」这回事，后来的方案写入直接覆盖。
+        Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.True(_tuning.TryReadOffsets(out var offsets, out _));
-        Assert.Equal(0, offsets.Single(static offset => offset.Core == 0).Offset);
-        Assert.Equal("用户已接管。", outcome.Targets[0].Failure);
+        Assert.Equal(-25, offsets.Single(static offset => offset.Core == 0).Offset);
+        Assert.Equal("scene:test", coordinator.Ledger.Get("cpu.co.0")!.Source);
     }
 
     [Fact]
@@ -148,14 +147,14 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task Reapply_After_Revert_Takes_Fresh_Baseline()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}", int.MaxValue - 1);
+        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}");
         await _plans.RevertPlanAsync(plan.Id);
         Assert.Equal(0, ReadOffset(0));
 
         // 用户在此期间手动改动，回退后账本的前值已过时。
         _tuning.TryWriteOffset(0, -12, out _);
 
-        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}", int.MaxValue - 1);
+        await _plans.ApplyAsync(plan.Id, $"plan:{plan.Id}");
 
         var entry = _plans.Entries.Single(static candidate => candidate.Target == "cpu.co.0");
         Assert.Equal("-12", entry.PreviousValue);
@@ -165,7 +164,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Drift_Detection_Marks_User_Takeover()
+    public async Task Drift_Detection_Records_External_Change()
     {
         var plan = await SeedPlanAsync();
         await SeedScenesAsync();
@@ -177,8 +176,10 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         Assert.Single(taken);
         var entry = _plans.Entries.Single(static candidate => candidate.Target == "cpu.co.0");
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
+        // 来源不变（仍是场景写入），只是实际值与方案值不一致，供界面提示。
+        Assert.StartsWith("scene:", entry.Source);
+        Assert.True(entry.Drifted);
+        Assert.Equal("-5", entry.ActualValue);
     }
 
     [Fact]
@@ -216,7 +217,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         Assert.NotNull(outcome);
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.Equal(-15, ReadOffset(0));
-        Assert.Equal(OwnerKind.Scene, _plans.Entries.Single(e => e.Target == "cpu.co.0").Owner);
+        Assert.StartsWith("scene:", _plans.Entries.Single(e => e.Target == "cpu.co.0").Source);
     }
 
     [Fact]
@@ -263,7 +264,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(target => target.Target == "cpu.co.0").Status);
@@ -283,7 +284,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var schemeId = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
         var settingId = new Guid("54533251-82be-4824-96c1-47b60b740d00");
         var power = new FailingPowerPolicyService(schemeId) { FailReads = true };
-        var coordinator = new PlanCoordinator(_store, _tuning, power, new FakeProcessScheduler(), _log);
+        var coordinator = new PlanService(_store, _tuning, power, new FakeProcessScheduler(), _log);
 
         var plan = new PowerPlan
         {
@@ -297,7 +298,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.NotApplied, outcome.State);
         Assert.Single(outcome.Targets);
@@ -312,7 +313,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var schemeId = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
         var settingId = new Guid("54533251-82be-4824-96c1-47b60b740d00");
         var power = new FailingPowerPolicyService(schemeId) { FailSetActiveScheme = true };
-        var coordinator = new PlanCoordinator(_store, _tuning, power, new FakeProcessScheduler(), _log);
+        var coordinator = new PlanService(_store, _tuning, power, new FakeProcessScheduler(), _log);
 
         var plan = new PowerPlan
         {
@@ -326,7 +327,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.NotNull(outcome.Error);
@@ -343,7 +344,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         var settingId = new Guid("54533251-82be-4824-96c1-47b60b740d00");
         var power = new FakePowerPolicyService();
         Assert.True(power.TrySetActiveScheme(activeScheme, out _));
-        var coordinator = new PlanCoordinator(_store, _tuning, power, new FakeProcessScheduler(), _log);
+        var coordinator = new PlanService(_store, _tuning, power, new FakeProcessScheduler(), _log);
 
         var plan = new PowerPlan
         {
@@ -357,7 +358,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.DoesNotContain(outcome.Targets, static target => target.Target == "power.active");
@@ -365,7 +366,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Scheduling_User_Owned_Field_Is_Not_Overwritten_When_Sibling_Field_Acquired()
+    public async Task Scheduling_Later_Apply_Overwrites_User_Owned_Field()
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(4242, "game"));
         await _store.UpdateAsync(document => document with
@@ -384,26 +385,26 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
             ],
         });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         coordinator.BindingStore.Set(4242, BindingField.Affinity, new BindingClaim
         {
             Source = "ui:direct",
-            Owner = OwnerKind.User,
-            Priority = int.MaxValue,
             Status = LedgerStatus.Applied,
             Desired = "0x3",
             Actual = "0x3",
         });
-        var outcome = await coordinator.ApplyAsync("sched", "scene:game", 10);
+        var outcome = await coordinator.ApplyAsync("sched", "scene:game");
 
-        Assert.Equal(PlanApplyState.Partial, outcome.State);
-        var applied = Assert.Single(scheduler.Applied);
-        Assert.Equal(4242, applied.ProcessId);
-        Assert.Null(applied.CpuMask);
-        Assert.Equal("High", applied.Priority);
-        Assert.Equal(LedgerStatus.Skipped, outcome.Targets.Single(t => t.Target == "sched.4242.affinity").Status);
+        Assert.Equal(PlanApplyState.Applied, outcome.State);
+        var maskApply = scheduler.Applied.Single(entry => entry.CpuMask is not null);
+        Assert.Equal(4242, maskApply.ProcessId);
+        Assert.Equal("0xF", maskApply.CpuMask);
+        var priorityApply = scheduler.Applied.Single(entry => entry.Priority is not null);
+        Assert.Equal(4242, priorityApply.ProcessId);
+        Assert.Equal("High", priorityApply.Priority);
+        Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "sched.4242.affinity").Status);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "sched.4242.priority").Status);
-        Assert.Equal(OwnerKind.User, Claim(coordinator, 4242, BindingField.Affinity).Owner);
+        Assert.Equal("scene:game", Claim(coordinator, 4242, BindingField.Affinity).Source);
     }
 
     [Fact]
@@ -438,7 +439,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "cpu.co.0").Status);
@@ -454,7 +455,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
@@ -471,7 +472,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
@@ -492,7 +493,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
@@ -517,7 +518,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: false);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
@@ -530,17 +531,15 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EnforceScheduling_Respects_UserOwned_And_HigherPriority_Scene_Isolation()
+    public async Task EnforceScheduling_Reapplies_Rules_Over_Existing_Claims()
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(1001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true, scenePriority: 10);
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         coordinator.BindingStore.Set(1001, BindingField.Affinity, new BindingClaim
         {
             Source = "ui:direct",
-            Owner = OwnerKind.User,
-            Priority = int.MaxValue,
             Status = LedgerStatus.Applied,
             Desired = "0x3",
             Actual = "0x3",
@@ -549,8 +548,6 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         {
             PlanId = "higher-plan",
             Source = "scene:higher",
-            Owner = OwnerKind.Scene,
-            Priority = 100,
             Status = LedgerStatus.Applied,
             Previous = "Normal",
             Desired = "AboveNormal",
@@ -559,16 +556,17 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         await coordinator.EnforceSchedulingAsync("sched-scene");
 
-        Assert.Empty(scheduler.Applied);
-        Assert.Equal(OwnerKind.User, Claim(coordinator, 1001, BindingField.Affinity).Owner);
-        Assert.Equal("scene:higher", Claim(coordinator, 1001, BindingField.Priority).Source);
+        // 没有优先级仲裁：活跃规则照常重施加，账本改记当前规则的来源。
+        Assert.NotEmpty(scheduler.Applied);
+        Assert.Equal("scene:sched-scene", Claim(coordinator, 1001, BindingField.Affinity).Source);
+        Assert.Equal("scene:sched-scene", Claim(coordinator, 1001, BindingField.Priority).Source);
     }
 
     [Fact]
     public async Task ApplyCpu_Writes_Verifies_And_Reverts_Intel_Voltage_With_SessionOnly_Persistence()
     {
         var intel = new FakeIntelTuningProvider();
-        var coordinator = new PlanCoordinator(_store, new UnavailableTuningProvider(), new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
+        var coordinator = new PlanService(_store, new UnavailableTuningProvider(), new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
         var plan = new CpuTuningPlan
         {
             Id = "cpu-intel-uv",
@@ -580,7 +578,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.False(outcome.Plan.LastApply?.PersistsAcrossReboot);
@@ -601,7 +599,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task Resume_Tolerates_Intel_Voltage_Quantization_But_Not_Real_Drift()
     {
         var intel = new FakeIntelTuningProvider();
-        var coordinator = new PlanCoordinator(_store, new UnavailableTuningProvider(), new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
+        var coordinator = new PlanService(_store, new UnavailableTuningProvider(), new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
         var plan = new CpuTuningPlan
         {
             Id = "cpu-intel-quant",
@@ -612,7 +610,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
             UpdatedAt = DateTimeOffset.Now,
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 1/1024 V 定点舍入：硬件停在 -101，属于量化误差而不是外部改动。
         Assert.True(intel.TryWriteVoltageOffset(-101, out _));
@@ -623,20 +621,18 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
             LedgerStatus.Applied,
             Assert.IsType<LedgerEntry>(coordinator.Ledger.Get("cpu.intel.voltage")).Status);
 
-        // 越过 ±2 mV 就不是量化，必须按用户接管处理。
+        // 越过 ±2 mV 就不是量化，必须记成外部改动并提示不一致。
         Assert.True(intel.TryWriteVoltageOffset(-104, out _));
         var drifted = await coordinator.ReconcileAfterResumeAsync();
         Assert.Equal(1, drifted.TakenOver);
-        Assert.Equal(
-            OwnerKind.User,
-            Assert.IsType<LedgerEntry>(coordinator.Ledger.Get("cpu.intel.voltage")).Owner);
+        Assert.True(Assert.IsType<LedgerEntry>(coordinator.Ledger.Get("cpu.intel.voltage")).Drifted);
     }
 
     [Fact]
     public async Task ApplyCpu_Skips_OutOfRange_Intel_Voltage_And_Detects_Drift()
     {
         var intel = new FakeIntelTuningProvider();
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log, intel);
 
         var invalidPlan = new CpuTuningPlan
         {
@@ -658,23 +654,23 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [invalidPlan, validPlan] });
 
-        var invalidOutcome = await coordinator.ApplyAsync(invalidPlan.Id, "plan:" + invalidPlan.Id, 0);
+        var invalidOutcome = await coordinator.ApplyAsync(invalidPlan.Id, "plan:" + invalidPlan.Id);
         Assert.Equal(PlanApplyState.NotApplied, invalidOutcome.State);
         Assert.Equal(LedgerStatus.Skipped, Assert.Single(invalidOutcome.Targets).Status);
 
-        await coordinator.ApplyAsync(validPlan.Id, "scene:intel", 10);
+        await coordinator.ApplyAsync(validPlan.Id, "scene:intel");
         intel.TryWriteVoltageOffset(-10, out _);
         var taken = await coordinator.DetectDriftAsync();
 
         Assert.Single(taken, "cpu.intel.voltage");
-        Assert.Equal(OwnerKind.User, coordinator.Entries.Single(e => e.Target == "cpu.intel.voltage").Owner);
+        Assert.True(coordinator.Entries.Single(e => e.Target == "cpu.intel.voltage").Drifted);
     }
 
     [Fact]
     public async Task ApplyCpu_Resolves_Layered_Default_Ccd_PerCore_And_Auto_Overrides()
     {
         var tuning = new FakeCpuTuningProvider(8, coresPerCcd: 4);
-        var coordinator = new PlanCoordinator(_store, tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        var coordinator = new PlanService(_store, tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
         var plan = new CpuTuningPlan
         {
             Id = "cpu-layered-co",
@@ -695,7 +691,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.True(tuning.TryReadOffsets(out var offsets, out _));
@@ -740,11 +736,11 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
 
         await _store.UpdateAsync(document => document with { Plans = [mismatchPlan, noTopoPlan] });
 
-        var mismatchOutcome = await _plans.ApplyAsync(mismatchPlan.Id, "plan:" + mismatchPlan.Id, 0);
+        var mismatchOutcome = await _plans.ApplyAsync(mismatchPlan.Id, "plan:" + mismatchPlan.Id);
         Assert.Equal(PlanApplyState.NotApplied, mismatchOutcome.State);
         Assert.Contains("不匹配", mismatchOutcome.Error ?? string.Empty);
 
-        var noTopoOutcome = await _plans.ApplyAsync(noTopoPlan.Id, "plan:" + noTopoPlan.Id, 0);
+        var noTopoOutcome = await _plans.ApplyAsync(noTopoPlan.Id, "plan:" + noTopoPlan.Id);
         Assert.Equal(PlanApplyState.Partial, noTopoOutcome.State);
         Assert.Contains(noTopoOutcome.Targets, t => t.Target == "cpu.co.ccd.0" && t.Status == LedgerStatus.Skipped);
         Assert.True(_tuning.TryReadOffsets(out var offsets, out _));
@@ -766,8 +762,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
-        await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, int.MaxValue - 1);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
         Assert.Equal("0x3", Claim(coordinator, 5001, BindingField.Affinity).Previous);
 
         // 原进程退出后 PID 被新进程复用，新进程的初始掩码不是旧基线。
@@ -804,8 +800,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         var target = Assert.Single(outcome.Targets);
@@ -845,8 +841,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Failed, outcome.State);
         Assert.Equal(LedgerStatus.Failed, Assert.Single(outcome.Targets).Status);
@@ -877,8 +873,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, power, scheduler, _log);
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var coordinator = new PlanService(_store, _tuning, power, scheduler, _log);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.Equal(LedgerStatus.Applied, Assert.Single(outcome.Targets).Status);
@@ -910,8 +906,8 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "sched.3002.affinity").Status);
@@ -923,7 +919,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(4001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await scenes.EvaluateAsync();
@@ -955,7 +951,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler(new ProcessTarget(5001, "game"));
         await SeedSchedulingSceneAsync("game", "0xF", "High", enforce: true);
-        var coordinator = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var coordinator = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, coordinator, scheduler, _powerStatus, _log);
 
         await using var watcher = new SchedulingWatcher(scenes, coordinator, _log, TimeSpan.FromMinutes(5));
@@ -968,10 +964,10 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         Assert.False(watcher.IsRunning);
     }
 
-    private static BindingClaim Claim(PlanCoordinator coordinator, int pid, BindingField field) =>
+    private static BindingClaim Claim(PlanService coordinator, int pid, BindingField field) =>
         ClaimOrNull(coordinator, pid, field) ?? throw new Xunit.Sdk.XunitException($"缺少 {pid} 的 {field} 接管记录。");
 
-    private static BindingClaim? ClaimOrNull(PlanCoordinator coordinator, int pid, BindingField field) =>
+    private static BindingClaim? ClaimOrNull(PlanService coordinator, int pid, BindingField field) =>
         coordinator.Bindings.FirstOrDefault(binding => binding.Pid == pid) switch
         {
             null => null,
@@ -1039,7 +1035,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         var target = Assert.Single(outcome.Targets);
@@ -1068,7 +1064,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 工具不再钳制：desired 就是用户写的 9000；固件按自己的窗口钳到上限，回读给出真实值。
         Assert.Equal(PlanApplyState.Failed, outcome.State);
@@ -1092,7 +1088,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Failed, outcome.State);
         Assert.Contains(outcome.Targets, static target => target.Failure is not null && target.Failure.Contains("正整数"));
@@ -1114,7 +1110,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.Equal(LedgerStatus.Applied, outcome.Targets.Single(t => t.Target == "cpu.co.0").Status);
@@ -1138,7 +1134,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         Assert.Equal("5200", Assert.Single(outcome.Targets).Actual);
@@ -1161,7 +1157,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Failed, outcome.State);
         Assert.Equal(LedgerStatus.Failed, Assert.Single(outcome.Targets).Status);
@@ -1183,7 +1179,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         var fmax = outcome.Targets.Single(t => t.Target == "cpu.fmax");
@@ -1194,7 +1190,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DetectDrift_Detects_External_FMax_Change_And_Marks_User_Takeover()
+    public async Task DetectDrift_Detects_External_FMax_Change()
     {
         var plan = new CpuTuningPlan
         {
@@ -1207,21 +1203,21 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         };
         await _store.UpdateAsync(document => document with { Plans = [plan] });
 
-        await _plans.ApplyAsync(plan.Id, "scene:fmax", 10);
+        await _plans.ApplyAsync(plan.Id, "scene:fmax");
         _tuning.TryWriteFMax(5200, out _);
         var taken = await _plans.DetectDriftAsync();
 
         Assert.Single(taken, "cpu.fmax");
         var entry = _plans.Entries.Single(e => e.Target == "cpu.fmax");
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
+        Assert.StartsWith("scene:", entry.Source);
+        Assert.True(entry.Drifted);
     }
 
     [Fact]
     public async Task Resume_Reapplies_Value_That_Fell_Back_To_Baseline()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
         Assert.Equal(-25, ReadOffset(0));
 
         _tuning.TryWriteOffset(0, 0, out _);
@@ -1236,7 +1232,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task Resume_Keeps_Value_That_Matches_Desired_Without_Writing()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         var result = await _plans.ReconcileAfterResumeAsync();
 
@@ -1246,10 +1242,10 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Resume_Treats_Third_Party_Value_As_User_Takeover()
+    public async Task Resume_Reports_Third_Party_Value_As_External_Change()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         _tuning.TryWriteOffset(0, -5, out _);
         var result = await _plans.ReconcileAfterResumeAsync();
@@ -1257,15 +1253,15 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
         Assert.Equal(1, result.TakenOver);
         Assert.Equal(-5, ReadOffset(0));
         var entry = _plans.Entries.Single(e => e.Target == "cpu.co.0");
-        Assert.Equal(OwnerKind.User, entry.Owner);
-        Assert.False(entry.Restorable);
+        Assert.Equal("plan:" + plan.Id, entry.Source);
+        Assert.True(entry.Drifted);
     }
 
     [Fact]
     public async Task Resume_Marks_Unreadable_Target_As_Unknown()
     {
         var plan = await SeedPlanAsync();
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         _tuning.UnreadableCores.Add(0);
         var result = await _plans.ReconcileAfterResumeAsync();
@@ -1380,7 +1376,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     {
         var scheduler = new FakeProcessScheduler();
         scheduler.AddProcess(new ProcessTarget(4242, "game.exe"));
-        var plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, plans, scheduler, _powerStatus, _log);
 
         await SeedSchedulingSceneAsync("exit-scene", new SceneTrigger
@@ -1412,7 +1408,7 @@ public sealed class PlanAndSceneTests : IAsyncLifetime
     public async Task Exit_Trigger_Does_Not_Fire_When_Process_Was_Already_Gone()
     {
         var scheduler = new FakeProcessScheduler();
-        var plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
+        var plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), scheduler, _log);
         var scenes = new SceneEngine(_store, plans, scheduler, _powerStatus, _log);
 
         await SeedSchedulingSceneAsync("gone-scene", new SceneTrigger

@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Zentwik.Core\Zentwik.Core.csproj" />
+    <ProjectReference Include="..\..\src\Zentwik.Localization\Zentwik.Localization.csproj" />
   </ItemGroup>
 
   <ItemGroup>

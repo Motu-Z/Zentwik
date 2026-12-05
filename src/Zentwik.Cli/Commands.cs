@@ -1,18 +1,15 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Json;
 using Zentwik.Contracts.Protocol;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
-using Zentwik.Domain.Scenes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Cli;
 
-public sealed class CliApp(AgentConnection connection, CommandLine args, Output output)
+public sealed class CliApp(ServiceConnection connection, CommandLine args, Output output)
 {
     public async Task<int> RunAsync(CancellationToken ct = default)
     {
@@ -21,9 +18,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             "status" => await StatusAsync(ct),
             "caps" or "capabilities" => await CapabilitiesAsync(ct),
-            "modules" => await ModulesAsync(ct),
             "monitor" or "watch" => await MonitorAsync(ct),
-            "history" => await HistoryAsync(ct),
             "tuning" => await TuningAsync(ct),
             "plans" => await PlansAsync(ct),
             "scenes" => await ScenesAsync(ct),
@@ -38,6 +33,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "masks" => await MasksAsync(ct),
             "boot" => await BootAsync(ct),
             "import" => await ImportAsync(ct),
+            "reset" => await ResetAsync(ct),
             "doctor" => await DoctorAsync(ct),
             "logs" => await LogsAsync(ct),
             "bundle" => await BundleAsync(ct),
@@ -51,13 +47,13 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         var status = await connection.GetStatusAsync(ct);
         var capabilities = await connection.ListCapabilitiesAsync(ct);
 
-        output.JsonValue(status, ZentwikJson.Default.AgentStatusDto);
+        output.JsonValue(status, ZentwikJson.Default.ServiceStatusDto);
         if (output.Json)
         {
             return 0;
         }
 
-        Console.WriteLine($"agent       {status.Version}  protocol v{status.ProtocolVersion}");
+        Console.WriteLine($"service     {status.Version}  protocol v{status.ProtocolVersion}");
         Console.WriteLine($"machine     {status.MachineName}  elevated={Output.Status(status.Elevated)}  service={Output.Status(status.RunningAsService)}  simulated={Output.Status(status.Simulated)}");
         Console.WriteLine($"processors  {status.PhysicalCoreCount} cores / {status.ProcessorCount} threads  groups={status.ProcessorGroups}");
         Console.WriteLine($"uptime      {TimeSpan.FromSeconds(status.UptimeSeconds):hh\\:mm\\:ss}");
@@ -92,55 +88,6 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         return ExitCodes.Ok;
-    }
-
-    private async Task<int> ModulesAsync(CancellationToken ct)
-    {
-        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : "list";
-        switch (sub)
-        {
-            case "list":
-            {
-                args.EnsureOnly("--pipe");
-                PrintModules(await connection.ListModulesAsync(ct));
-                return ExitCodes.Ok;
-            }
-
-            case "enable":
-            case "disable":
-            {
-                args.EnsureOnly("--pipe");
-                var id = args.Positional(2, "模块");
-                var modules = sub == "enable"
-                    ? await connection.EnableModuleAsync(id, ct)
-                    : await connection.DisableModuleAsync(id, ct);
-                PrintModules(modules);
-                return ExitCodes.Ok;
-            }
-
-            default:
-                throw new CliUsageException($"未知子命令：modules {sub}");
-        }
-    }
-
-    private void PrintModules(IReadOnlyList<ModuleDto> modules)
-    {
-        output.JsonValue(modules.ToArray(), ZentwikJson.Default.ModuleDtoArray);
-
-        if (output.Json)
-        {
-            return;
-        }
-
-        foreach (var module in modules)
-        {
-            var suffix = module.Optional ? (module.Enabled ? "  [可选·已启用]" : "  [可选·未启用]") : string.Empty;
-            Console.WriteLine($"{module.Id,-16} {module.State,-12} {module.Name}{suffix}");
-            if (!string.IsNullOrWhiteSpace(module.Detail))
-            {
-                Console.WriteLine($"  {module.Detail}");
-            }
-        }
     }
 
     private async Task<int> MonitorAsync(CancellationToken ct)
@@ -550,7 +497,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
                 new PowerLimitApplyRequest(fast, slow, tdc, edc, args.Flag("--allow-raise")),
                 ct);
         }
-        catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+        catch (ServiceRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
         {
             output.Error(ex.Code, ex.Detail ?? ex.Message);
             Console.Error.WriteLine(RaiseHint);
@@ -621,6 +568,8 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "backup" => await PowerBackupAsync(ct),
             "backups" => await PowerBackupsAsync(ct),
             "restore" => await PowerRestoreAsync(ct),
+            "policy" => await PowerPolicyReadAsync(ct),
+            "policy-set" => await PowerPolicyApplyAsync(ct),
             _ => throw new CliUsageException($"未知子命令：power {sub}"),
         };
     }
@@ -800,6 +749,68 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         return result.Failed == 0 ? ExitCodes.Ok : ExitCodes.Partial;
     }
 
+    /// <summary>读 AC/DC 详细电源策略。DC 侧读不到（台式机无电池）不算失败。</summary>
+    private async Task<int> PowerPolicyReadAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe");
+        var policy = await connection.ReadPowerPolicyAsync(ct);
+        output.JsonValue(policy, ZentwikJson.Default.PowerPolicyDto);
+
+        if (output.Json)
+        {
+            return policy.ActiveScheme == Guid.Empty ? ExitCodes.Unavailable : ExitCodes.Ok;
+        }
+
+        Console.WriteLine($"scheme  {policy.ActiveScheme:D}  {policy.ActiveSchemeName}");
+        Console.WriteLine();
+        Console.WriteLine("item                 ac    dc");
+        foreach (var item in policy.Items)
+        {
+            var ac = item.AcSupported ? item.Ac?.ToString() ?? "-" : $"({item.AcError})";
+            var dc = item.DcSupported ? item.Dc?.ToString() ?? "-" : "(不支持)";
+            Console.WriteLine($"{item.Item,-20} {ac,-5} {dc}");
+        }
+
+        return policy.ActiveScheme == Guid.Empty ? ExitCodes.Unavailable : ExitCodes.Ok;
+    }
+
+    /// <summary>写一项电源策略。--ac / --dc 决定改哪一份，两个都不给默认只改 AC。</summary>
+    private async Task<int> PowerPolicyApplyAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--item", "--value", "--ac", "--dc");
+        var item = args.Value("--item")
+            ?? throw new CliUsageException("power policy-set 需要 --item <epp|boostMode|maxProcessorState|minProcessorState|coolingPolicy|coreParkingMin|idleDisable|aspm>。");
+        var valueText = args.Value("--value")
+            ?? throw new CliUsageException("power policy-set 需要 --value <整数>。");
+        var value = ParseInt(valueText, 0, int.MinValue, int.MaxValue);
+
+        var dc = args.Flag("--dc");
+        var ac = args.Flag("--ac") || !dc;
+
+        var result = await connection.ApplyPowerPolicyAsync([new PowerPolicyChange(item, value, ac, dc)], ct);
+        output.JsonValue(result, ZentwikJson.Default.PowerPolicyApplyDto);
+
+        if (!output.Json)
+        {
+            foreach (var write in result.Writes)
+            {
+                Console.WriteLine(write.Success
+                    ? $"  {write.Item}/{write.Side} = {write.Value}"
+                    : $"  {write.Item}/{write.Side} 失败：{write.Error}");
+            }
+
+            // 写进方案但没重新激活 = 界面显示已改、实际调度没变。必须让用户看到这一条。
+            if (!result.Reactivated)
+            {
+                Console.WriteLine($"  ! 未生效：{result.ReactivateError}");
+            }
+        }
+
+        return result.Writes.All(static write => write.Success) && result.Reactivated
+            ? ExitCodes.Ok
+            : ExitCodes.Partial;
+    }
+
     private Guid RequireGuid(string option)
     {
         var text = args.Value(option) ?? throw new CliUsageException($"需要 {option} <GUID>。");
@@ -883,7 +894,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             result = await connection.ApplyPlanAsync(id, args.Flag("--allow-raise"), ct);
         }
-        catch (AgentRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
+        catch (ServiceRequestException ex) when (ex.Code == ErrorCodes.PowerLimitRaiseConfirm)
         {
             output.Error(ex.Code, ex.Detail ?? ex.Message);
             Console.Error.WriteLine(RaiseHint);
@@ -1259,6 +1270,9 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             "delete" => await SceneDeleteAsync(ct),
             "save" => await SceneSaveAsync(ct),
             "create" => await SceneCreateAsync(ct),
+            "global" => await SceneGlobalAsync(null, ct),
+            "on" => await SceneGlobalAsync(true, ct),
+            "off" => await SceneGlobalAsync(false, ct),
             _ => throw new CliUsageException($"未知子命令：scenes {sub}"),
         };
     }
@@ -1337,6 +1351,68 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         return ExitCodes.Ok;
     }
 
+    /// <summary>场景全局总开关。null 表示只查当前状态，不改。</summary>
+    private async Task<int> SceneGlobalAsync(bool? enabled, CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe");
+
+        if (enabled is { } target)
+        {
+            var applied = await connection.SetScenesEnabledAsync(target, ct);
+            output.JsonValue(applied, ZentwikJson.Default.Boolean);
+            output.Line($"scenes global: {(applied ? "on" : "off")}");
+            return ExitCodes.Ok;
+        }
+
+        // 没有单独的读接口：开关存在设置里，读设置即可，不为一个布尔值再加一条协议。
+        var settings = await connection.GetSettingsAsync(ct);
+        output.Line($"scenes global: {(settings.ScenesEnabled ? "on" : "off")}");
+        return ExitCodes.Ok;
+    }
+
+    private async Task<int> ResetAsync(CancellationToken ct)
+    {
+        var sub = args.Positionals.Count > 1 ? args.Positionals[1] : string.Empty;
+        return sub switch
+        {
+            "tuning" => await ResetTuningAsync(ct),
+            "state" => await ResetStateAsync(ct),
+            _ => throw new CliUsageException("reset 需要子命令：tuning（CO/FMax 清零）或 state（出厂重置）。"),
+        };
+    }
+
+    private async Task<int> ResetTuningAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe");
+        var result = await connection.ResetTuningAsync(ct);
+        output.JsonValue(result, ZentwikJson.Default.ResetTuningResultDto);
+
+        if (!output.Json)
+        {
+            Console.WriteLine(result.Success ? "已清零：所有核 CO=0。" : "清零未全部成功：");
+            foreach (var detail in result.Details)
+            {
+                Console.WriteLine($"  ! {detail}");
+            }
+        }
+
+        return result.Success ? ExitCodes.Ok : ExitCodes.Partial;
+    }
+
+    private async Task<int> ResetStateAsync(CancellationToken ct)
+    {
+        args.EnsureOnly("--pipe", "--yes");
+        if (!args.Flag("--yes"))
+        {
+            throw new CliUsageException("reset state 会清空方案、场景、账本、掩码与功耗墙基线，确认请加 --yes。");
+        }
+
+        var cleared = await connection.ResetStateAsync(ct);
+        output.JsonValue(cleared, ZentwikJson.Default.Boolean);
+        output.Line(cleared ? "已清空配置与状态（设置保留）。" : "服务未确认重置。");
+        return cleared ? ExitCodes.Ok : ExitCodes.Failed;
+    }
+
     private async Task<int> SceneDeleteAsync(CancellationToken ct)
     {
         args.EnsureOnly("--pipe");
@@ -1366,7 +1442,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
     private async Task<int> SceneCreateAsync(CancellationToken ct)
     {
-        args.EnsureOnly("--pipe", "--id", "--name", "--priority", "--plan", "--trigger");
+        args.EnsureOnly("--pipe", "--id", "--name", "--priority", "--plan", "--exit-plan", "--trigger");
         var id = args.Require("--id");
         var name = args.Require("--name");
         var priority = ParseInt(args.Value("--priority"), 0, int.MinValue, int.MaxValue);
@@ -1378,6 +1454,11 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         }
 
         var actions = plans.Select(static entry => new SceneAction { PlanId = entry }).ToArray();
+
+        // 退出方案是可选的：不给就是旧行为（只回退，不回落）。
+        var exitActions = args.Repeated("--exit-plan")
+            .Select(static entry => new SceneAction { PlanId = entry })
+            .ToArray();
 
         var triggers = args.Repeated("--trigger").Select(static entry =>
         {
@@ -1400,6 +1481,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             Name = name,
             Priority = priority,
             Actions = actions,
+            ExitActions = exitActions,
             Triggers = triggers,
         };
 
@@ -1435,10 +1517,8 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
             foreach (var entry in entries)
             {
-                var priorityText = entry.Priority >= int.MaxValue - 1
-                    ? "max"
-                    : entry.Priority.ToString(CultureInfo.InvariantCulture);
-                Console.WriteLine($"{entry.Owner,-6} {entry.Status,-8} p{priorityText,-4} {entry.Target,-40} prev={entry.PreviousValue ?? "-"} desired={entry.DesiredValue ?? "-"} actual={entry.ActualValue ?? "-"} {entry.Failure}");
+                var drift = entry.Drifted ? "  [不一致]" : string.Empty;
+                Console.WriteLine($"{entry.Source,-18} {entry.Status,-8} {entry.Target,-40} prev={entry.PreviousValue ?? "-"} desired={entry.DesiredValue ?? "-"} actual={entry.ActualValue ?? "-"}{drift} {entry.Failure}");
             }
         }
 
@@ -1516,6 +1596,8 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
                 ParseOptionalBool("--smart-anti-brick"),
                 ParseOptionalBool("--smart-hibernate-aware"),
                 ParseOptionalBool("--watch-processes"),
+                ParseOptionalBool("--power-limits"),
+                ParseOptionalBool("--scenes-enabled"),
                 ParseOptionalBool("--error-bubble"),
                 ParseOptionalBool("--notify-on-tray-success"),
                 ParseOptionalBool("--show-hint-text"),
@@ -1599,7 +1681,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
         if (!output.Json)
         {
-            Console.WriteLine($"agent       {doctor.Version}  protocol v{doctor.ProtocolVersion}");
+            Console.WriteLine($"service     {doctor.Version}  protocol v{doctor.ProtocolVersion}");
             Console.WriteLine($"mode        service={Output.Status(doctor.RunningAsService)}  elevated={Output.Status(doctor.Elevated)}  simulated={Output.Status(doctor.Simulated)}");
             Console.WriteLine($"machine     {doctor.MachineName}");
             Console.WriteLine($"uptime      {TimeSpan.FromSeconds(doctor.UptimeSeconds):hh\\:mm\\:ss}");
@@ -1607,12 +1689,6 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             Console.WriteLine($"logs        {doctor.LogDirectory}");
             Console.WriteLine($"plans       {doctor.PlanCount}  scenes {doctor.SceneCount}  ledger {doctor.LedgerEntryCount}  activeScene={doctor.ActiveSceneId ?? "-"}");
             Console.WriteLine();
-            Console.WriteLine("modules");
-            foreach (var module in doctor.Modules)
-            {
-                Console.WriteLine($"  {module.Id,-16} {module.State,-12} {module.Detail}");
-            }
-
             Console.WriteLine();
             if (doctor.RecentErrors.Count == 0)
             {
@@ -1758,7 +1834,6 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         var status = await connection.GetStatusAsync(ct);
         var doctor = await connection.GetDoctorAsync(ct);
         var capabilities = await connection.ListCapabilitiesAsync(ct);
-        var modules = await connection.ListModulesAsync(ct);
         var plans = await connection.ListPlansAsync(ct);
         var scenes = await connection.ListScenesAsync(ct);
         var ledger = await connection.ListLedgerAsync(ct);
@@ -1795,10 +1870,9 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
             writer.Write(text);
         }
 
-        AddJson("status.json", status, ZentwikJson.Default.AgentStatusDto);
+        AddJson("status.json", status, ZentwikJson.Default.ServiceStatusDto);
         AddJson("doctor.json", doctor, ZentwikJson.Default.DoctorDto);
         AddJson("capabilities.json", capabilities.ToArray(), ZentwikJson.Default.CapabilityDtoArray);
-        AddJson("modules.json", modules.ToArray(), ZentwikJson.Default.ModuleDtoArray);
         AddJson("plans.json", plans.ToArray(), ZentwikJson.Default.PlanArray);
         AddJson("scenes.json", scenes.ToArray(), ZentwikJson.Default.SceneSummaryDtoArray);
         AddJson("ledger.json", ledger.ToArray(), ZentwikJson.Default.LedgerEntryArray);
@@ -1811,7 +1885,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
 
         var summary = new StringBuilder();
         summary.AppendLine($"zentwik bundle  {stamp}");
-        summary.AppendLine($"agent          {status.Version}  protocol v{status.ProtocolVersion}");
+        summary.AppendLine($"service        {status.Version}  protocol v{status.ProtocolVersion}");
         summary.AppendLine($"mode           service={status.RunningAsService}  elevated={status.Elevated}  simulated={status.Simulated}");
         summary.AppendLine($"machine        {status.MachineName}");
         summary.AppendLine($"processors     {status.PhysicalCoreCount} cores / {status.ProcessorCount} threads");
@@ -1831,7 +1905,7 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             foreach (var file in Directory.EnumerateFiles(doctor.LogDirectory, "*.log").OrderBy(static path => path))
             {
-                if (!TryAddFile(archive, file, $"agent-logs/{Path.GetFileName(file)}"))
+                if (!TryAddFile(archive, file, $"service-logs/{Path.GetFileName(file)}"))
                 {
                     skipped.Add(file);
                 }
@@ -1878,25 +1952,6 @@ public sealed class CliApp(AgentConnection connection, CommandLine args, Output 
         {
             return false;
         }
-    }
-
-    private async Task<int> HistoryAsync(CancellationToken ct)
-    {
-        args.EnsureOnly("--pipe", "--limit");
-        var limit = ParseInt(args.Value("--limit"), 60, 1, 3600);
-        var history = await connection.GetTelemetryHistoryAsync(limit, ct);
-        output.JsonValue(history, ZentwikJson.Default.HistoryDto);
-
-        if (!output.Json)
-        {
-            output.Line($"history capacity={history.Capacity} count={history.Count}, showing {history.Samples.Count}");
-            foreach (var sample in history.Samples)
-            {
-                Console.WriteLine($"{sample.Timestamp:HH:mm:ss}  {DescribeSample(sample)}");
-            }
-        }
-
-        return ExitCodes.Ok;
     }
 
     private static void PrintPlan(Plan plan)

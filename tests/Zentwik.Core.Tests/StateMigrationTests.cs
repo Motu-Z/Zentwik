@@ -1,11 +1,14 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using System.Text.Json;
 using Xunit;
 using Zentwik.Contracts.Json;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.State;
-using Zentwik.Domain.Persistence;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Core.Tests;
 

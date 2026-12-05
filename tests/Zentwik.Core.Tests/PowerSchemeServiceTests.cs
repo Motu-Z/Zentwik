@@ -1,8 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Zentwik.Core.Diagnostics;
 using Xunit;
 using Zentwik.Contracts.Protocol;
-using Zentwik.Core.Plans;
-using Zentwik.Core.Power;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform.Fakes;
 
 namespace Zentwik.Core.Tests;

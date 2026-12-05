@@ -1,12 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.Processes;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -23,7 +24,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
     private FakePowerLimitProvider _limits = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
     private FakeBootInfo _boot = null!;
     private bool _moduleEnabled = true;
 
@@ -36,7 +37,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         _tuning = new FakeCpuTuningProvider(4);
         _limits = new FakePowerLimitProvider();
         _boot = new FakeBootInfo(DateTimeOffset.UtcNow);
-        _plans = new PlanCoordinator(
+        _plans = new PlanService(
             _store,
             _tuning,
             new FakePowerPolicyService(),
@@ -65,7 +66,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         var plan = await SeedAsync(new PowerLimitRequest(120, 95, null, null));
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Applied, outcome.State);
         var fast = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.fast");
@@ -104,7 +105,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         _moduleEnabled = false;
         var plan = await SeedAsync(new PowerLimitRequest(120, null, null, null), co: -20);
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Partial, outcome.State);
         Assert.Contains(outcome.Targets, static target => target.Target == "cpu.co.0" && target.Status == LedgerStatus.Applied);
@@ -123,7 +124,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         _limits.WriteScale = 0.8;
         var plan = await SeedAsync(new PowerLimitRequest(125, 85, null, null));
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
         var fast = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.fast");
@@ -144,7 +145,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 无回读通道：账本与方案状态都必须是「未知」，不能报成功也不能报失败。
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
@@ -158,14 +159,14 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     public async Task Missing_Provider_Skips_Power_Limits()
     {
         var plan = await SeedAsync(new PowerLimitRequest(120, null, null, null));
-        var coordinator = new PlanCoordinator(
+        var coordinator = new PlanService(
             _store,
             _tuning,
             new FakePowerPolicyService(),
             new FakeProcessScheduler(),
             _log);
 
-        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await coordinator.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.NotApplied, outcome.State);
         Assert.All(outcome.Targets, static target => Assert.Equal(LedgerStatus.Skipped, target.Status));
@@ -181,7 +182,6 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         {
             Source = "plan:p",
             PlanId = "p",
-            Owner = OwnerKind.Plan,
             Desired = "0xF",
             Previous = "0x3",
             Status = LedgerStatus.Applied,
@@ -208,7 +208,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, 40));
         await _plans.DeclarePowerBaselineAsync(108, 90);
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         var tdc = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc");
         Assert.Equal("108", tdc.PreviousValue);
@@ -228,19 +228,19 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
         await _plans.DeclarePowerBaselineAsync(108, null);
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         var reverted = await _plans.RevertPlanAsync(plan.Id);
 
         var tdc = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc");
         Assert.Equal(LedgerStatus.Reverted, tdc.Status);
-        Assert.False(StateLedger.IsHeld(tdc));
+        Assert.False(AppliedState.IsHeld(tdc));
         Assert.False(tdc.Restorable);
         Assert.Equal("108", tdc.ActualValue);
         Assert.Equal("已写回基线值，但该项无回读通道，无法确认生效。", tdc.Failure);
 
         // 条目不再被持有：方案可删、巡检可降频。
-        Assert.DoesNotContain(_plans.Entries, static entry => StateLedger.IsHeld(entry));
+        Assert.DoesNotContain(_plans.Entries, static entry => AppliedState.IsHeld(entry));
         Assert.Contains(reverted, static target => target.Target == "cpu.power.limit.tdc" && target.Status == LedgerStatus.Reverted);
 
         // 回退写回基线值后，影子也跟着回到基线。
@@ -253,7 +253,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         await _plans.DeclarePowerBaselineAsync(108, 90);
         Assert.NotNull(_plans.PowerBaseline);
 
-        var nextBoot = new PlanCoordinator(
+        var nextBoot = new PlanService(
             _store,
             _tuning,
             new FakePowerPolicyService(),
@@ -286,7 +286,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         await _plans.DeclarePowerBaselineAsync(108, 90);
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
         Assert.Equal("108", _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc").PreviousValue);
@@ -298,7 +298,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         await _plans.DeclarePowerBaselineAsync(108, 90);
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 120, null));
 
-        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0));
+        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(plan.Id, "plan:" + plan.Id));
 
         Assert.Equal(ErrorCodes.PowerLimitRaiseConfirm, ex.Code);
         Assert.Contains("高于声明基线", ex.Message);
@@ -311,7 +311,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
         await _plans.DeclarePowerBaselineAsync(108, 90);
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 120, null));
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0, allowRaise: true);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, allowRaise: true);
 
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
         Assert.Equal("120", _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc").DesiredValue);
@@ -323,11 +323,11 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         var plan = await SeedAsync(new PowerLimitRequest(null, null, null, 50));
 
-        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0));
+        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(plan.Id, "plan:" + plan.Id));
         Assert.Equal(ErrorCodes.PowerLimitRaiseConfirm, ex.Code);
         Assert.Contains("未声明 EDC 基线", ex.Message);
 
-        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0, allowRaise: true);
+        var outcome = await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, allowRaise: true);
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
     }
 
@@ -336,11 +336,11 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         // fake 的出厂熔断 TDC 是 180 A：120 A 在熔断之内直接放行，200 A 需要确认。
         var inside = await SeedAsync(new PowerLimitRequest(null, null, 120, null));
-        var outcome = await _plans.ApplyAsync(inside.Id, "plan:" + inside.Id, 0);
+        var outcome = await _plans.ApplyAsync(inside.Id, "plan:" + inside.Id);
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
 
         var above = await SeedAsync(new PowerLimitRequest(null, null, 200, null), id: "cpu-power-2");
-        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(above.Id, "plan:" + above.Id, 0));
+        var ex = await Assert.ThrowsAsync<CoreException>(() => _plans.ApplyAsync(above.Id, "plan:" + above.Id));
         Assert.Equal(ErrorCodes.PowerLimitRaiseConfirm, ex.Code);
         Assert.Contains("高于出厂熔断", ex.Message);
     }
@@ -350,7 +350,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         await _plans.DeclarePowerBaselineAsync(108, 90);
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         // 回退要写回 108（> 当前影子 60），不得被拉高守卫拦。
         var reverted = await _plans.RevertPlanAsync(plan.Id);
@@ -360,7 +360,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
 
         // 影子已回到 108，再写 108 不算拉高，不需要确认。
         var again = await SeedAsync(new PowerLimitRequest(null, null, 108, null), id: "cpu-power-3");
-        var outcome = await _plans.ApplyAsync(again.Id, "plan:" + again.Id, 0);
+        var outcome = await _plans.ApplyAsync(again.Id, "plan:" + again.Id);
         Assert.Equal(PlanApplyState.Unknown, outcome.State);
     }
 
@@ -369,7 +369,7 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         await _plans.DeclarePowerBaselineAsync(108, null);
         var plan = await SeedAsync(new PowerLimitRequest(null, null, 60, null));
-        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
 
         var result = await _plans.ReconcileAfterResumeAsync();
 
@@ -387,11 +387,11 @@ public sealed class ProcessAndPowerLimitTests : IAsyncLifetime
     {
         await _plans.DeclarePowerBaselineAsync(108, null);
         var first = await SeedAsync(new PowerLimitRequest(null, null, 120, null), id: "p1");
-        await _plans.ApplyAsync(first.Id, "plan:p1", 0, allowRaise: true);
+        await _plans.ApplyAsync(first.Id, "plan:p1", allowRaise: true);
         await _plans.RevertPlanAsync(first.Id);
 
         var second = await SeedAsync(new PowerLimitRequest(null, null, 60, null), id: "p2");
-        var outcome = await _plans.ApplyAsync(second.Id, "plan:p2", 0);
+        var outcome = await _plans.ApplyAsync(second.Id, "plan:p2");
 
         var tdc = _plans.Entries.Single(entry => entry.Target == "cpu.power.limit.tdc");
         Assert.Null(tdc.ActualValue);

@@ -1,4 +1,4 @@
-namespace Zentwik.Cli;
+﻿namespace Zentwik.Cli;
 
 public static class Help
 {
@@ -35,7 +35,10 @@ public static class Help
                       enable <id> | disable <id>  启用或停用场景
                       delete <id>                 删除场景
                       save --file <path|->        从 JSON 保存场景
-                      create --id <id> --name <name> --plan ID ... [--priority N] [--trigger 类型[:参数] ...]
+                      create --id <id> --name <name> --plan ID ... [--priority N]
+                             [--exit-plan ID ...] [--trigger 类型[:参数] ...]
+                      global                      查看场景全局总开关
+                      on | off                    打开或关闭场景总开关（关闭时已生效的场景当场回退）
 
                     触发类型
                       process:<进程名>           该进程正在运行时生效
@@ -44,6 +47,7 @@ public static class Help
                       manual                     只能手动激活
 
                     多个 --trigger 同时给出时须全部成立；不给则按 manual。
+                    场景里的 exitPlans 是退出方案：场景不再生效时应用，先回退本场景的写入再应用它。
                     """);
                 break;
             case "monitor":
@@ -60,15 +64,6 @@ public static class Help
 
                     温度是封装 Tctl，功耗是封装能量计数器在相邻两次读取之间的平均值。
                     响应行里的 interval/sensors 是服务端实际生效的值，请求值可能被夹到上下限。
-                    """);
-                break;
-            case "history":
-                Console.WriteLine("""
-                    zentwik history [--limit N]
-
-                    查询服务端最近采样的遥测历史（时间升序）。历史只在订阅期间积累，
-                    无订阅者时不采样、也不落盘，因此服务重启或长时间没开监控后为空。
-                    --limit 最大返回帧数，默认 60；缓冲上限约 3600 帧（1 秒推送约 1 小时）。
                     """);
                 break;
             case "ledger":
@@ -132,9 +127,25 @@ public static class Help
                       backup --id <GUID>          把方案的设置项与说明存成一份备份
                       backups                     列出已有备份
                       restore --backup <ID|路径>  从备份重建方案（新 GUID，名字冲突时自动加后缀）
+                      policy                      读 AC/DC 详细策略（EPP、Boost、处理器状态、散热、
+                                                  停泊、C-State、ASPM）
+                      policy-set --item <项> --value <整数> [--ac] [--dc]
+                                                  写一项策略；不给 --ac/--dc 时只改交流电那一份
 
                     备份写在服务的 power-backups 目录：一份 JSON 清单 + 一个可选的 .pow 原件。
                     恢复不会还原原 GUID，也不保证可见性——系统按当前策略决定新方案可不可见。
+
+                    policy-set 的项名与允许范围
+                      epp                0–100      能效偏好，越大越省电
+                      boostMode          0–4        升频模式，部分主板只认 0/1
+                      maxProcessorState  50–100     下限刻意收在 50：设更低会让整机卡到无法操作
+                      minProcessorState  0–100
+                      coolingPolicy      0–1        0 被动（先降频）1 主动（先加风扇）
+                      coreParkingMin     0–100      100 = 不停泊
+                      idleDisable        0–1        1 = 禁用空闲（关 C-State），沿用系统语义
+                      aspm               0–2        PCIe 链路电源管理
+
+                    写完会重新激活一次当前方案：只改存储值系统不会立刻按新值调度。
                     """);
                 break;
             case "fmax":
@@ -161,14 +172,7 @@ public static class Help
                     当前值来自 PM 表；FAST/SLOW 写入后回读校验，TDC/EDC 无回读通道，只表示 SMU 已接受命令，
                     无法确认值是否生效。把 TDC/EDC 抬到声明基线/熔断值之上需要 --allow-raise 显式确认。
                     请求值与回读值不符时两个数都会列出：固件可能把写入值折算成 CPU 份额，以回读值为准。
-                    需先启用可选组件：zentwik modules enable power-limits
-                    """);
-                break;
-            case "modules":
-                Console.WriteLine("""
-                    zentwik modules [list | enable <id> | disable <id>]
-
-                    可选组件默认关闭，启用后才加载并探测。会改变硬件行为的组件不默认开启。
+                    需先在设置里打开「硬件功耗墙」开关。
                     """);
                 break;
             case "tuning":
@@ -176,6 +180,18 @@ public static class Help
                     zentwik tuning [--intel]
 
                     读取 CPU 调校通道状态与逐核电压偏移；--intel 读取 Intel 的电压偏移与睿频上限。不可用时给出原因。
+                    清零请用 zentwik reset tuning。
+                    """);
+                break;
+            case "reset":
+                Console.WriteLine("""
+                    zentwik reset <subcommand>
+
+                      tuning      安全清零：所有核 CO 归 0、FMax 归 0，并丢掉账本里的对应记录
+                      state --yes 出厂重置：清空方案、场景、账本、掩码与功耗墙基线（设置保留）
+
+                    reset tuning 用于「调过头了想立刻回到默认」，写完会回读确认；
+                    reset state 会删除配置，必须加 --yes 才执行。
                     """);
                 break;
             case "doctor":
@@ -190,7 +206,7 @@ public static class Help
                     zentwik bundle [--out 路径]
 
                     把状态、能力、模块、方案、场景、账本、调校读数、诊断与最近 200 条日志打成单个 zip，
-                    并尽量附加数据目录里的 state.json 与 agent 日志文件（读不到会写在 summary.txt 里）。
+                    并尽量附加数据目录里的 state.json 与 service 日志文件（读不到会写在 summary.txt 里）。
                     只读命令，不触发任何硬件写入。不传 --out 时写到当前目录。
                     """);
                 break;
@@ -203,27 +219,26 @@ public static class Help
     public static void PrintGlobal()
     {
         Console.WriteLine("""
-            zentwik — Zentwik 代理命令行
+            zentwik — Zentwik 服务命令行
 
             用法
               zentwik <command> [options]
 
             命令
-              status                    代理状态与能力概览
+              status                    服务状态与能力概览
               caps                      能力清单
-              modules                   模块状态与可选组件开关
               monitor                   持续采样 CPU 与内存
-              history                   查询最近采样的遥测历史
               tuning                    读取 CPU 电压偏移
               plans                     方案管理
               scenes                    场景管理
               ledger                    状态账本
-              power                     Windows 电源方案管理
+              power                     Windows 电源方案与 AC/DC 策略管理
               powerlimit                硬件功耗墙读写
               settings                  界面与语言设置
               masks                     自定义掩码库
               boot                      启动护栏状态与手动重放调校
               import                    导入旧版配置
+              reset                     硬件清零 / 出厂重置
               doctor                    诊断信息
               logs [--level L] [--export 路径]  最近日志 / 导出日志
               bundle [--out 路径]       一键打包诊断材料（zip）

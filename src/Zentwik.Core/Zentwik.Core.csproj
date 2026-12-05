@@ -7,7 +7,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Zentwik.Contracts\Zentwik.Contracts.csproj" />
-    <ProjectReference Include="..\Zentwik.Domain\Zentwik.Domain.csproj" />
     <ProjectReference Include="..\Zentwik.Platform\Zentwik.Platform.csproj" />
   </ItemGroup>
 

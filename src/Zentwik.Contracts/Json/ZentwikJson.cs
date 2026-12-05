@@ -1,14 +1,8 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Protocol;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Persistence;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
-using Zentwik.Domain.Processes;
-using Zentwik.Domain.Scenes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Contracts.Json;
 
@@ -24,7 +18,7 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(CapabilityDto))]
 [JsonSerializable(typeof(CapabilityDto[]))]
 [JsonSerializable(typeof(TelemetryDto))]
-[JsonSerializable(typeof(AgentStatusDto))]
+[JsonSerializable(typeof(ServiceStatusDto))]
 [JsonSerializable(typeof(PlanSummaryDto))]
 [JsonSerializable(typeof(PlanSummaryDto[]))]
 [JsonSerializable(typeof(SceneSummaryDto))]
@@ -33,8 +27,6 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(SettingsPatch))]
 [JsonSerializable(typeof(SubscriptionRequest))]
 [JsonSerializable(typeof(SubscriptionAck))]
-[JsonSerializable(typeof(HistoryRequest))]
-[JsonSerializable(typeof(HistoryDto))]
 [JsonSerializable(typeof(IdRequest))]
 [JsonSerializable(typeof(LogRequest))]
 [JsonSerializable(typeof(LogExportRequest))]
@@ -62,9 +54,6 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(TargetOutcomeDto[]))]
 [JsonSerializable(typeof(PlanApplyResultDto))]
 [JsonSerializable(typeof(SceneActivationDto))]
-[JsonSerializable(typeof(ModuleDto))]
-[JsonSerializable(typeof(ModuleDto[]))]
-[JsonSerializable(typeof(ModuleTarget))]
 [JsonSerializable(typeof(PowerLimitStateDto))]
 [JsonSerializable(typeof(PowerLimitApplyRequest))]
 [JsonSerializable(typeof(PowerLimitBaselineRequest))]
@@ -83,8 +72,14 @@ namespace Zentwik.Contracts.Json;
 [JsonSerializable(typeof(ProcessApplyRequest))]
 [JsonSerializable(typeof(ProcessApplyResultDto))]
 [JsonSerializable(typeof(PowerLimitBaseline))]
+[JsonSerializable(typeof(PowerLimitRequest))]
 [JsonSerializable(typeof(PowerLimitWriteDto[]))]
 [JsonSerializable(typeof(PowerLimitApplyDto))]
+[JsonSerializable(typeof(PowerPolicyDto))]
+[JsonSerializable(typeof(PowerPolicyApplyRequest))]
+[JsonSerializable(typeof(PowerPolicyApplyDto))]
+[JsonSerializable(typeof(ScenesEnabledRequest))]
+[JsonSerializable(typeof(ResetTuningResultDto))]
 [JsonSerializable(typeof(LogEntryDto))]
 [JsonSerializable(typeof(LogEntryDto[]))]
 [JsonSerializable(typeof(ProcessListRequest))]

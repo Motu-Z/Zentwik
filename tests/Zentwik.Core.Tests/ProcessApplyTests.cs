@@ -1,10 +1,14 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Contracts.Dto;
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Fakes;
 
@@ -22,7 +26,7 @@ public sealed class ProcessApplyTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeProcessScheduler _scheduler = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
     private long _startTicks;
 
     public async Task InitializeAsync()
@@ -34,7 +38,7 @@ public sealed class ProcessApplyTests : IAsyncLifetime
         _scheduler = new FakeProcessScheduler(new ProcessTarget(Pid, "demo"));
         _scheduler.TryGetStartTicks(Pid, out _startTicks);
 
-        _plans = new PlanCoordinator(
+        _plans = new PlanService(
             _store,
             new FakeCpuTuningProvider(4),
             new FakePowerPolicyService(),
@@ -63,7 +67,7 @@ public sealed class ProcessApplyTests : IAsyncLifetime
         Assert.Equal("0xF", result.CpuMask);
 
         var claim = Assert.IsType<BindingClaim>(_plans.Bindings.Single(binding => binding.Pid == Pid).Affinity);
-        Assert.Equal(OwnerKind.User, claim.Owner);
+        Assert.Equal("user", claim.Source);
         Assert.Equal(LedgerStatus.Applied, claim.Status);
         Assert.Equal("0xF", claim.Actual);
     }

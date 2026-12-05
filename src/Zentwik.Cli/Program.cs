@@ -43,7 +43,7 @@ var pipe = line.Value("--pipe") ?? ProtocolInfo.PipeName;
 
 try
 {
-    await using var connection = await AgentConnection
+    await using var connection = await ServiceConnection
         .ConnectAsync(pipe, TimeSpan.FromSeconds(5))
         .ConfigureAwait(false);
 
@@ -57,30 +57,30 @@ catch (CliUsageException ex)
 }
 catch (TimeoutException ex)
 {
-    output.Error("agent.unavailable", $"无法连接代理：{ex.Message}");
-    return ExitCodes.AgentUnavailable;
+    output.Error("service.unavailable", $"无法连接代理：{ex.Message}");
+    return ExitCodes.ServiceUnavailable;
 }
 catch (IpcTransportException ex)
 {
-    output.Error("agent.unavailable", ex.Message);
-    return ExitCodes.AgentUnavailable;
+    output.Error("service.unavailable", ex.Message);
+    return ExitCodes.ServiceUnavailable;
 }
-catch (AgentRequestException ex)
+catch (ServiceRequestException ex)
 {
     output.Error(ex.Code, ex.Detail ?? ex.Message);
-    return ex.Code is ErrorCodes.HardwareUnavailable or ErrorCodes.ModuleDisabled or ErrorCodes.PowerLimitUnsupported
+    return ex.Code is ErrorCodes.HardwareUnavailable or ErrorCodes.PowerLimitUnsupported
         ? ExitCodes.Unavailable
         : ExitCodes.Failed;
 }
 catch (UnauthorizedAccessException ex)
 {
-    output.Error("agent.rejected", ex.Message);
+    output.Error("service.rejected", ex.Message);
     return ExitCodes.Failed;
 }
 catch (IOException ex)
 {
-    output.Error("agent.unavailable", $"与代理的管道中断：{ex.Message}");
-    return ExitCodes.AgentUnavailable;
+    output.Error("service.unavailable", $"与代理的管道中断：{ex.Message}");
+    return ExitCodes.ServiceUnavailable;
 }
 catch (Exception ex)
 {

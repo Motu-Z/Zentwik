@@ -1,5 +1,4 @@
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Power;
+﻿using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Windows;
 
@@ -529,7 +528,9 @@ public sealed class FakePowerPolicyService : IPowerPolicyService
         _values[(scheme, subGroup, setting, ac)] = value;
 
     public PowerSchemeInfo? GetActiveScheme() =>
-        new(_active, _schemes.TryGetValue(_active, out var name) ? name : _active.ToString("D"));
+        NoActiveScheme
+            ? null
+            : new(_active, _schemes.TryGetValue(_active, out var name) ? name : _active.ToString("D"));
 
     public IReadOnlyList<PowerSchemeInfo> ListSchemes() =>
         _schemes
@@ -573,8 +574,16 @@ public sealed class FakePowerPolicyService : IPowerPolicyService
     /// <summary>模拟系统拒绝切换活动方案（例如方案被组策略锁定）。</summary>
     public bool ActivateFails { get; set; }
 
+    /// <summary>模拟「读不到活动方案」：PowrProf 在方案键损坏或权限不足时会这样。</summary>
+    public bool NoActiveScheme { get; set; }
+
+    /// <summary>切换活动方案的调用次数。用来验证「写完必须重新激活一次」真的发生了。</summary>
+    public int SetActiveCalls { get; private set; }
+
     public bool TrySetActiveScheme(Guid scheme, out string? error)
     {
+        SetActiveCalls++;
+
         if (ActivateFails)
         {
             error = "模拟拒绝：系统不允许切换活动电源方案。";

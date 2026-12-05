@@ -1,5 +1,5 @@
-using Zentwik.Domain.Capabilities;
-using Zentwik.Domain.Power;
+using Zentwik.Contracts.Model;
+using Zentwik.Platform;
 
 namespace Zentwik.Platform;
 

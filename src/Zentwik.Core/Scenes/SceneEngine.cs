@@ -1,11 +1,11 @@
-using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
-using Zentwik.Domain.Scenes;
+﻿using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 using Zentwik.Platform.Windows;
+
+using Zentwik.Core.State;
+
+using Zentwik.Core.Plans;
 
 namespace Zentwik.Core.Scenes;
 
@@ -30,7 +30,7 @@ public sealed class SceneEngine
     private static readonly TimeSpan DriftInterval = TimeSpan.FromSeconds(30);
 
     private readonly StateStore _store;
-    private readonly PlanCoordinator _plans;
+    private readonly PlanService _plans;
     private readonly IProcessScheduler _scheduler;
     private readonly IPowerStatus _powerStatus;
     private readonly DiagnosticLog _log;
@@ -51,7 +51,7 @@ public sealed class SceneEngine
 
     public SceneEngine(
         StateStore store,
-        PlanCoordinator plans,
+        PlanService plans,
         IProcessScheduler scheduler,
         IPowerStatus powerStatus,
         DiagnosticLog log,
@@ -75,6 +75,11 @@ public sealed class SceneEngine
     {
         get
         {
+            if (!_store.Current.Settings.ScenesEnabled)
+            {
+                return false;
+            }
+
             foreach (var scene in _store.Current.Scenes)
             {
                 if (scene.Enabled && !scene.IsManualOnly)
@@ -94,6 +99,22 @@ public sealed class SceneEngine
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // 总开关关闭：不再评估触发器，但已生效的场景必须当场回退 ——
+            // 否则「关掉场景」之后机器仍停在场景压上去的那套值上，用户找不到原因。
+            if (!_store.Current.Settings.ScenesEnabled)
+            {
+                _latched.Clear();
+                _firstMatch.Clear();
+                _lastProcessSeen.Clear();
+
+                if (ActiveSceneId is not null)
+                {
+                    await DeactivateCoreAsync("场景总开关已关闭", ct).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
             RefreshExitFired();
 
             var now = DateTimeOffset.UtcNow;
@@ -142,6 +163,13 @@ public sealed class SceneEngine
             var winner = SceneArbitration.Winner(candidates);
             if (winner is null)
             {
+                // 手动场景永远不会成为候选，但它是用户明确点的：不能因为「这一拍没有自动命中」
+                // 就被当场退掉。否则只要配了任意一个自动场景，手动激活就活不过两秒。
+                if (ActiveSceneId is { } activeId && IsManualOnly(activeId))
+                {
+                    return;
+                }
+
                 if (ActiveSceneId is not null)
                 {
                     await DeactivateCoreAsync("无匹配场景", ct).ConfigureAwait(false);
@@ -242,6 +270,11 @@ public sealed class SceneEngine
         try
         {
             var scene = FindScene(sceneId);
+            if (!_store.Current.Settings.ScenesEnabled)
+            {
+                return new SceneActivation(sceneId, false, "场景总开关已关闭。", []);
+            }
+
             if (!scene.Enabled)
             {
                 return new SceneActivation(sceneId, false, "场景已停用。", []);
@@ -281,7 +314,7 @@ public sealed class SceneEngine
                 return null;
             }
 
-            var outcome = await _plans.ApplyAsync(planId, $"scene:{sceneId}", scene.Priority, ct).ConfigureAwait(false);
+            var outcome = await _plans.ApplyAsync(planId, $"scene:{sceneId}", ct).ConfigureAwait(false);
             _log.Info($"场景 {sceneId} 的方案 {planId} 内容已更新，按最新内容重新应用：{outcome.State}。");
             return outcome;
         }
@@ -330,7 +363,7 @@ public sealed class SceneEngine
             }
 
             var orphans = _plans.Entries
-                .Where(static entry => entry.Owner == OwnerKind.Scene
+                .Where(static entry => entry.Source.StartsWith("scene:", StringComparison.Ordinal)
                                        && entry.Restorable
                                        && entry.Status is LedgerStatus.Applied or LedgerStatus.Unknown)
                 .ToArray();
@@ -414,7 +447,7 @@ public sealed class SceneEngine
                 continue;
             }
 
-            var outcome = await _plans.ApplyAsync(plan.Id, $"scene:{sceneId}", scene.Priority, ct).ConfigureAwait(false);
+            var outcome = await _plans.ApplyAsync(plan.Id, $"scene:{sceneId}", ct).ConfigureAwait(false);
             planIds.Add(plan.Id);
 
             switch (outcome.State)
@@ -463,6 +496,12 @@ public sealed class SceneEngine
             ? await _plans.RevertSourceAsync($"scene:{sceneId}", ct).ConfigureAwait(false)
             : Array.Empty<TargetOutcome>();
 
+        // 退出方案必须排在回退之后：反过来的话退出方案写下的值会被紧接着的回退覆盖，
+        // 用户看到的是「退出方案没生效」。它用独立来源 scene-exit:，与进入态的 scene: 互不干扰。
+        var exitOutcome = scene is { ExitActions.Count: > 0 }
+            ? await ApplyExitActionsAsync(scene, ct).ConfigureAwait(false)
+            : null;
+
         Volatile.Write(ref _activeSceneId, null);
 
         var reverted = outcomes.Count(static outcome => outcome.Status == LedgerStatus.Reverted);
@@ -472,6 +511,11 @@ public sealed class SceneEngine
             : failed > 0
                 ? $"已停用：回退 {reverted} 项，失败 {failed} 项。"
                 : $"已停用：回退 {reverted} 项。";
+
+        if (exitOutcome is not null)
+        {
+            decision += $"退出方案：{exitOutcome}";
+        }
 
         if (scene is not null)
         {
@@ -485,8 +529,48 @@ public sealed class SceneEngine
         return result;
     }
 
-    private bool TriggersMatch(Scene scene)
+    /// <summary>
+    /// 应用退出方案。返回一句可读结论，写进场景的 LastOutcome 与日志。
+    /// </summary>
+    /// <remarks>
+    /// 引用不存在的方案只记一条 WARN 并继续：退出方案是「顺手回落」，
+    /// 不能因为它配错就把已经完成的回退一起算成失败。
+    /// </remarks>
+    private async Task<string> ApplyExitActionsAsync(Scene scene, CancellationToken ct)
     {
+        var source = $"scene-exit:{scene.Id}";
+        var applied = 0;
+        var failed = 0;
+
+        foreach (var action in scene.ExitActions)
+        {
+            var plan = _store.Current.Plans.FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, action.PlanId, StringComparison.Ordinal));
+
+            if (plan is null)
+            {
+                failed++;
+                _log.Warn($"场景 {scene.Id} 的退出方案 {action.PlanId} 不存在。");
+                continue;
+            }
+
+            var outcome = await _plans.ApplyAsync(plan.Id, source, ct).ConfigureAwait(false);
+            if (outcome.State is PlanApplyState.Applied or PlanApplyState.Unknown)
+            {
+                applied++;
+            }
+            else
+            {
+                failed++;
+            }
+        }
+
+        return failed > 0
+            ? $"成功 {applied}，失败 {failed}。"
+            : $"已应用 {applied} 个方案。";
+    }
+
+    private bool TriggersMatch(Scene scene)    {
         var nonManual = 0;
 
         foreach (var trigger in scene.Triggers)
@@ -538,6 +622,10 @@ public sealed class SceneEngine
 
         return nonManual > 0;
     }
+
+    private bool IsManualOnly(string sceneId) =>
+        _store.Current.Scenes.FirstOrDefault(scene => string.Equals(scene.Id, sceneId, StringComparison.Ordinal))
+            is { IsManualOnly: true };
 
     private Scene FindScene(string sceneId) =>
         _store.Current.Scenes.FirstOrDefault(scene => string.Equals(scene.Id, sceneId, StringComparison.Ordinal))

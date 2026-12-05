@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 
 namespace Zentwik.Platform.Windows;

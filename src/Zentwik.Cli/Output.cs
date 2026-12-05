@@ -6,7 +6,7 @@ namespace Zentwik.Cli;
 public static class ExitCodes
 {
     public const int Ok = 0;
-    public const int AgentUnavailable = 1;
+    public const int ServiceUnavailable = 1;
     public const int Usage = 2;
     public const int Failed = 3;
     public const int Unavailable = 4;

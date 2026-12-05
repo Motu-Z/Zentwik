@@ -1,12 +1,16 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
-using Zentwik.Agent;
-using Zentwik.Agent.Security;
+using Zentwik.Service;
+using Zentwik.Service.Security;
 using Zentwik.Contracts.Protocol;
 using Zentwik.Core.Capabilities;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.Scenes;
-using Zentwik.Core.State;
+using Zentwik.Contracts.Model;
 using Zentwik.Core.Telemetry;
 using Zentwik.Platform.Fakes;
 
@@ -63,12 +67,12 @@ public sealed class AccessControlTests
         await store.LoadAsync();
         await store.UpdateAsync(document => document with { OwnerSid = "S-1-5-21-9999999999-9999999999-9999999999-1001" });
 
-        var options = new AgentOptions
+        var options = new ServiceOptions
         {
             PipeName = pipeName,
             DataDirectory = directory,
             ServiceName = "ZentwikTest",
-            Mode = AgentMode.Run,
+            Mode = ServiceMode.Run,
             UseFake = true,
             EchoLog = false,
         };
@@ -78,11 +82,11 @@ public sealed class AccessControlTests
         var power = new FakePowerPolicyService();
         var scheduler = new FakeProcessScheduler();
         var capabilities = new CapabilityService([]);
-        var plans = new PlanCoordinator(store, tuning, power, scheduler, log);
+        var plans = new PlanService(store, tuning, power, scheduler, log);
         var scenes = new SceneEngine(store, plans, scheduler, new FakePowerStatus(), log);
-        var runtime = new AgentRuntime("test", false, true, DateTimeOffset.Now);
+        var runtime = new ServiceRuntime("test", false, true, DateTimeOffset.Now);
         var doctor = new DoctorService(store, capabilities, log, runtime, system, () => scenes.ActiveSceneId);
-        var server = new AgentServer(
+        var server = new ServiceServer(
             options,
             store,
             new TelemetryHub(new FakeTelemetrySource(4)),
@@ -101,9 +105,9 @@ public sealed class AccessControlTests
 
         try
         {
-            await using var connection = await AgentConnection.ConnectAsync(pipeName, TimeSpan.FromSeconds(5));
+            await using var connection = await ServiceConnection.ConnectAsync(pipeName, TimeSpan.FromSeconds(5));
 
-            var error = await Assert.ThrowsAsync<AgentRequestException>(() => connection.GetStatusAsync());
+            var error = await Assert.ThrowsAsync<ServiceRequestException>(() => connection.GetStatusAsync());
 
             Assert.Equal(ErrorCodes.Unauthorized, error.Code);
         }

@@ -2,9 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Zentwik.Contracts.Json;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Domain.Persistence;
-using Zentwik.Domain.Processes;
-using Zentwik.Domain.Settings;
+using Zentwik.Contracts.Model;
+
+using Zentwik.Core.State;
 
 namespace Zentwik.Core.State;
 
@@ -80,7 +80,6 @@ public sealed class StateStore
                 Scenes = document.Scenes ?? [],
                 Ledger = keptLedger,
                 Masks = NormalizeMasks(document.Masks),
-                EnabledOptionalModules = document.EnabledOptionalModules ?? [],
             };
 
             // 进程调度已改为内存态：旧文件里的 sched.* 条目没有跨重启意义，读入时丢掉并回写。

@@ -1,6 +1,7 @@
 using Zentwik.Contracts.Protocol;
-using Zentwik.Core.Plans;
-using Zentwik.Domain.Processes;
+using Zentwik.Contracts.Model;
+
+using Zentwik.Core.State;
 
 namespace Zentwik.Core.State;
 

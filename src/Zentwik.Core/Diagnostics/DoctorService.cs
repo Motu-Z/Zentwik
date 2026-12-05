@@ -1,13 +1,14 @@
 using Zentwik.Contracts.Dto;
 using Zentwik.Core.Capabilities;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Modules;
-using Zentwik.Core.State;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
+
+using Zentwik.Core.State;
 
 namespace Zentwik.Core.Diagnostics;
 
-public sealed record AgentRuntime(
+public sealed record ServiceRuntime(
     string Version,
     bool RunningAsService,
     bool Simulated,
@@ -17,10 +18,9 @@ public sealed class DoctorService(
     StateStore store,
     CapabilityService capabilities,
     DiagnosticLog log,
-    AgentRuntime runtime,
+    ServiceRuntime runtime,
     ISystemInfo system,
-    Func<string?> activeScene,
-    ModuleService? modules = null)
+    Func<string?> activeScene)
 {
     public DoctorDto Build()
     {
@@ -44,7 +44,6 @@ public sealed class DoctorService(
             LedgerEntryCount: store.Current.Ledger.Count,
             ActiveSceneId: activeScene(),
             Capabilities: capabilityDtos,
-            Modules: ModuleCatalog.Describe(capabilityList, runtime.Simulated, modules?.EnabledOptional),
             RecentErrors: log.RecentErrors(20));
     }
 }

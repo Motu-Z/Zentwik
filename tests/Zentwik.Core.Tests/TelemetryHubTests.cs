@@ -1,5 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Zentwik.Core.Diagnostics;
 using Xunit;
 using Zentwik.Core.Telemetry;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform;
 
 namespace Zentwik.Core.Tests;

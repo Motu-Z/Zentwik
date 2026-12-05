@@ -1,9 +1,13 @@
+using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Contracts.Dto;
 using Zentwik.Core.Diagnostics;
-using Zentwik.Core.Plans;
-using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform.Fakes;
 
 namespace Zentwik.Core.Tests;
@@ -19,7 +23,7 @@ public sealed class OcWriteTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
 
     public async Task InitializeAsync()
     {
@@ -28,7 +32,7 @@ public sealed class OcWriteTests : IAsyncLifetime
         await _store.LoadAsync();
 
         _tuning = new FakeCpuTuningProvider(8, 4);
-        _plans = new PlanCoordinator(
+        _plans = new PlanService(
             _store,
             _tuning,
             new FakePowerPolicyService(),
@@ -66,7 +70,7 @@ public sealed class OcWriteTests : IAsyncLifetime
         foreach (var target in new[] { "cpu.oc.mode", "cpu.oc.freq.all", "cpu.oc.vid", "cpu.oc.pbscalar" })
         {
             var entry = Assert.IsType<LedgerEntry>(_plans.Ledger.Get(target));
-            Assert.Equal(OwnerKind.User, entry.Owner);
+            Assert.Equal("ui:direct", entry.Source);
             // 直写不承诺可恢复：没有可靠的回读/还原路径就不该标 Restorable。
             Assert.False(entry.Restorable);
         }

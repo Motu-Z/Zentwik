@@ -10,7 +10,7 @@ public static class ProtocolInfo
 {
     public const int Version = 2;
 
-    public const string PipeName = "zentwik-agent";
+    public const string PipeName = "zentwik-service";
 
     public const int MaxFrameBytes = 4 * 1024 * 1024;
 
@@ -19,15 +19,11 @@ public static class ProtocolInfo
 
 public static class Ops
 {
-    public const string Ping = "agent.ping";
-    public const string Status = "agent.status";
+    public const string Ping = "service.ping";
+    public const string Status = "service.status";
     public const string CapabilitiesList = "capabilities.list";
-    public const string ModulesList = "modules.list";
-    public const string ModulesEnable = "modules.enable";
-    public const string ModulesDisable = "modules.disable";
     public const string TelemetrySubscribe = "telemetry.subscribe";
     public const string TelemetryUnsubscribe = "telemetry.unsubscribe";
-    public const string TelemetryHistory = "telemetry.history";
 
     public const string PlansList = "plans.list";
     public const string PlansGet = "plans.get";
@@ -46,6 +42,9 @@ public static class Ops
     public const string LedgerList = "ledger.list";
     public const string LedgerRelease = "ledger.release";
 
+    /// <summary>场景全局总开关。关闭后自动评估停止，已生效的场景当场回退。</summary>
+    public const string ScenesEnabledSet = "scenes.enabled.set";
+
     public const string PowerSchemesList = "power.scheme.list";
     public const string PowerSchemeCreate = "power.scheme.create";
     public const string PowerSchemeRename = "power.scheme.rename";
@@ -56,6 +55,12 @@ public static class Ops
 
     /// <summary>切换系统活动电源方案。用户主动操作，不写账本、不涉及方案所有权。</summary>
     public const string PowerSchemeActivate = "power.scheme.activate";
+
+    /// <summary>读 AC/DC 详细电源策略（EPP、Boost、处理器状态、散热、停泊、C-State、ASPM）。</summary>
+    public const string PowerPolicyRead = "power.policy.read";
+
+    /// <summary>批量写电源策略。写完整份请求只重新激活一次方案，让值真正生效。</summary>
+    public const string PowerPolicyApply = "power.policy.apply";
 
     public const string SettingsGet = "settings.get";
     public const string SettingsSet = "settings.set";
@@ -109,6 +114,12 @@ public static class Ops
     /// <summary>声明 TDC/EDC 的基线（请求值）。无回读通道，只能由用户声明当前值。</summary>
     public const string PowerLimitBaseline = "hardware.power.limit.baseline";
 
+    /// <summary>安全清零：所有核 CO 归 0、FMax 归 0，并丢掉账本里的对应记录。</summary>
+    public const string TuningReset = "hardware.tuning.reset";
+
+    /// <summary>出厂重置：清空方案、场景、账本、掩码与功耗墙基线，保留设置。</summary>
+    public const string StateReset = "state.reset";
+
     public const string DiagnosticsDoctor = "diagnostics.doctor";
     public const string DiagnosticsLog = "diagnostics.log";
 
@@ -129,7 +140,7 @@ public static class ErrorCodes
     public const string UnknownOperation = "request.unknown_operation";
     public const string PayloadInvalid = "request.payload_invalid";
     public const string Unauthorized = "request.unauthorized";
-    public const string Internal = "agent.internal";
+    public const string Internal = "service.internal";
 
     public const string PlanNotFound = "plan.not_found";
     public const string PlanInvalid = "plan.invalid";
@@ -154,16 +165,18 @@ public static class ErrorCodes
     /// <summary>目标进程已退出或 PID 已被复用：请求针对的不是当初那个进程，拒绝写入。</summary>
     public const string ProcessStale = "process.stale";
 
-    public const string ModuleNotFound = "module.not_found";
-    public const string ModuleNotOptional = "module.not_optional";
-    public const string ModuleDisabled = "module.disabled";
-
     public const string PowerLimitRejected = "power.limit_rejected";
 
     /// <summary>请求把 TDC/EDC 抬到基准之上（或没有基准）：需要调用方显式确认后重发。</summary>
     public const string PowerLimitRaiseConfirm = "power.limit_raise_confirm";
     public const string PowerLimitInvalid = "power.limit_invalid";
     public const string PowerLimitUnsupported = "power.limit_unsupported";
+
+    /// <summary>请求里出现了不认识的策略项名（例如把 <c>epp</c> 写成 <c>eppp</c>）。</summary>
+    public const string PowerPolicyUnknownItem = "power.policy_unknown_item";
+
+    /// <summary>策略值超出该项允许范围，请求在本地就被拒绝，没有发生系统调用。</summary>
+    public const string PowerPolicyInvalid = "power.policy_invalid";
 }
 
 public sealed class RequestEnvelope

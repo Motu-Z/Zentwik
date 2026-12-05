@@ -1,9 +1,12 @@
-using Xunit;
-using Zentwik.Core.Diagnostics;
+using Zentwik.Core;
 using Zentwik.Core.Plans;
 using Zentwik.Core.State;
-using Zentwik.Domain.Ownership;
-using Zentwik.Domain.Plans;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
+using Xunit;
+using Zentwik.Core.Diagnostics;
+using Zentwik.Contracts.Model;
 using Zentwik.Platform.Fakes;
 
 namespace Zentwik.Core.Tests;
@@ -18,7 +21,7 @@ public sealed class AllCoreCoTests : IAsyncLifetime
     private DiagnosticLog _log = null!;
     private StateStore _store = null!;
     private FakeCpuTuningProvider _tuning = null!;
-    private PlanCoordinator _plans = null!;
+    private PlanService _plans = null!;
 
     public async Task InitializeAsync()
     {
@@ -27,7 +30,7 @@ public sealed class AllCoreCoTests : IAsyncLifetime
         await _store.LoadAsync();
 
         _tuning = new FakeCpuTuningProvider(8, 4);
-        _plans = new PlanCoordinator(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
+        _plans = new PlanService(_store, _tuning, new FakePowerPolicyService(), new FakeProcessScheduler(), _log);
     }
 
     public Task DisposeAsync()
@@ -44,7 +47,7 @@ public sealed class AllCoreCoTests : IAsyncLifetime
     private async Task<PlanApplyOutcome> ApplyAsync(CpuTuningPlan plan)
     {
         await _store.UpdateAsync(document => document with { Plans = [plan] });
-        return await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id, 0);
+        return await _plans.ApplyAsync(plan.Id, "plan:" + plan.Id);
     }
 
     private static CpuTuningPlan Plan(string id = "co-plan") => new()

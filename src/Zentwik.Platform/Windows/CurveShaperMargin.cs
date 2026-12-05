@@ -1,4 +1,4 @@
-using Zentwik.Domain.Plans;
+using Zentwik.Contracts.Model;
 
 namespace Zentwik.Platform.Windows;
 

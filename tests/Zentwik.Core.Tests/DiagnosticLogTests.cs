@@ -1,3 +1,9 @@
+﻿using Zentwik.Core;
+using Zentwik.Core.Plans;
+using Zentwik.Core.State;
+using Zentwik.Core.Scenes;
+using Zentwik.Core.Power;
+using Zentwik.Core.Processes;
 using Xunit;
 using Zentwik.Contracts.Dto;
 using Zentwik.Core.Diagnostics;
@@ -67,7 +73,7 @@ public sealed class DiagnosticLogTests : IDisposable
     public void Merged_Startup_Facts_Are_One_Line()
     {
         Run(log => log.Info(
-            "代理启动 v0.1.0：协议 v2，管道 zentwik-agent，服务模式，数据目录 C:\\ProgramData\\Zentwik；状态 已加载（方案 1 / 场景 0 / 账本 23）；唤醒核对 已启用"));
+            "代理启动 v0.1.0：协议 v2，管道 zentwik-service，服务模式，数据目录 C:\\ProgramData\\Zentwik；状态 已加载（方案 1 / 场景 0 / 账本 23）；唤醒核对 已启用"));
 
         Assert.Equal(1, CountLines(ReadLog()));
     }
@@ -146,7 +152,7 @@ public sealed class DiagnosticLogTests : IDisposable
     private string ReadLog()
     {
         // DiagnosticLog 把文件统一放在 <数据目录>/logs 下。
-        var path = Directory.GetFiles(Path.Combine(_directory, "logs"), "agent-*.log").Single();
+        var path = Directory.GetFiles(Path.Combine(_directory, "logs"), "service-*.log").Single();
         return File.ReadAllText(path);
     }
 

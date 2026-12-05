@@ -1,4 +1,4 @@
-namespace Zentwik.Contracts.Dto;
+﻿namespace Zentwik.Contracts.Dto;
 
 /// <summary>能力状态字符串常量。与 <c>Zentwik.Domain.Capabilities.CapabilityState</c> 一一对应。</summary>
 public static class CapabilityStates
@@ -41,7 +41,7 @@ public sealed record TelemetryDto(
 /// </summary>
 public sealed record TelemetryCoreClockDto(int Ccd, int Core, double Megahertz);
 
-public sealed record AgentStatusDto(
+public sealed record ServiceStatusDto(
     string Version,
     int ProtocolVersion,
     string MachineName,
@@ -90,6 +90,8 @@ public sealed record SettingsDto(
     bool SmartAntiBrick,
     bool SmartHibernateAware,
     bool WatchProcesses,
+    bool PowerLimitsEnabled,
+    bool ScenesEnabled,
     string Startup,
     string CloseBehavior,
     int ToastDurationSeconds,
@@ -111,6 +113,8 @@ public sealed record SettingsPatch(
     bool? SmartAntiBrick = null,
     bool? SmartHibernateAware = null,
     bool? WatchProcesses = null,
+    bool? PowerLimitsEnabled = null,
+    bool? ScenesEnabled = null,
     bool? ErrorBubble = null,
     bool? NotifyOnTraySuccess = null,
     bool? ShowHintText = null,
@@ -121,12 +125,6 @@ public sealed record SubscriptionRequest(int IntervalMs, int? SensorIntervalMs =
 
 /// <summary>返回实际生效的间隔：请求值可能被抬到下限，客户端须按这里算超时。</summary>
 public sealed record SubscriptionAck(int IntervalMs, int SensorIntervalMs = 0);
-
-/// <summary>查询监控历史：Limit 是返回的最大帧数（从最新往前取）。</summary>
-public sealed record HistoryRequest(int Limit);
-
-/// <summary>监控历史快照。Samples 时间升序；Capacity 是缓冲上限，Count 是当前帧数，Count &lt; Capacity 说明缓冲尚未填满。</summary>
-public sealed record HistoryDto(int Capacity, int Count, IReadOnlyList<TelemetryDto> Samples);
 
 public sealed record EmptyPayload;
 
@@ -215,17 +213,6 @@ public sealed record SceneActivationDto(
     string Outcome,
     IReadOnlyList<string> PlanIds);
 
-public sealed record ModuleDto(
-    string Id,
-    string Name,
-    string State,
-    string? Detail,
-    IReadOnlyList<string> Capabilities,
-    bool Optional = false,
-    bool Enabled = true);
-
-public sealed record ModuleTarget(string Id);
-
 /// <summary>功耗墙读数。当前值来自 PM 表，熔断值来自 SMU fused 命令，两者不能互相替代。</summary>
 public sealed record PowerLimitStateDto(
     bool Supported,
@@ -296,7 +283,6 @@ public sealed record DoctorDto(
     int LedgerEntryCount,
     string? ActiveSceneId,
     IReadOnlyList<CapabilityDto> Capabilities,
-    IReadOnlyList<ModuleDto> Modules,
     IReadOnlyList<LogEntryDto> RecentErrors);
 
 /// <summary>一个物理核的 CO 偏移。Ccd 为 null 表示当前平台没有拓扑映射。</summary>
@@ -460,3 +446,49 @@ public sealed record LegacyImportResultDto(
     int SceneRules,
     IReadOnlyList<string> Skipped,
     IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// 一项 AC/DC 电源策略。<c>AcSupported</c> / <c>DcSupported</c> 为假时该侧的值与错误必须一起读：
+/// 台式机没有电池，DC 侧通常整列为「读不到」，这不是故障。
+/// </summary>
+public sealed record PowerPolicyItemDto(
+    string Item,
+    bool AcSupported,
+    int? Ac,
+    string? AcError,
+    bool DcSupported,
+    int? Dc,
+    string? DcError);
+
+/// <summary>电源策略快照。取不到活动方案时 <c>ActiveScheme</c> 为 <see cref="Guid.Empty"/>，各项全部带错误。</summary>
+public sealed record PowerPolicyDto(
+    Guid ActiveScheme,
+    string ActiveSchemeName,
+    IReadOnlyList<PowerPolicyItemDto> Items);
+
+/// <summary>
+/// 一项策略的写入。Ac / Dc 分别表示要改哪一侧，两者都为真即两份都写。
+/// <c>IdleDisable</c> 沿用系统语义：1 = 禁用空闲（关 C-State），0 = 允许空闲。
+/// </summary>
+public sealed record PowerPolicyChange(string Item, int Value, bool Ac = true, bool Dc = false);
+
+/// <summary>批量写入：一次请求写多项，写完只重新激活一次方案。</summary>
+public sealed record PowerPolicyApplyRequest(IReadOnlyList<PowerPolicyChange> Changes);
+
+/// <summary>单次写入结果。Side 为 <c>ac</c> 或 <c>dc</c>。</summary>
+public sealed record PowerPolicyWriteDto(string Item, string Side, bool Success, int? Value, string? Error);
+
+/// <summary>
+/// 写入汇总。<c>Reactivated</c> 为假表示值已写进方案、但没生效 ——
+/// PowerWriteValueIndex 只改存储值，必须重新激活方案才会被电源管理器加载。
+/// </summary>
+public sealed record PowerPolicyApplyDto(
+    IReadOnlyList<PowerPolicyWriteDto> Writes,
+    bool Reactivated,
+    string? ReactivateError);
+
+/// <summary>场景全局总开关。关闭时自动评估停止，已生效的场景当场回退。</summary>
+public sealed record ScenesEnabledRequest(bool Enabled);
+
+/// <summary>硬件清零结果。Details 只列失败项与平台限制，成功时不编造过程说明。</summary>
+public sealed record ResetTuningResultDto(bool Success, IReadOnlyList<string> Details);
