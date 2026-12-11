@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Windows.Media;
 
 namespace Zentwik.UI.Services;
@@ -125,75 +125,4 @@ public static class ColorMath
     {
         return $"#{color.R:X2}{color.G:X2}{color.B:X2}";
     }
-}
-
-/// <summary>颜色算法的自检</summary>
-public static class ColorMathSelfTest
-{
-    private static int _failures;
-
-    public static int Run() => Run(null);
-
-    /// <summary>执行自检。 非空时把结果写入该缓冲区</summary>
-    public static int Run(StringBuilder? output)
-    {
-        _failures = 0;
-        _sink = output;
-
-        // HSL 往返
-        // 基准色 = 参考 HTML 的默认强调色 #38BDF8
-        var (h, s, l) = ColorMath.RgbToHsl(0x38, 0xBD, 0xF8);
-        Check("HSL: #38BDF8 的 H ≈ 198.44", Math.Abs(h - 198.44) < 0.05, $"H={h:F2}");
-        Check("HSL: #38BDF8 的 S ≈ 93.20", Math.Abs(s - 93.20) < 0.05, $"S={s:F2}");
-        Check("HSL: #38BDF8 的 L ≈ 59.61", Math.Abs(l - 59.61) < 0.05, $"L={l:F2}");
-
-        // HSL -> RGB：与 JS hslToHex 逐字节对齐
-        Check("HSL→RGB: hsl(198,85,65) = #5AC4F2",
-              ColorMath.ToHex(ToColor(ColorMath.HslToRgb(198, 85, 65))) == "#5AC4F2");
-        Check("HSL→RGB: hsl(0,85,65) = #F25A5A",
-              ColorMath.ToHex(ToColor(ColorMath.HslToRgb(0, 85, 65))) == "#F25A5A");
-        Check("HSL→RGB: hsl(120,85,65) = #5AF25A",
-              ColorMath.ToHex(ToColor(ColorMath.HslToRgb(120, 85, 65))) == "#5AF25A");
-
-        // 品牌色衍生：与 JS applyAccentColor 对齐
-        var accent = Color.FromRgb(0x38, 0xBD, 0xF8);
-        var brandDark = ColorMath.DeriveBrandColor(accent, isDark: true);
-        var brandLight = ColorMath.DeriveBrandColor(accent, isDark: false);
-
-        Check("品牌色：深色模式 = #97BCFF", ColorMath.ToHex(brandDark) == "#97BCFF",
-              ColorMath.ToHex(brandDark));
-        Check("品牌色：浅色模式 = #0049CA", ColorMath.ToHex(brandLight) == "#0049CA",
-              ColorMath.ToHex(brandLight));
-
-        var (bh, bs, bl) = ColorMath.RgbToHsl(brandDark.R, brandDark.G, brandDark.B);
-        Check("品牌色：H ≈ 218.65 (原 H + 20)", Math.Abs(bh - 218.65) < 0.05, $"H={bh:F2}");
-        Check("品牌色：S = 100 (原 S + 15，已封顶)", Math.Abs(bs - 100) < 0.5, $"S={bs:F2}");
-        Check("品牌色：深色 L ≈ 79.61 (原 L + 20)", Math.Abs(bl - 79.61) < 0.05, $"L={bl:F2}");
-
-        // HEX 解析
-        Check("HEX: 解析 #38BDF8", TryParse("#38BDF8", out var c1) && c1 == accent);
-        Check("HEX: 解析无 # 且小写", TryParse("38bdf8", out var c2) && c2 == accent);
-        Check("HEX: 解析三位 #ABC", TryParse("#ABC", out var c3) && c3 == Color.FromRgb(0xAA, 0xBB, 0xCC));
-
-        foreach (var bad in new[] { "#12", "#", "", "#GGGGGG", "xyz" })
-        {
-            Check($"HEX: 拒绝非法输入 '{bad}'", !ColorMath.TryParseHex(bad, out _));
-        }
-
-        return _failures;
-    }
-
-    private static bool TryParse(string s, out Color c) => ColorMath.TryParseHex(s, out c);
-
-    private static Color ToColor((byte R, byte G, byte B) t) => Color.FromRgb(t.R, t.G, t.B);
-
-    private static void Check(string name, bool ok, string detail = "")
-    {
-        if (!ok) _failures++;
-        string line = $"  {(ok ? "PASS" : "FAIL")}  {name}{(detail.Length > 0 ? "  -> " + detail : "")}";
-        Console.WriteLine(line);
-        _sink?.AppendLine(line);
-    }
-
-    private static StringBuilder? _sink;
 }

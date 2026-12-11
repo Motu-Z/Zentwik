@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -77,15 +77,7 @@ public partial class MainWindow : Window
     /// <summary>启动后把 Worker 拉起来并刷新状态灯</summary>
     private async Task BootWorkerAsync()
     {
-        try
-        {
-            await WorkerLauncher.EnsureRunningAsync();
-        }
-        catch (Exception)
-        {
-            // EnsureRunningAsync 自身不抛；这里只兜底，避免未观察的任务异常。
-        }
-
+        await WorkerLauncher.EnsureRunningAsync();
         await ProbeWorkerAsync(force: true);
 
         // 连上了才拉方案列表：没连上拉也是白等，界面继续用本地占位方案。
@@ -384,7 +376,7 @@ public partial class MainWindow : Window
         "Behavior" => new BehaviorView(),
         "Logs"     => new LogsView(),
         "Advanced" => new AdvancedView(),
-        _ => new PlaceholderView { Title = tag },
+        _ => throw new ArgumentOutOfRangeException(nameof(tag), tag, "未定义的页面"),
     };
 
     public void ScrollPageToEnd()
