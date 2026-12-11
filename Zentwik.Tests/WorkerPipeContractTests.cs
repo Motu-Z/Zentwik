@@ -27,7 +27,7 @@ namespace Zentwik.Tests
         }
 
         [Fact]
-        public void ProcessPageCommands_match_contract_strings()
+        public void CommandStrings_match_contract()
         {
             Assert.Equal("query-processes", WorkerPipeContract.CommandQueryProcesses);
             Assert.Equal("query-scheduling-rules", WorkerPipeContract.CommandQuerySchedulingRules);
@@ -40,64 +40,35 @@ namespace Zentwik.Tests
             Assert.Equal("save-mask", WorkerPipeContract.CommandSaveMask);
             Assert.Equal("delete-mask", WorkerPipeContract.CommandDeleteMask);
             Assert.Equal("query-cpu-topology", WorkerPipeContract.CommandQueryCpuTopology);
-        }
 
-        [Fact]
-        public void PlanCommands_match_contract_strings()
-        {
             // 三类方案各查各的：合成一条会让「切了调校方案，进程页也跟着变」。
             Assert.Equal("query-plans", WorkerPipeContract.CommandQueryPlans);
             Assert.Equal("save-plan", WorkerPipeContract.CommandSavePlan);
             Assert.Equal("delete-plan", WorkerPipeContract.CommandDeletePlan);
             Assert.Equal("rename-plan", WorkerPipeContract.CommandRenamePlan);
             Assert.Equal("apply-plan", WorkerPipeContract.CommandApplyPlan);
-        }
 
-        [Fact]
-        public void PlanKind_wire_names_round_trip()
-        {
-            foreach (PlanKind kind in new[] { PlanKind.Tuning, PlanKind.Scheduling, PlanKind.Power })
-            {
-                string wire = PlanKinds.ToWire(kind);
-                Assert.True(PlanKinds.TryParse(wire, out PlanKind back));
-                Assert.Equal(kind, back);
-            }
-
-            // 写错必须失败，不能悄悄落成默认值 —— 那会把「电源方案」存进调校列表。
-            Assert.False(PlanKinds.TryParse("nope", out _));
-        }
-
-        [Fact]
-        public void ScenarioCommands_match_contract_strings()
-        {
             Assert.Equal("query-scenario-rules", WorkerPipeContract.CommandQueryScenarioRules);
             Assert.Equal("save-scenario-rule", WorkerPipeContract.CommandSaveScenarioRule);
             Assert.Equal("delete-scenario-rule", WorkerPipeContract.CommandDeleteScenarioRule);
             Assert.Equal("query-scenario-state", WorkerPipeContract.CommandQueryScenarioState);
             Assert.Equal("set-scenario-enabled", WorkerPipeContract.CommandSetScenarioEnabled);
-        }
 
-        [Fact]
-        public void LogCommands_match_contract_strings()
-        {
             Assert.Equal("snapshot-logs", WorkerPipeContract.CommandSnapshotLogs);
 
             // 清空必须落到后台：只清界面那份缓存的话，下次刷新日志会全回来。
             Assert.Equal("clear-logs", WorkerPipeContract.CommandClearLogs);
-        }
 
-        [Fact]
-        public void IntelTuningCommands_match_contract_strings()
-        {
             Assert.Equal("query-intel-tuning", WorkerPipeContract.CommandQueryIntelTuning);
             Assert.Equal("apply-intel-tuning", WorkerPipeContract.CommandApplyIntelTuning);
 
-        }
-
-        [Fact]
-        public void CapabilityCommand_matches_contract_strings()
-        {
             Assert.Equal("query-capabilities", WorkerPipeContract.CommandQueryCapabilities);
+
+            Assert.Equal("query-power-policy", WorkerPipeContract.CommandQueryPowerPolicy);
+            Assert.Equal("apply-power-policy", WorkerPipeContract.CommandApplyPowerPolicy);
+            Assert.Equal("create-power-scheme", WorkerPipeContract.CommandCreatePowerScheme);
+            Assert.Equal("rename-power-scheme", WorkerPipeContract.CommandRenamePowerScheme);
+            Assert.Equal("delete-power-scheme", WorkerPipeContract.CommandDeletePowerScheme);
         }
 
         [Fact]

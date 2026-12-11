@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Xunit;
 using Zentwik.Core.Helpers;
 using Zentwik.Core.Serialization;
@@ -60,33 +60,14 @@ namespace Zentwik.Tests
 
         // ==================== 关闭策略 ====================
 
-        /// <summary>Tray：界面进程退出，后台服务与托盘保留。</summary>
-        [Fact]
-        public void ClosePolicy_Tray_ExitsUiKeepsWorker()
+        /// <summary>三档关闭策略的判定形状一致：不取消、退出界面、保留主窗口引用。</summary>
+        [Theory]
+        [InlineData(CloseBehavior.Tray)]
+        [InlineData(CloseBehavior.Exit)]
+        [InlineData(CloseBehavior.WorkerOnly)]
+        public void ClosePolicy_AlwaysShutsDownUi(CloseBehavior behavior)
         {
-            CloseDecision decision = CloseBehaviorPolicy.Decide(CloseBehavior.Tray);
-
-            Assert.False(decision.Cancel);
-            Assert.True(decision.Shutdown);
-            Assert.False(decision.ClearMainWindow);
-        }
-
-        /// <summary>Exit：窗口关掉、应用退出（OnExit 里再决定要不要关 Worker）。</summary>
-        [Fact]
-        public void ClosePolicy_Exit_ShutsDown()
-        {
-            CloseDecision decision = CloseBehaviorPolicy.Decide(CloseBehavior.Exit);
-
-            Assert.False(decision.Cancel);
-            Assert.True(decision.Shutdown);
-            Assert.False(decision.ClearMainWindow);
-        }
-
-        /// <summary>WorkerOnly：同样是退出应用，但 OnExit 不发 shutdown。</summary>
-        [Fact]
-        public void ClosePolicy_WorkerOnly_ShutsDownUiButKeepsWorker()
-        {
-            CloseDecision decision = CloseBehaviorPolicy.Decide(CloseBehavior.WorkerOnly);
+            CloseDecision decision = CloseBehaviorPolicy.Decide(behavior);
 
             Assert.False(decision.Cancel);
             Assert.True(decision.Shutdown);
@@ -234,39 +215,20 @@ namespace Zentwik.Tests
             }
         }
 
-        /// <summary>
-        /// 旧版的 <c>"AutoStart": true</c> **不再迁移**。
-        ///
-        /// 本工程已裁定不背历史包袱：旧键读进来被静默 Skip（没有配置
-        /// UnmappedMemberHandling.Disallow），自启形态回到默认的 None。
-        /// 这条测试就是那条裁定的看门人 —— 谁哪天把迁移逻辑加回来，它会红。
-        /// </summary>
+        // 旧键一律忽略，也不能让整份配置读失败；谁把迁移逻辑加回来，这条会红。
         [Fact]
-        public void LegacyAutoStartKey_IsIgnored()
+        public void LegacyAndUnknownKeys_AreIgnored()
         {
-            UiSettings settings = LoadFromJson("""{"AutoStart": true}""");
+            Assert.Equal(AutoStartMode.None, LoadFromJson("""{"AutoStart": true}""").AutoStartMode);
 
-            Assert.Equal(AutoStartMode.None, settings.AutoStartMode);
-        }
-
-        /// <summary>旧版强调色迁移用的两个字段已删除，残留键既不能读进来也不能让整份配置失败。</summary>
-        [Fact]
-        public void LegacyAccentMigrationFields_AreIgnored()
-        {
-            UiSettings settings = LoadFromJson(
+            UiSettings accent = LoadFromJson(
                 """{"AccentVersion": 0, "FollowSystemAccentExplicit": true, "FollowSystemAccent": false}""");
+            Assert.False(accent.FollowSystemAccent);
 
-            Assert.False(settings.FollowSystemAccent);
+            Assert.Equal(
+                CloseBehavior.Tray,
+                LoadFromJson("""{"SomeFutureField": 42, "CloseBehavior": "Tray"}""").CloseBehavior);
         }
 
-        /// <summary>未知键不能让整份配置读失败（默认 Skip）。</summary>
-        [Fact]
-        public void UnknownKeys_DoNotBreakLoad()
-        {
-            UiSettings settings = LoadFromJson(
-                """{"SomeFutureField": 42, "CloseBehavior": "Tray"}""");
-
-            Assert.Equal(CloseBehavior.Tray, settings.CloseBehavior);
-        }
     }
 }

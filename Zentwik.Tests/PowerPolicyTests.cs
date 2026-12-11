@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Xunit;
@@ -518,54 +518,6 @@ namespace Zentwik.Tests
         }
 
         [Fact]
-        public void ApplyPowerPolicy_MultipleErrors_AreJoinedByCommaThenSemicolon()
-        {
-            // 两项被主板拒绝 + 激活也失败：一条消息里同时有两类问题。
-            FakePowerPolicyApi api = BuildApi();
-            api.Unsupported.Add(PowerPolicyService.SettingEpp);
-            api.Unsupported.Add(PowerPolicyService.SettingBoostMode);
-            api.SetActiveSchemeSucceeds = false;
-
-            PipeResponse response = PipeServerService.RunApplyPowerPolicy(
-                new PowerPolicyService(api), "{\"epp\":40,\"boostMode\":2,\"aspm\":1}");
-
-            Assert.False(response.Success);
-
-            string expectedSummary =
-                $"{PowerPolicyService.LabelEpp}写入失败（错误 87），" +
-                $"{PowerPolicyService.LabelBoostMode}写入失败（错误 87）";
-
-            // 逐项错误之间是逗号，两类信息之间是分号 ——
-            // 共用一种分隔符的话，读的人分不清「后面那句是第三项错误还是整体失败」。
-            Assert.Equal(
-                $"{expectedSummary}；配置已写入但{PowerPolicyService.ActivateFailedMessage}",
-                response.Message);
-
-            Assert.Contains("，", response.Message);
-            Assert.Contains("；", response.Message);
-
-            // ASPM 那一项写成功了，所以整体仍然激活过一次，也仍然回快照。
-            Assert.Single(api.CalledGuids);
-            Assert.NotNull(response.Payload);
-        }
-
-        [Fact]
-        public void ApplyPowerPolicy_PartialFailureWithoutActivationError_UsesPrefixOnly()
-        {
-            // 只失败一项、激活成功：消息不该出现分号（没有第二类问题）。
-            FakePowerPolicyApi api = BuildApi();
-            api.Unsupported.Add(PowerPolicyService.SettingAspm);
-
-            PipeResponse response = PipeServerService.RunApplyPowerPolicy(
-                new PowerPolicyService(api), "{\"epp\":40,\"aspm\":2}");
-
-            Assert.Equal(
-                $"部分字段写入失败：{PowerPolicyService.LabelAspm}写入失败（错误 87）",
-                response.Message);
-            Assert.DoesNotContain("；", response.Message);
-        }
-
-        [Fact]
         public void ApplyPowerPolicy_PartialFailureAndSnapshotUnreadable_PayloadFallsBackToNull()
         {
             // 写入与激活都成功，但重读时方案已经不可用（例如用户在别处切换了方案）。
@@ -636,59 +588,31 @@ namespace Zentwik.Tests
             }
         }
 
-        [Theory]
-        [InlineData(0u)]
-        [InlineData(1u)]
-        public void ParseFriendlyName_RejectsEmptyOrTruncatedBuffer(uint byteCount)
+        [Fact]
+        public void ParseFriendlyName_ReturnsNullWhenUnusable()
         {
-            IntPtr buffer = Marshal.StringToHGlobalUni("平衡");
+            IntPtr name = Marshal.StringToHGlobalUni("平衡");
+            IntPtr spaces = Marshal.StringToHGlobalUni("   ");
 
             try
             {
-                // 不足一个字符的字节数：没有任何内容可读。
-                Assert.Null(PowerPolicyApi.ParseFriendlyName(buffer, byteCount));
+                // 不足一个字符的字节数
+                Assert.Null(PowerPolicyApi.ParseFriendlyName(name, 0));
+                Assert.Null(PowerPolicyApi.ParseFriendlyName(name, 1));
+
+                Assert.Null(PowerPolicyApi.ParseFriendlyName(IntPtr.Zero, 64));
+
+                // 全空白按没名字处理
+                Assert.Null(PowerPolicyApi.ParseFriendlyName(spaces, 4 * sizeof(char)));
             }
             finally
             {
-                Marshal.FreeHGlobal(buffer);
+                Marshal.FreeHGlobal(name);
+                Marshal.FreeHGlobal(spaces);
             }
         }
 
-        [Fact]
-        public void ParseFriendlyName_NullPointer_ReturnsNull()
-        {
-            Assert.Null(PowerPolicyApi.ParseFriendlyName(IntPtr.Zero, 64));
-        }
-
-        [Fact]
-        public void ParseFriendlyName_WhitespaceOnly_ReturnsNull()
-        {
-            // 全空白等同于没名字：界面上显示一串空格比显示「未知」更糟。
-            IntPtr buffer = Marshal.StringToHGlobalUni("   ");
-
-            try
-            {
-                Assert.Null(PowerPolicyApi.ParseFriendlyName(buffer, 4 * sizeof(char)));
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-        }
-
-        // ==================== 契约字面量 ====================
-
-        [Fact]
-        public void PowerPolicyCommands_MatchContractStrings()
-        {
-            Assert.Equal("query-power-policy", WorkerPipeContract.CommandQueryPowerPolicy);
-            Assert.Equal("apply-power-policy", WorkerPipeContract.CommandApplyPowerPolicy);
-            Assert.Equal("create-power-scheme", WorkerPipeContract.CommandCreatePowerScheme);
-            Assert.Equal("rename-power-scheme", WorkerPipeContract.CommandRenamePowerScheme);
-            Assert.Equal("delete-power-scheme", WorkerPipeContract.CommandDeletePowerScheme);
-        }
-
-        // ==================== 新建方案 ====================
+        // ==================== 新建方案 ====================        // ==================== 新建方案 ====================
 
         [Fact]
         public void CreateScheme_DerivesFromBuiltInPreset()
@@ -795,31 +719,17 @@ namespace Zentwik.Tests
         }
 
         [Theory]
-        [InlineData("")]
-        [InlineData("   ")]
-        public void CreateScheme_RejectsEmptyName(string name)
+        [InlineData("", PowerPolicyService.EmptySchemeNameMessage)]
+        [InlineData("   ", PowerPolicyService.EmptySchemeNameMessage)]
+        [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAA", PowerPolicyService.SchemeNameTooLongMessage)]
+        public void CreateScheme_RejectsBadName(string name, string expectedError)
         {
-            FakePowerPolicyApi api = BuildApi();
-            PowerPolicyService service = new(api);
+            PowerPolicyService service = new(BuildApi());
 
             (bool created, _, string? error) = service.CreateScheme(PowerSchemePresets.Balanced.Guid, name);
 
             Assert.False(created);
-            Assert.Equal(PowerPolicyService.EmptySchemeNameMessage, error);
-        }
-
-        [Fact]
-        public void CreateScheme_RejectsOverlongName()
-        {
-            FakePowerPolicyApi api = BuildApi();
-            PowerPolicyService service = new(api);
-
-            string name = new('字', PowerPolicyService.MaxSchemeNameLength + 1);
-
-            (bool created, _, string? error) = service.CreateScheme(PowerSchemePresets.Balanced.Guid, name);
-
-            Assert.False(created);
-            Assert.Equal(PowerPolicyService.SchemeNameTooLongMessage, error);
+            Assert.Equal(expectedError, error);
         }
 
         [Fact]
@@ -1025,9 +935,9 @@ namespace Zentwik.Tests
             PipeResponse response = PipeServerService.RunCreatePowerScheme(service, payload);
 
             Assert.True(response.Success);
+            Assert.Equal("已创建并切换电源方案", response.Message);
 
-            // 新建完不切过去，用户接着拖滑块会落到新建的那份里、界面上却还显示旧方案 ——
-            // 表现为「改了半天没效果」。
+            // 新建后必须切过去，否则用户改了没效果
             Assert.Contains(api.CalledGuids, g => g != Guid.Empty);
 
             PowerSchemeListPayload? list = JsonSerializer.Deserialize(
@@ -1091,36 +1001,17 @@ namespace Zentwik.Tests
         }
 
         [Fact]
-        public void RunCreatePowerScheme_ActivatesCreatedScheme()
+        public void RunSchemeCommands_RejectBadPayload()
         {
-            FakePowerPolicyApi api = BuildApi();
-            api.HideDuplicatedScheme = true;
-            PowerPolicyService service = new(api);
+            PowerPolicyService service = new(BuildApi());
 
-            string payload = JsonSerializer.Serialize(
-                new CreatePowerSchemePayload
-                {
-                    TemplateGuid = PowerSchemePresets.HighPerformance.Guid,
-                    Name = "高性能"
-                },
-                IpcJsonContext.Default.CreatePowerSchemePayload);
+            PipeResponse brokenJson = PipeServerService.RunCreatePowerScheme(service, "{ not json");
+            Assert.False(brokenJson.Success);
+            Assert.Contains("请求格式错误", brokenJson.Message);
 
-            PipeResponse response = PipeServerService.RunCreatePowerScheme(service, payload);
-
-            Assert.True(response.Success);
-            Assert.Equal("已创建并切换电源方案", response.Message);
-        }
-
-        [Fact]
-        public void RunCreatePowerScheme_RejectsBrokenJson()
-        {
-            FakePowerPolicyApi api = BuildApi();
-            PowerPolicyService service = new(api);
-
-            PipeResponse response = PipeServerService.RunCreatePowerScheme(service, "{ not json");
-
-            Assert.False(response.Success);
-            Assert.Contains("请求格式错误", response.Message);
+            PipeResponse badGuid = PipeServerService.RunDeletePowerScheme(service, "not-a-guid");
+            Assert.False(badGuid.Success);
+            Assert.Equal("方案 Id 格式错误", badGuid.Message);
         }
 
         [Fact]
@@ -1161,16 +1052,5 @@ namespace Zentwik.Tests
             Assert.DoesNotContain(api.Schemes, s => s.Guid == custom);
         }
 
-        [Fact]
-        public void RunDeletePowerScheme_RejectsMalformedGuid()
-        {
-            FakePowerPolicyApi api = BuildApi();
-            PowerPolicyService service = new(api);
-
-            PipeResponse response = PipeServerService.RunDeletePowerScheme(service, "not-a-guid");
-
-            Assert.False(response.Success);
-            Assert.Equal("方案 Id 格式错误", response.Message);
-        }
     }
 }

@@ -119,38 +119,23 @@ namespace Zentwik.Tests
         }
 
         [Fact]
-        public void QuerySmuStatus_Available_ReportsAvailableTrue()
+        public void QuerySmuStatus_ReportsAvailabilityVendorAndIntelFlag()
         {
-            PipeResponse response = Status(new StubSmuReader(true));
+            PipeResponse available = Status(new StubSmuReader(true));
+            Assert.True(available.Success);
+            Assert.Equal(WorkerPipeContract.ProtocolVersion, available.Version);
+            Assert.Contains("\"available\":true", available.Payload!, StringComparison.Ordinal);
+            Assert.Contains("\"vendor\":", available.Payload!, StringComparison.Ordinal);
 
-            // Success 只表示「查询成功」，可用性在 Payload 里 —— 两者不能合并。
-            Assert.True(response.Success);
-            Assert.Equal(WorkerPipeContract.ProtocolVersion, response.Version);
-            Assert.Contains("\"available\":true", response.Payload!, StringComparison.Ordinal);
-            // 厂商随状态一起下发：界面据此决定调校页出不出现。
-            Assert.Contains("\"vendor\":", response.Payload!, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void QuerySmuStatus_Unavailable_ReportsFalseWithReason()
-        {
-            PipeResponse response = Status(new StubSmuReader(false));
-
-            Assert.True(response.Success);
-            Assert.Contains("\"available\":false", response.Payload!, StringComparison.Ordinal);
-            // LastError 原文要透传给 UI，否则界面只能说「不可用」而说不出为什么。
-            Assert.Contains("PawnIO", response.Payload!, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void QuerySmuStatus_IntelTuning_FlagFollowsChannel()
-        {
-            PipeResponse ready = Status(new StubSmuReader(false), intelTuning: true);
-            Assert.Contains("\"intelTuning\":true", ready.Payload!, StringComparison.Ordinal);
-
-            // AMD 与老态：通道未就绪时必须报 false，界面据此隐藏调校页。
+            // 不可用不等于查询失败，原因要透传给界面。
             PipeResponse missing = Status(new StubSmuReader(false));
+            Assert.True(missing.Success);
+            Assert.Contains("\"available\":false", missing.Payload!, StringComparison.Ordinal);
+            Assert.Contains("PawnIO", missing.Payload!, StringComparison.Ordinal);
             Assert.Contains("\"intelTuning\":false", missing.Payload!, StringComparison.Ordinal);
+
+            PipeResponse intel = Status(new StubSmuReader(false), intelTuning: true);
+            Assert.Contains("\"intelTuning\":true", intel.Payload!, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -603,26 +588,7 @@ namespace Zentwik.Tests
         }
 
         [Fact]
-        public async Task ClearAllSchedules_EmptyPayload_ClearSchedulesEveryBoundPid()
-        {
-            FakeProcessWatcher watcher = new();
-            Assert.True(watcher.SimulateBind(100));
-            Assert.True(watcher.SimulateBind(200));
-
-            PipeServerService service = BuildServer(
-                NewApplyService(), new StubSmuReader(true), new FakeTuningStore(),
-                BuildPlans(new FakeTuningStore(), NewApplyService()),
-                watcher);
-
-            PipeResponse response = await service.RunClearAllSchedulesAsync(null);
-
-            Assert.True(response.Success);
-            Assert.Contains("2", response.Message, StringComparison.Ordinal);
-            Assert.Empty(watcher.GetBoundProcessIds());
-        }
-
-        [Fact]
-        public async Task ClearAllSchedules_WithPid_ClearSchedulesOnlyThatPid()
+        public async Task ClearAllSchedules_ClearsAllOrOnePidAndRejectsGarbage()
         {
             FakeProcessWatcher watcher = new();
             watcher.SimulateBind(100);
@@ -633,23 +599,21 @@ namespace Zentwik.Tests
                 BuildPlans(new FakeTuningStore(), NewApplyService()),
                 watcher);
 
-            PipeResponse response = await service.RunClearAllSchedulesAsync("100");
+            PipeResponse all = await service.RunClearAllSchedulesAsync(null);
+            Assert.True(all.Success);
+            Assert.Contains("2", all.Message, StringComparison.Ordinal);
+            Assert.Empty(watcher.GetBoundProcessIds());
 
-            Assert.True(response.Success);
+            watcher.SimulateBind(100);
+            watcher.SimulateBind(200);
+
+            PipeResponse one = await service.RunClearAllSchedulesAsync("100");
+            Assert.True(one.Success);
             Assert.Equal(new[] { 200 }, watcher.GetBoundProcessIds());
-        }
 
-        [Fact]
-        public async Task ClearAllSchedules_InvalidPayload_Fails()
-        {
-            PipeServerService service = BuildServer(
-                NewApplyService(), new StubSmuReader(true), new FakeTuningStore(),
-                BuildPlans(new FakeTuningStore(), NewApplyService()));
-
-            PipeResponse response = await service.RunClearAllSchedulesAsync("abc");
-
-            Assert.False(response.Success);
-            Assert.Contains("进程 Id", response.Message, StringComparison.Ordinal);
+            PipeResponse bad = await service.RunClearAllSchedulesAsync("abc");
+            Assert.False(bad.Success);
+            Assert.Contains("进程 Id", bad.Message, StringComparison.Ordinal);
         }
 
         // ==================== 调度规则增删 ====================
