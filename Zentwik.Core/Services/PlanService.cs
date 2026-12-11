@@ -53,6 +53,13 @@ namespace Zentwik.Core.Services
         /// <summary>FMax（MHz），0 = 不碰。仅 <see cref="PlanKind.Tuning"/> 使用。</summary>
         public uint FMaxMHz { get; set; }
 
+        /// <summary>
+        /// 功耗墙（RSMU DPTC），null 或全空 = 不碰。仅 <see cref="PlanKind.Tuning"/> 使用。
+        /// 与 CO / FMax 同一条路：开机由 <see cref="TuningApplyService"/> 重新下发，
+        /// 因为固件重启会把 DPTC 复位。
+        /// </summary>
+        public PowerLimitRequest? PowerLimit { get; set; }
+
         /// <summary>绑核规则快照。仅 <see cref="PlanKind.Scheduling"/> 使用。</summary>
         public List<ScheduleRule> ScheduleRules { get; set; } = new();
 
@@ -339,6 +346,7 @@ namespace Zentwik.Core.Services
                     Name = "默认",
                     CurveOptimizer = (int[])tuning.CurveOptimizer.Clone(),
                     FMaxMHz = tuning.FMaxMHz,
+                    PowerLimit = ClonePowerLimit(tuning.PowerLimit),
                 });
             }
 
@@ -588,7 +596,8 @@ namespace Zentwik.Core.Services
                     {
                         CurveOptimizer = (int[])entry.CurveOptimizer.Clone(),
                         FMaxMHz = entry.FMaxMHz,
-                        FMaxBaselineMHz = _tuning.Profile.FMaxBaselineMHz
+                        FMaxBaselineMHz = _tuning.Profile.FMaxBaselineMHz,
+                        PowerLimit = ClonePowerLimit(entry.PowerLimit)
                     });
 
                     TuningApplyOutcome? outcome = _tuningApply.ApplyFromStore(ignoreStartupGate);
@@ -685,6 +694,7 @@ namespace Zentwik.Core.Services
                         Name = name,
                         CurveOptimizer = (int[])tuning.CurveOptimizer.Clone(),
                         FMaxMHz = tuning.FMaxMHz,
+                        PowerLimit = ClonePowerLimit(tuning.PowerLimit),
                     };
                 }
 
@@ -724,9 +734,19 @@ namespace Zentwik.Core.Services
             }
         }
 
+        /// <summary>功耗墙快照拷贝：方案里存的必须与页面上那份是两个对象。</summary>
+        private static PowerLimitRequest? ClonePowerLimit(PowerLimitRequest? source) => source is null
+            ? null
+            : new PowerLimitRequest
+            {
+                FastWatts = source.FastWatts,
+                SlowWatts = source.SlowWatts,
+                TdcAmps = source.TdcAmps,
+                EdcAmps = source.EdcAmps,
+            };
+
         /// <summary>规则浅拷贝：方案里的规则必须与当前规则集是两批对象。</summary>
-        private static ScheduleRule Clone(ScheduleRule rule) => new()
-        {
+        private static ScheduleRule Clone(ScheduleRule rule) => new()        {
             Id = rule.Id,
             Name = rule.Name,
             Target = rule.Target,

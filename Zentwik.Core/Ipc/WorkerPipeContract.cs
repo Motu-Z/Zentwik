@@ -34,9 +34,10 @@ namespace Zentwik.Core.Ipc
         /// 21 AMD 功耗限制：query-power-limit / apply-power-limit。
         /// 22 移除功耗限制（AMD 与 Intel）：删 query-power-limit / apply-power-limit。
         /// 23 能力查询：query-capabilities；query-smu-status 增 elevated。
+        /// 24 功耗限制改走 RSMU DPTC 重新加入：query-power-limit / apply-power-limit。
         /// 两端一律调用 <see cref="ValidateVersion"/>，不得自行比较整数。
         /// </summary>
-        public const int ProtocolVersion = 23;
+        public const int ProtocolVersion = 24;
 
         /// <summary>
         /// 版本不一致时返回给对端的固定文案。用户看到的第一句话，不随上下文变化。
@@ -196,6 +197,27 @@ namespace Zentwik.Core.Ipc
         /// 回读不一致算失败，原因写进 <c>Message</c>。
         /// </summary>
         public const string CommandApplyIntelTuning = "apply-intel-tuning";
+
+        /// <summary>
+        /// 读当前生效的功耗上限（只读，不写 SMU）。
+        ///
+        /// 参数：无（<c>Payload</c> 忽略）。
+        /// 返回：<c>Payload</c> = JSON <see cref="PowerLimitSnapshot"/>。
+        /// <c>Success</c> 表达查询本身，不表达硬件可用性 —— 读不到时快照里
+        /// <c>supported = false</c> 且带 <c>error</c>，与「查到但没有上限」是两件事。
+        /// </summary>
+        public const string CommandQueryPowerLimit = "query-power-limit";
+
+        /// <summary>
+        /// 写功耗墙（RSMU DPTC：FAST / SLOW / TDC / EDC）。
+        ///
+        /// 参数：<c>Payload</c> = JSON <see cref="PowerLimitRequest"/>，为 null 的字段不动。
+        /// 返回：<c>Payload</c> = JSON <see cref="PowerLimitResult"/>，逐项状态 +
+        /// 写后回读快照。<c>Success = false</c> 时 <c>Message</c> 给出原因。
+        ///
+        /// 值只在本会话有效：固件重启后复位，不能对外宣称「重启后仍生效」。
+        /// </summary>
+        public const string CommandApplyPowerLimit = "apply-power-limit";
 
 
         /// <summary>

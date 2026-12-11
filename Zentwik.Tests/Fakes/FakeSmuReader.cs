@@ -32,6 +32,10 @@ namespace Zentwik.Tests.Fakes
 
         public SmuFMaxResult WriteFMax(uint mhz) => new() { AllSucceeded = true };
 
+        public PowerLimitSnapshot ReadPowerLimits() => new() { Supported = Available };
+
+        public PowerLimitResult ApplyPowerLimits(PowerLimitRequest request) => new();
+
         public bool WaitForAvailability(int maxSeconds = 60, CancellationToken token = default) => Available;
 
         public void Dispose()

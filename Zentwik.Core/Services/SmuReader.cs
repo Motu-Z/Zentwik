@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -378,7 +378,7 @@ namespace Zentwik.Core.Services
                 uint coreMask = 0;
                 try
                 {
-                    coreMask = session.MakeCoreMask(core, ccd, ccx);
+                    coreMask = session.MakeCoreAddress(core, ccd, ccx);
                     accepted = session.SetMargin(core, ccd, ccx, value);
                 }
                 catch (Exception ex)
@@ -480,10 +480,193 @@ namespace Zentwik.Core.Services
             return result;
         }
 
+        // ==================== 功耗墙 ====================
+
+        /// <summary>读当前生效的功耗上限（PM 表）与厂商熔断值。</summary>
+        public PowerLimitSnapshot ReadPowerLimits()
+        {
+            PowerLimitSnapshot snapshot = new();
+
+            if (_session is null || !IsAvailable)
+            {
+                snapshot.Error = LastError ?? "SMU 未初始化";
+                return snapshot;
+            }
+
+            if (!_session.SupportsPowerLimits)
+            {
+                snapshot.Error = "该平台的功耗墙命令位于 MP1 邮箱，本通道无法送达";
+                return snapshot;
+            }
+
+            try
+            {
+                SmuSession session = _session;
+                lock (_syncRoot)
+                {
+                    if (!session.TryReadPowerTable(forceTransfer: false, out PowerTableValues values, out string? error))
+                    {
+                        snapshot.Error = error;
+                        return snapshot;
+                    }
+
+                    snapshot = BuildSnapshot(session, values);
+                }
+            }
+            catch (Exception ex)
+            {
+                snapshot.Error = ex.Message;
+                _log.Error($"读取功耗墙异常：{ex}");
+            }
+
+            return snapshot;
+        }
+
+        /// <summary>先读基线再写，写完强制重传 PM 表回读；FAST / SLOW 可核对，TDC / EDC 只能算「已接受」。</summary>
+        public PowerLimitResult ApplyPowerLimits(PowerLimitRequest request)
+        {
+            PowerLimitResult result = new();
+
+            if (_session is null || !IsAvailable)
+            {
+                result.Fatal = LastError ?? "SMU 未初始化";
+                return result;
+            }
+
+            if (!_session.SupportsPowerLimits)
+            {
+                result.Fatal = "该平台的功耗墙命令位于 MP1 邮箱，本通道无法送达";
+                return result;
+            }
+
+            if (PowerLimits.Validate(request) is { } invalid)
+            {
+                result.Fatal = invalid;
+                return result;
+            }
+
+            try
+            {
+                SmuSession session = _session;
+                lock (_syncRoot)
+                {
+                    // 没有写前基线就不写：写完无法判断是「没落地」还是「本来就这个值」。
+                    if (!session.TryReadPowerTable(forceTransfer: false, out PowerTableValues before, out string? error))
+                    {
+                        result.Fatal = $"写前读功耗表失败：{error}";
+                        return result;
+                    }
+
+                    if (request.FastWatts is int fast)
+                        WriteOne(session, PowerLimitKind.Fast, "fast", "短时功耗", fast, result);
+
+                    if (request.SlowWatts is int slow)
+                        WriteOne(session, PowerLimitKind.Slow, "slow", "长时功耗", slow, result);
+
+                    if (request.TdcAmps is int tdc)
+                        WriteOne(session, PowerLimitKind.Tdc, "tdc", "持续电流", tdc, result);
+
+                    if (request.EdcAmps is int edc)
+                        WriteOne(session, PowerLimitKind.Edc, "edc", "峰值电流", edc, result);
+
+                    if (!session.TryReadPowerTable(forceTransfer: true, out PowerTableValues after, out string? readError))
+                    {
+                        _log.Warn($"写后读功耗表失败，无法核对：{readError}");
+                        return result;
+                    }
+
+                    Verify(result, before, after);
+                    result.Snapshot = BuildSnapshot(session, after);
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Fatal = ex.Message;
+                _log.Error($"写入功耗墙异常：{ex}");
+            }
+
+            return result;
+        }
+
+        private void WriteOne(
+            SmuSession session,
+            PowerLimitKind kind,
+            string key,
+            string label,
+            int value,
+            PowerLimitResult result)
+        {
+            bool accepted = session.TrySetPowerLimit(kind, PowerLimits.ToWire(value), out string? error);
+
+            result.Items.Add(new PowerLimitItem
+            {
+                Item = key,
+                Requested = value,
+                State = accepted ? PowerLimitState.Accepted : PowerLimitState.Rejected,
+                Detail = accepted ? $"{label}命令已接受" : $"{label}写入失败：{error}",
+            });
+
+            _log.Info($"功耗墙 {key}：请求 {value}，SMU 接受 {accepted}");
+        }
+
+        /// <summary>把 FAST / SLOW 的回读结果落到对应的项上；TDC / EDC 保持「已接受」。</summary>
+        private static void Verify(PowerLimitResult result, PowerTableValues before, PowerTableValues after)
+        {
+            foreach (PowerLimitItem item in result.Items)
+            {
+                if (item.State == PowerLimitState.Rejected)
+                    continue;
+
+                int? actual;
+                int? previous;
+
+                switch (item.Item)
+                {
+                    case "fast":
+                        actual = after.FastWatts;
+                        previous = before.FastWatts;
+                        break;
+                    case "slow":
+                        actual = after.SlowWatts;
+                        previous = before.SlowWatts;
+                        break;
+                    default:
+                        item.Detail = $"{item.Detail}，该项没有回读通道";
+                        continue;
+                }
+
+                item.Actual = actual;
+                item.State = PowerLimits.Classify(item.Requested, actual, previous);
+
+                item.Detail = item.State switch
+                {
+                    PowerLimitState.Applied => "回读一致",
+                    PowerLimitState.Diverged => $"回读 {actual}，固件按自身比例折算",
+                    PowerLimitState.Rejected => "回读与写前相同，值没有落地",
+                    _ => "回读不到，无法确认",
+                };
+            }
+        }
+
+        private static PowerLimitSnapshot BuildSnapshot(SmuSession session, PowerTableValues values) => new()
+        {
+            Supported = true,
+            StapmWatts = values.StapmWatts,
+            FastWatts = values.FastWatts,
+            SlowWatts = values.SlowWatts,
+            FusedFastWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Fast)),
+            FusedSlowWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Slow)),
+            FusedTdcAmps = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Tdc)),
+        };
+
+        /// <summary>熔断值按 mW / mA 回，换算成 W / A；不足一个整单位视为没读到。</summary>
+        private static int? ToUserUnit(int? raw)
+            => raw is int value && value >= PowerLimits.WireScale ? value / PowerLimits.WireScale : null;
+
         /// <summary>
         /// 把「线性核序号」拆成库要求的 (core, ccd, ccx) 三元组。
         ///
-        /// 掩码编码必须交给库的 MakeCoreMask —— 它按 SMU 型号区分 APU / 桌面 /
+        /// 核地址编码必须交给库的 MakeCoreAddress —— 它按 SMU 型号区分 APU / 桌面 /
         /// EPYC 的分支，自己按「标准公式」手搓会漏掉这些分支，导致 SMU 直接拒收。
         ///
         /// ccx 取 0：Zen 3 之后消费级平台是 CCD 内含单个 CCX，

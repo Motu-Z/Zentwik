@@ -16,9 +16,10 @@ namespace Zentwik.Core.Services
 
         public bool CurveOptimizerApplied { get; set; }
         public bool FMaxApplied { get; set; }
+        public bool PowerLimitApplied { get; set; }
 
         /// <summary>执行了写入且没有任何失败项。</summary>
-        public bool AnythingApplied => CurveOptimizerApplied || FMaxApplied;
+        public bool AnythingApplied => CurveOptimizerApplied || FMaxApplied || PowerLimitApplied;
 
         public bool Success => !Skipped && Errors.Count == 0 && AnythingApplied;
 
@@ -89,9 +90,11 @@ namespace Zentwik.Core.Services
             TuningProfile profile = _tuning.Profile;
             int[] margins = profile.CurveOptimizer ?? Array.Empty<int>();
             uint fMax = profile.FMaxMHz;
+            PowerLimitRequest? powerLimit = profile.PowerLimit;
 
             bool hasCo = margins.Length > 0 && margins.Any(v => v != int.MinValue);
             bool hasFMax = fMax > 0;
+            bool hasPowerLimit = powerLimit is { IsEmpty: false };
 
             // 平台不匹配不是失败，也不是「没配置」；单独给出原因，避免日志把 Intel 机器报成写入失败。
             if (_smu.Status == TuningChannelStatus.NotSupported)
@@ -102,11 +105,11 @@ namespace Zentwik.Core.Services
             if (!ignoreStartupGate && !_settings.Settings.ApplyTuningOnStartup)
                 return Skip("「启动时自动应用调校」已关闭，本次未写入 SMU");
 
-            if (!hasCo && !hasFMax)
+            if (!hasCo && !hasFMax && !hasPowerLimit)
                 return Skip("没有已保存的调校，本次未写入 SMU");
 
             TuningApplyOutcome outcome = new();
-            Write(margins, fMax, hasCo, hasFMax, outcome);
+            Write(margins, fMax, powerLimit, hasCo, hasFMax, hasPowerLimit, outcome);
             return Record(outcome);
         }
 
@@ -120,12 +123,14 @@ namespace Zentwik.Core.Services
             return outcome;
         }
 
-        /// <summary>执行 SMU 写入（CO / FMax）。失败明细写进 outcome，不向外抛。</summary>
+        /// <summary>执行 SMU 写入（CO / FMax / 功耗墙）。失败明细写进 outcome，不向外抛。</summary>
         private void Write(
             int[] margins,
             uint fMax,
+            PowerLimitRequest? powerLimit,
             bool hasCo,
             bool hasFMax,
+            bool hasPowerLimit,
             TuningApplyOutcome outcome)
         {
             // WaitForAvailability(60) 只返回可用性布尔：驱动未就绪就跳过写入。
@@ -232,6 +237,47 @@ namespace Zentwik.Core.Services
                 {
                     outcome.Errors.Add($"FMax 写入异常：{ex.Message}");
                     _log.Error($"启动应用调校：FMax 写入异常：{ex.Message}");
+                }
+            }
+
+            // ---------- 功耗墙 ----------
+            // DPTC 是会话级：固件重启就复位，所以每次开机都得重新下发一次，
+            // 与 CO / FMax 一样靠这里「再来一遍」。
+            if (hasPowerLimit)
+            {
+                try
+                {
+                    PowerLimitResult limits = reader.ApplyPowerLimits(powerLimit!);
+
+                    if (limits.Fatal is not null)
+                    {
+                        outcome.Errors.Add($"功耗墙写入失败：{limits.Fatal}");
+                        _log.Error($"启动应用调校：功耗墙写入失败：{limits.Fatal}");
+                    }
+                    else
+                    {
+                        // 只有「没落地」算失败：固件折算过的项值确实变了，不能报失败。
+                        List<string> rejected = limits.Items
+                            .Where(i => i.State == PowerLimitState.Rejected)
+                            .Select(i => i.Detail ?? i.Item)
+                            .ToList();
+
+                        if (rejected.Count > 0)
+                        {
+                            outcome.Errors.Add($"功耗墙：{string.Join("，", rejected)}");
+                            _log.Error($"启动应用调校：功耗墙未完全落地（{string.Join("，", rejected)}）");
+                        }
+                        else
+                        {
+                            outcome.PowerLimitApplied = true;
+                            _log.Info($"启动应用调校：功耗墙 {limits.Items.Count} 项写入");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    outcome.Errors.Add($"功耗墙写入异常：{ex.Message}");
+                    _log.Error($"启动应用调校：功耗墙写入异常：{ex.Message}");
                 }
             }
 

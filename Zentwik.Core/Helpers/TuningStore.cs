@@ -23,6 +23,12 @@ namespace Zentwik.Core.Helpers
         /// </summary>
         public uint FMaxBaselineMHz { get; set; }
 
+        /// <summary>
+        /// 功耗墙（RSMU DPTC）。null 或全空 = 不碰。
+        /// 和 CO / FMax 一样是会话级：固件重启就复位，靠开机重新下发才「还在」。
+        /// </summary>
+        public PowerLimitRequest? PowerLimit { get; set; }
+
         /// <summary>最近一次成功应用的时间（本地时间，ISO8601）。</summary>
         public string? AppliedAt { get; set; }
     }
@@ -90,7 +96,10 @@ namespace Zentwik.Core.Helpers
             {
                 CurveOptimizer = Array.Empty<int>(),
                 FMaxMHz = baseline,
-                FMaxBaselineMHz = baseline
+                FMaxBaselineMHz = baseline,
+
+                // 功耗墙归 null：重置后不写 DPTC，让固件用它自己的上限。
+                PowerLimit = null
             });
 
             if (baseline == 0)

@@ -18,9 +18,10 @@ namespace Zentwik.Tests
             // 21：AMD 功耗限制新增 query-power-limit / apply-power-limit。
             // 22：移除功耗限制（AMD 与 Intel），删上述两条命令。
             // 23：新增 query-capabilities；query-smu-status 增加 elevated。
+            // 24：功耗限制改走 RSMU DPTC 重新加入，命令名沿用 21 的那两条。
             // 这里写死字面量是有意的 —— 改版本号必须同时改这条断言，
             // 否则「顺手把版本号往上加」这种改动没人会注意到。
-            Assert.Equal(23, WorkerPipeContract.ProtocolVersion);
+            Assert.Equal(24, WorkerPipeContract.ProtocolVersion);
             Assert.False(string.IsNullOrWhiteSpace(WorkerPipeContract.PipeName));
             Assert.StartsWith(@"Global\", WorkerPipeContract.WorkerMutexName);
         }

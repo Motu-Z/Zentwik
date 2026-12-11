@@ -34,10 +34,19 @@ public sealed partial class TuningNumericField : ObservableObject
 
     public string Label { get; }
 
-    public string Hint { get; }
+    /// <summary>字段下方的说明行。功耗墙用它显示回读值，所以要在运行期改。</summary>
+    [ObservableProperty]
+    private string _hint;
+
     public string Unit { get; }
-    public int Minimum { get; }
-    public int Maximum { get; }
+
+    /// <summary>上下限可改：功耗墙的上限取自厂商熔断值，读完硬件才知道。</summary>
+    [ObservableProperty]
+    private int _minimum;
+
+    [ObservableProperty]
+    private int _maximum;
+
     public int Step { get; }
 
     [ObservableProperty]

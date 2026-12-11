@@ -7,6 +7,8 @@ internal sealed class SmuChannel(PawnIoDevice device)
 {
     private const string IoctlSendCommand = "ioctl_send_smu_command";
     private const string IoctlGetVersion = "ioctl_get_smu_version";
+    private const string IoctlResolvePmTable = "ioctl_resolve_pm_table";
+    private const string IoctlReadPmTable = "ioctl_read_pm_table";
     private const int MaxArgs = 6;
 
     public bool TryGetVersion(out uint version)
@@ -17,6 +19,34 @@ internal sealed class SmuChannel(PawnIoDevice device)
             return false;
 
         version = (uint)output[0];
+        return true;
+    }
+
+    /// <summary>解析 PM 表在 DRAM 中的位置；只需成功一次。</summary>
+    public bool TryResolvePmTable(out uint version, out ulong baseAddress, out int hr)
+    {
+        version = 0;
+        baseAddress = 0;
+
+        long[] output = new long[2];
+        hr = device.Execute(IoctlResolvePmTable, [], output, out int written);
+        if (hr != 0 || written < 2)
+            return false;
+
+        version = (uint)output[0];
+        baseAddress = (ulong)output[1];
+        return baseAddress != 0;
+    }
+
+    /// <summary>读 PM 表前若干项。每项 8 字节，装两个 float（低 32 位在前）。</summary>
+    public bool TryReadPmTable(Span<long> output, out int hr)
+    {
+        long[] buffer = new long[output.Length];
+        hr = device.Execute(IoctlReadPmTable, [], buffer, out int written);
+        if (hr != 0 || written < output.Length)
+            return false;
+
+        buffer.AsSpan(0, output.Length).CopyTo(output);
         return true;
     }
 

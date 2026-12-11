@@ -33,6 +33,10 @@ namespace Zentwik.Core.Services
 
         public SmuFMaxResult WriteFMax(uint mhz) => new() { Fatal = LastError, Requested = mhz };
 
+        public PowerLimitSnapshot ReadPowerLimits() => new() { Error = LastError };
+
+        public PowerLimitResult ApplyPowerLimits(PowerLimitRequest request) => new() { Fatal = LastError };
+
         public void Dispose()
         {
         }

@@ -459,6 +459,7 @@ public sealed class PlanScope : ViewModelBase
             item.IsActive = entry.IsActive;
             item.CoreMargins = entry.CoreMargins ?? Array.Empty<int>();
             item.FMaxMHz = entry.FMaxMHz;
+            item.PowerLimit = entry.PowerLimit;
             item.RuleCount = entry.RuleCount;
             item.RuleDigest = entry.RuleDigest ?? string.Empty;
             item.PowerSchemeGuid = entry.PowerSchemeGuid;
@@ -504,7 +505,11 @@ public sealed class PlanScope : ViewModelBase
                 int min = usable.Min();
                 int max = usable.Max();
                 string co = min == max ? $"{min}" : $"{min}~{max}";
-                return $"{usable.Length} 核 · CO {co} · {fMax}";
+
+                // 功耗墙有值才写进摘要：多数方案只调 CO，多这一段只会让行更挤。
+                string power = DescribePowerLimit(item.PowerLimit);
+
+                return $"{usable.Length} 核 · CO {co} · {fMax}{power}";
             }
 
             case PlanKind.Scheduling:
@@ -524,9 +529,32 @@ public sealed class PlanScope : ViewModelBase
         }
     }
 
-    /// <summary>只数 AC 那五项：界面摘要表达的是「这套策略调了几项」，DC 不重复计。</summary>
-    private static int CountPowerValues(ApplyPowerPolicyPayload? policy)
+    /// <summary>功耗墙摘要：没设过就是空串，免得每份方案的行尾都拖一串「未设置」。</summary>
+    private static string DescribePowerLimit(PowerLimitRequest? limit)
     {
+        if (limit is null || limit.IsEmpty)
+            return string.Empty;
+
+        List<string> parts = new();
+
+        if (limit.SlowWatts is int slow && limit.FastWatts is int fast)
+            parts.Add($"功耗 {slow}/{fast} W");
+        else if (limit.SlowWatts is int onlySlow)
+            parts.Add($"长时 {onlySlow} W");
+        else if (limit.FastWatts is int onlyFast)
+            parts.Add($"短时 {onlyFast} W");
+
+        if (limit.TdcAmps is int tdc)
+            parts.Add($"TDC {tdc} A");
+
+        if (limit.EdcAmps is int edc)
+            parts.Add($"EDC {edc} A");
+
+        return $" · {string.Join(" · ", parts)}";
+    }
+
+    /// <summary>只数 AC 那五项：界面摘要表达的是「这套策略调了几项」，DC 不重复计。</summary>
+    private static int CountPowerValues(ApplyPowerPolicyPayload? policy)    {
         if (policy is null)
             return 0;
 
@@ -947,7 +975,8 @@ public sealed class PlanScope : ViewModelBase
         uint? fMaxMHz = null,
         string? powerSchemeGuid = null,
         string? name = null,
-        ApplyPowerPolicyPayload? powerPolicy = null)
+        ApplyPowerPolicyPayload? powerPolicy = null,
+        PowerLimitRequest? powerLimit = null)
     {
         if (PlanHub.SuppressWorkerInit)
             return Current;
@@ -966,7 +995,8 @@ public sealed class PlanScope : ViewModelBase
                     coreMargins,
                     fMaxMHz,
                     powerSchemeGuid,
-                    powerPolicy)
+                    powerPolicy,
+                    powerLimit)
                 .ConfigureAwait(true);
 
             if (!outcome.Success)
@@ -991,13 +1021,14 @@ public sealed class PlanScope : ViewModelBase
     }
 
     /// <summary>把刚下发的调校值写回内存里的那一份，免得切走再切回来看到旧值。</summary>
-    public void RememberTuning(int[] margins, uint fMaxMHz)
+    public void RememberTuning(int[] margins, uint fMaxMHz, PowerLimitRequest? powerLimit = null)
     {
         if (Current is null)
             return;
 
         Current.CoreMargins = margins;
         Current.FMaxMHz = fMaxMHz;
+        Current.PowerLimit = powerLimit;
 
         // 摘要读的就是这两个字段，不刷新会一直显示旧的核数与区间。
         Current.Summary = DescribePlan(Kind, Current);
@@ -1123,6 +1154,9 @@ public sealed class PlanItem : ViewModelBase
 
     /// <summary>这份方案存的 FMax；0 = 不碰 FMax。</summary>
     public uint FMaxMHz { get; set; }
+
+    /// <summary>这份方案存的功耗墙；null 或全空 = 不碰 DPTC。</summary>
+    public PowerLimitRequest? PowerLimit { get; set; }
 
     /// <summary>调度方案的规则条数。</summary>
     public int RuleCount { get; set; }

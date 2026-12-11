@@ -625,6 +625,23 @@
                                         </Grid>
                                     </StackPanel>
                                 </Border>
+
+                                <Border Style="{StaticResource SectionHeaderStyle}" Margin="0,28,0,0">
+                                    <TextBlock Text="POWER LIMIT / 功耗墙"
+                                               Style="{StaticResource SectionTitleStyle}" />
+                                </Border>
+
+                                <TextBlock Text="随方案保存，开机与「应用」时重新下发；0 表示不改"
+                                           Style="{StaticResource HintStyle}"
+                                           Margin="0,14,0,0" />
+
+                                <ItemsControl ItemsSource="{Binding PowerLimitFields}"
+                                              Margin="0,14,0,0"
+                                              ItemTemplate="{StaticResource TuningFieldTemplate}" />
+
+                                <TextBlock Text="{Binding PowerLimitStatus}"
+                                           Style="{StaticResource HintStyle}"
+                                           Margin="0,0,0,4" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>

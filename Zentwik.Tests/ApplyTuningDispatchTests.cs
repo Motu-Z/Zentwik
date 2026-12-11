@@ -723,8 +723,13 @@ namespace Zentwik.Tests
             Assert.Equal(0xFF0000UL, saved.TargetMask);
         }
 
-        [Fact]
-        public async Task SaveScheduleRule_GroupIndexOutOfRange_Fails()
+        [Theory]
+        [InlineData("ccd", "2", "", null)]
+        [InlineData("mask", "不存在的Id", "", "掩码不存在")]
+        [InlineData("ccx", "0", "", "targetType")]
+        [InlineData("ccd", "0", "RealTime", "优先级")]
+        public async Task SaveScheduleRule_InvalidPayload_Fails(
+            string type, string value, string priority, string? expected)
         {
             FakeCpuSetScheduler cpuSets = new(logicalProcessorCount: 32, ccdCount: 2);
 
@@ -734,10 +739,13 @@ namespace Zentwik.Tests
                 new FakeProcessWatcher(), new FakeSchedulingStore(), cpuSets: cpuSets);
 
             PipeResponse response = await service.RunSaveScheduleRuleAsync(
-                SaveRulePayload("game.exe", "ccd", "2"),
+                SaveRulePayload("cs2.exe", type, value, priority),
                 CancellationToken.None);
 
             Assert.False(response.Success);
+
+            if (expected is not null)
+                Assert.Contains(expected, response.Message, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -770,36 +778,6 @@ namespace Zentwik.Tests
             Assert.Equal("纯大核", saved.MaskName);
         }
 
-        [Fact]
-        public async Task SaveScheduleRule_UnknownMask_Fails()
-        {
-            PipeServerService service = BuildServer(
-                NewApplyService(), new StubSmuReader(true), new FakeTuningStore(),
-                BuildPlans(new FakeTuningStore(), NewApplyService()));
-
-            PipeResponse response = await service.RunSaveScheduleRuleAsync(
-                SaveRulePayload("cs2.exe", "mask", "不存在的Id"),
-                CancellationToken.None);
-
-            Assert.False(response.Success);
-            Assert.Contains("掩码不存在", response.Message, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public async Task SaveScheduleRule_UnknownTargetType_Fails()
-        {
-            PipeServerService service = BuildServer(
-                NewApplyService(), new StubSmuReader(true), new FakeTuningStore(),
-                BuildPlans(new FakeTuningStore(), NewApplyService()));
-
-            PipeResponse response = await service.RunSaveScheduleRuleAsync(
-                SaveRulePayload("cs2.exe", "ccx", "0"),
-                CancellationToken.None);
-
-            Assert.False(response.Success);
-            Assert.Contains("targetType", response.Message, StringComparison.Ordinal);
-        }
-
         /// <summary>
         /// 优先级必须归一化成 ProcessPriority 的英文常量再落盘：
         /// ClassOf 是大小写敏感的 switch，存 "high" 会让规则在下发时静默失效。
@@ -824,21 +802,6 @@ namespace Zentwik.Tests
             Assert.Equal(ProcessPriority.AboveNormal, saved.Priority);
             Assert.Equal(SchedulingTarget.TargetMask, saved.Target);
             Assert.NotEqual(0UL, saved.TargetMask);
-        }
-
-        [Fact]
-        public async Task SaveScheduleRule_UnknownPriority_Fails()
-        {
-            PipeServerService service = BuildServer(
-                NewApplyService(), new StubSmuReader(true), new FakeTuningStore(),
-                BuildPlans(new FakeTuningStore(), NewApplyService()));
-
-            PipeResponse response = await service.RunSaveScheduleRuleAsync(
-                SaveRulePayload("cs2.exe", "ccd", "0", "RealTime"),
-                CancellationToken.None);
-
-            Assert.False(response.Success);
-            Assert.Contains("优先级", response.Message, StringComparison.Ordinal);
         }
 
         /// <summary>同名规则是覆盖而不是追加：进程名就是规则的键。</summary>
@@ -1089,33 +1052,21 @@ namespace Zentwik.Tests
             Assert.False(updated.Enabled);
         }
 
-        /// <summary>指向不存在方案的规则会让命中时静默什么都不做，必须在写入前拦住。</summary>
-        [Fact]
-        public async Task SaveScenarioRule_UnknownProfile_Fails()
+        [Theory]
+        [InlineData("game.exe", "不存在", "方案不存在")]
+        [InlineData("  ", "p1", "argument")]
+        public async Task SaveScenarioRule_InvalidPayload_Fails(
+            string argument, string profileId, string expected)
         {
             (PipeServerService server, ScenarioService scenarios, _) = BuildScenarioServer();
 
             PipeResponse response = await server.RunSaveScenarioRuleAsync(
-                ScenarioPayload(string.Empty, ScenarioTrigger.ProcessRunning, "game.exe", "不存在"),
+                ScenarioPayload(string.Empty, ScenarioTrigger.ProcessRunning, argument, profileId),
                 CancellationToken.None);
 
             Assert.False(response.Success);
-            Assert.Contains("方案不存在", response.Message, StringComparison.Ordinal);
+            Assert.Contains(expected, response.Message, StringComparison.Ordinal);
             Assert.Empty(scenarios.Rules);
-        }
-
-        /// <summary>进程类触发没有进程名 = 一条永远不可能命中的规则。</summary>
-        [Fact]
-        public async Task SaveScenarioRule_ProcessTriggerWithoutArgument_Fails()
-        {
-            (PipeServerService server, _, _) = BuildScenarioServer();
-
-            PipeResponse response = await server.RunSaveScenarioRuleAsync(
-                ScenarioPayload(string.Empty, ScenarioTrigger.ProcessRunning, "  ", "p1"),
-                CancellationToken.None);
-
-            Assert.False(response.Success);
-            Assert.Contains("argument", response.Message, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -1344,6 +1295,10 @@ namespace Zentwik.Tests
             public SmuWriteResult WriteCurveOptimizer(IReadOnlyList<int> margins) => new() { AllSucceeded = true };
 
             public SmuFMaxResult WriteFMax(uint mhz) => new() { AllSucceeded = true, Requested = mhz, ReadBack = mhz };
+
+            public PowerLimitSnapshot ReadPowerLimits() => new() { Supported = _available };
+
+            public PowerLimitResult ApplyPowerLimits(PowerLimitRequest request) => new();
 
             public bool WaitForAvailability(int maxSeconds = 60, CancellationToken token = default) => _available;
 

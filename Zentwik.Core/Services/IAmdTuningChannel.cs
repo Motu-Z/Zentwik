@@ -63,6 +63,12 @@ namespace Zentwik.Core.Services
 
         /// <summary>写入 FMax 上限（MHz）。</summary>
         SmuFMaxResult WriteFMax(uint mhz);
+
+        /// <summary>读当前生效的功耗上限（PM 表）与厂商熔断值。</summary>
+        PowerLimitSnapshot ReadPowerLimits();
+
+        /// <summary>写功耗墙；FAST / SLOW 写后回读核对，TDC / EDC 无回读通道。</summary>
+        PowerLimitResult ApplyPowerLimits(PowerLimitRequest request);
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Ipc
 {
@@ -73,6 +74,10 @@ namespace Zentwik.Core.Ipc
         /// <summary>FMax（MHz）。0 = 不碰。仅调校方案有值。</summary>
         [JsonPropertyName("fmaxMhz")]
         public uint FMaxMHz { get; set; }
+
+        /// <summary>功耗墙。null 或全空 = 这份方案不碰 DPTC。仅调校方案有值。</summary>
+        [JsonPropertyName("powerLimit")]
+        public PowerLimitRequest? PowerLimit { get; set; }
 
         /// <summary>规则条数。仅调度方案使用，界面靠它显示「N 条规则」。</summary>
         [JsonPropertyName("ruleCount")]
@@ -168,6 +173,12 @@ namespace Zentwik.Core.Ipc
         /// <summary>FMax（MHz）。仅调校方案使用。</summary>
         [JsonPropertyName("fmaxMhz")]
         public uint? FMaxMHz { get; set; }
+
+        /// <summary>
+        /// 功耗墙。仅调校方案使用；不传表示沿用原值，传了全空表示清掉这一块。
+        /// </summary>
+        [JsonPropertyName("powerLimit")]
+        public PowerLimitRequest? PowerLimit { get; set; }
 
         /// <summary>
         /// 可选的 Windows 电源方案 GUID。仅电源方案使用；

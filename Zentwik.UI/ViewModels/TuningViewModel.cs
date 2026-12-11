@@ -281,6 +281,9 @@ public partial class TuningViewModel : ObservableObject
 
     private int _baselineFMax;
 
+    /// <summary>功耗墙的基线，语义同 <see cref="_baselineMargins"/>。</summary>
+    private (int Fast, int Slow, int Tdc, int Edc) _baselinePowerLimit;
+
     /// <summary>构造函数已跑完。为 false 时任何赋值都不算改动。</summary>
     private bool _ready;
 
@@ -305,6 +308,8 @@ public partial class TuningViewModel : ObservableObject
         RebuildCoreGroups(seed.Length);
 
         SyncAllCoreText();
+
+        InitPowerLimits();
 
         _fMaxMHz = 4750;
         _fMaxText = _fMaxMHz.ToString(CultureInfo.InvariantCulture);
@@ -391,13 +396,15 @@ public partial class TuningViewModel : ObservableObject
         {
             int[] margins = Snapshot();
             uint fMax = (uint)Math.Max(0, FMaxMHz);
+            PowerLimitRequest powerLimit = BuildPowerLimitRequest();
 
             // 先存进方案再下发：应用读的是方案，保存失败要说清是哪一步出的问题。
             PlanItem? saved = await PlanHub.Tuning
                 .SaveAsync(
                     margins,
                     fMax,
-                    name: newPlanName ?? PlanHub.Tuning.Current?.Name)
+                    name: newPlanName ?? PlanHub.Tuning.Current?.Name,
+                    powerLimit: powerLimit)
                 .ConfigureAwait(true);
 
             if (saved is null)
@@ -421,7 +428,7 @@ public partial class TuningViewModel : ObservableObject
                 return;
             }
 
-            PlanHub.Tuning.RememberTuning(margins, fMax);
+            PlanHub.Tuning.RememberTuning(margins, fMax, powerLimit);
             AcceptCurrentAsBaseline();
             ToastService.Instance.Show($"已应用到「{saved.Name}」");
         }
@@ -450,18 +457,20 @@ public partial class TuningViewModel : ObservableObject
         {
             int[] margins = Snapshot();
             uint fMax = (uint)Math.Max(0, FMaxMHz);
+            PowerLimitRequest powerLimit = BuildPowerLimitRequest();
 
             PlanItem? saved = await PlanHub.Tuning
                 .SaveAsync(
                     margins,
                     fMax,
-                    name: PlanHub.Tuning.Current?.Name)
+                    name: PlanHub.Tuning.Current?.Name,
+                    powerLimit: powerLimit)
                 .ConfigureAwait(true);
 
             if (saved is null)
                 return;
 
-            PlanHub.Tuning.RememberTuning(margins, fMax);
+            PlanHub.Tuning.RememberTuning(margins, fMax, powerLimit);
             AcceptCurrentAsBaseline();
         }
         catch (Exception ex)
@@ -609,6 +618,9 @@ public partial class TuningViewModel : ObservableObject
 
             ApplySnapshot(snapshot.Value);
 
+            // 功耗墙不进方案，跟 CO / FMax 分开读：它反映的是硬件此刻的状态。
+            await LoadPowerLimitsAsync().ConfigureAwait(true);
+
             // 主动回读要显示硬件真值；初始化 / 切方案才叠上当前方案的编辑值。
             if (reloadPlan)
                 LoadProfileValues();
@@ -689,7 +701,10 @@ public partial class TuningViewModel : ObservableObject
 
         _loadedProfileId = item?.Id;
 
-        if (item is null || (item.CoreMargins.Length == 0 && item.FMaxMHz == 0))
+        bool hasPowerLimit = item?.PowerLimit is { IsEmpty: false };
+
+        if (item is null
+            || (item.CoreMargins.Length == 0 && item.FMaxMHz == 0 && !hasPowerLimit))
         {
             return false;
         }
@@ -706,6 +721,11 @@ public partial class TuningViewModel : ObservableObject
             if (item.FMaxMHz > 0)
             {
                 FMaxMHz = Math.Clamp((int)item.FMaxMHz, FMaxMinimum, FMaxMaximum);
+            }
+
+            if (hasPowerLimit)
+            {
+                ApplyPowerLimitFromPlan(item.PowerLimit!);
             }
 
             AcceptCurrentAsBaseline();
@@ -861,6 +881,7 @@ public partial class TuningViewModel : ObservableObject
     {
         _baselineMargins = Snapshot();
         _baselineFMax = FMaxMHz;
+        _baselinePowerLimit = PowerLimitValues();
 
         IsDirty = false;
 
@@ -876,6 +897,7 @@ public partial class TuningViewModel : ObservableObject
         }
 
         IsDirty = FMaxMHz != _baselineFMax
+            || PowerLimitValues() != _baselinePowerLimit
             || !Snapshot().SequenceEqual(_baselineMargins);
 
         // IsDirty 一直为 true 时不会触发 OnIsDirtyChanged，方案条就停在旧判定上。
@@ -989,7 +1011,7 @@ public partial class TuningViewModel : ObservableObject
                                    || now.Select((v, i) => (v, plan: item.CoreMargins[i]))
                                          .Any(t => t.plan != int.MinValue && t.plan != t.v));
 
-            differs = fMaxDiffers || coresDiffer;
+            differs = fMaxDiffers || coresDiffer || PowerLimitDiffers(item);
 
         }
 
