@@ -42,5 +42,32 @@ namespace Zentwik.Tests
             Assert.Equal(0, result.Ok);
             Assert.False(string.IsNullOrEmpty(result.Error));
         }
+
+        /// <summary>
+        /// 原值在改之前读、改之后写回，回读走 System.Diagnostics，与下发用的
+        /// SetPriorityClass 是两条不同的路：只断言返回值等于 1 是自证。
+        /// </summary>
+        [Fact]
+        public void Restore_PutsBackTheClassThatWasThereBefore()
+        {
+            int pid = Environment.ProcessId;
+            ProcessPriorityClass before = Process.GetCurrentProcess().PriorityClass;
+            string origin = ProcessPriority.ReadClass(pid);
+
+            Assert.False(string.IsNullOrEmpty(origin));
+
+            try
+            {
+                Assert.Equal(1, ProcessPriority.Apply(pid, ProcessPriority.EcoQoS).Ok);
+                Assert.Equal(ProcessPriorityClass.Idle, Process.GetCurrentProcess().PriorityClass);
+
+                Assert.Equal(1, ProcessPriority.Restore(pid, origin).Ok);
+                Assert.Equal(before, Process.GetCurrentProcess().PriorityClass);
+            }
+            finally
+            {
+                ProcessPriority.Restore(pid, origin);
+            }
+        }
     }
 }

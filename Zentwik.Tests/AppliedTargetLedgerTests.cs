@@ -36,9 +36,11 @@ namespace Zentwik.Tests
         {
             AppliedTargetLedger ledger = new();
             ledger.Note(100, Sample());
+            ledger.NoteOrigin(100, "Normal");
             ledger.Forget(100);
 
             Assert.False(ledger.Matches(100, Sample()));
+            Assert.Null(ledger.OriginOf(100));
             Assert.Equal(0, ledger.Count);
         }
 
@@ -48,11 +50,17 @@ namespace Zentwik.Tests
             AppliedTargetLedger ledger = new();
             ledger.Note(100, Sample());
             ledger.Note(200, Sample());
+            ledger.NoteOrigin(100, "Below Normal");
+            ledger.NoteOrigin(200, "Normal");
 
             ledger.PruneTo(new HashSet<int> { 200 });
 
             Assert.False(ledger.Matches(100, Sample()));
             Assert.True(ledger.Matches(200, Sample()));
+
+            // PID 会被回收：留着旧的原值，下一个复用该 PID 的进程会被写回别人的档位
+            Assert.Null(ledger.OriginOf(100));
+            Assert.Equal("Normal", ledger.OriginOf(200));
         }
 
         [Fact]
@@ -60,9 +68,22 @@ namespace Zentwik.Tests
         {
             AppliedTargetLedger ledger = new();
             ledger.Note(100, Sample());
+            ledger.NoteOrigin(100, "Normal");
             ledger.Clear();
 
             Assert.False(ledger.Matches(100, Sample()));
+            Assert.Null(ledger.OriginOf(100));
+        }
+
+        /// <summary>第一次读到的才是原值：后续下发不能把已被改过的档位当成原值记下来。</summary>
+        [Fact]
+        public void Origin_keeps_first_value()
+        {
+            AppliedTargetLedger ledger = new();
+            ledger.NoteOrigin(100, "Below Normal");
+            ledger.NoteOrigin(100, "High");
+
+            Assert.Equal("Below Normal", ledger.OriginOf(100));
         }
     }
 }

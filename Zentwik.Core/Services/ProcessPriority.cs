@@ -68,7 +68,12 @@ namespace Zentwik.Core.Services
         /// </summary>
         public static readonly string[] Options = { High, AboveNormal, Normal, BelowNormal, Low, EcoQoS };
 
-        /// <summary>档位常量 → 界面文案；数据层仍是英文常量。文案取 Windows 官方优先级类名。</summary>
+        /// <summary>
+        /// 档位常量 → 界面文案；数据层仍是英文常量。文案取 Windows 官方优先级类名。
+        ///
+        /// 空串不是档位，是「不管理优先级」——规则里不记这一项，进程保持系统默认。
+        /// 界面必须能表达这个状态，否则用户设过档位之后没有回到默认的入口。
+        /// </summary>
         public static string DisplayOf(string label) => label switch
         {
             High => "高",
@@ -78,7 +83,7 @@ namespace Zentwik.Core.Services
             Low => "空闲",
             EcoQoS => "效率模式",
             "RealTime" => "实时",
-            _ => string.IsNullOrEmpty(label) ? "—" : label,
+            _ => string.IsNullOrEmpty(label) ? "默认" : label,
         };
 
         private const uint PRIORITY_CLASS_IDLE = 0x00000040;
@@ -155,7 +160,7 @@ namespace Zentwik.Core.Services
 
             foreach (int pid in pids)
             {
-                (bool success, int code, string error) = ApplyOne(pid, cls, eco);
+                (bool success, int code, string error) = ApplyOne(pid, cls, eco, strictThrottle: false);
                 if (success)
                 {
                     ok++;
@@ -184,13 +189,64 @@ namespace Zentwik.Core.Services
             if (cls == 0)
                 return new PriorityApplyResult { Error = $"未知的优先级档位：{label}" };
 
-            (bool success, int code, string error) = ApplyOne(pid, cls, label == EcoQoS);
+            (bool success, int code, string error) = ApplyOne(pid, cls, label == EcoQoS, strictThrottle: false);
             return success
                 ? PriorityApplyResult.Ok1()
                 : PriorityApplyResult.Fail(code, error);
         }
 
-        private static (bool Ok, int Code, string Error) ApplyOne(int pid, uint cls, bool eco)
+        /// <summary>
+        /// 读进程当前的优先级类。认不出（实时、或本机没定义的值）或打不开时返回空串。
+        ///
+        /// 只有一个用途：在第一次下发之前把原值记下来。Windows 不暴露进程创建时的
+        /// 优先级类，改完再读就只能读到我们写进去的值，所以这一步必须在改之前做。
+        /// </summary>
+        public static string ReadClass(int pid)
+        {
+            IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (handle == IntPtr.Zero)
+                return string.Empty;
+
+            try
+            {
+                return LabelOf(GetPriorityClass(handle));
+            }
+            finally
+            {
+                CloseHandle(handle);
+            }
+        }
+
+        /// <summary>优先级类常量 → 档位标签。空串表示不在下拉表达范围内。</summary>
+        private static string LabelOf(uint cls) => cls switch
+        {
+            PRIORITY_CLASS_HIGH => High,
+            PRIORITY_CLASS_ABOVE_NORMAL => AboveNormal,
+            PRIORITY_CLASS_NORMAL => Normal,
+            PRIORITY_CLASS_BELOW_NORMAL => BelowNormal,
+            PRIORITY_CLASS_IDLE => Low,
+            _ => string.Empty,
+        };
+
+        /// <summary>
+        /// 把进程还回改动之前的档位。<paramref name="label"/> 由调用方在第一次下发前读好。
+        ///
+        /// 与 <see cref="Apply"/> 的差别在清效率模式：那里清位失败不报（不影响新档位），
+        /// 这里清位失败必须报 —— 优先级写着原档位、限速还挂着，用户看到的就是「恢复没生效」。
+        /// </summary>
+        public static PriorityApplyResult Restore(int pid, string label)
+        {
+            uint cls = ClassOf(label);
+            if (cls == 0)
+                return new PriorityApplyResult { Error = $"原始优先级不可用：{label}" };
+
+            (bool success, int code, string error) = ApplyOne(pid, cls, eco: false, strictThrottle: true);
+            return success
+                ? PriorityApplyResult.Ok1()
+                : PriorityApplyResult.Fail(code, error);
+        }
+
+        private static (bool Ok, int Code, string Error) ApplyOne(int pid, uint cls, bool eco, bool strictThrottle)
         {
             // 只有 SET_INFORMATION 时，OpenProcess 可能成功而 SetPriorityClass 报 5，
             // 原因是内核在判定「受保护进程」时需要查询权限（见类注释）。
@@ -210,8 +266,8 @@ namespace Zentwik.Core.Services
                     return (false, err, DescribeSetFailure(err));
                 }
 
-                // 效率模式必须显式写：置位失败算失败，清位失败不报错。
-                if (!SetThrottle(handle, eco) && eco)
+                // 效率模式必须显式写：置位失败算失败，清位失败只在「恢复默认」时算失败。
+                if (!SetThrottle(handle, eco) && (eco || strictThrottle))
                 {
                     int err = Marshal.GetLastWin32Error();
                     return (false, err, DescribeThrottleFailure(err));
@@ -279,6 +335,9 @@ namespace Zentwik.Core.Services
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static partial bool SetPriorityClass(IntPtr hProcess, uint priorityClass);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        private static partial uint GetPriorityClass(IntPtr hProcess);
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +11,7 @@ namespace Zentwik.Core.Services
     /// <summary>
     /// 进程调度后台监听：按 schedules.json 的规则给新出现的进程自动绑定。
     ///
-    /// 进程变化来自两帧 Toolhelp32 快照的差集（<see cref="NativeProcessList"/>），
+    /// 进程变化来自两帧全表进程快照的差集（<see cref="SystemProcessSnapshot"/>），
     /// 可见时 1 秒一轮、隐藏时 3 秒一轮。
     ///
     /// 早先订阅 WMI 的 <c>__InstanceCreationEvent</c>，那是轮询型事件 ——
@@ -133,6 +134,8 @@ namespace Zentwik.Core.Services
 
         /// <summary>复用的快照缓冲，避免每轮新建几百项。</summary>
         private readonly List<ProcessIdentity> _frame = new(512);
+
+        private readonly SystemProcessSnapshot _snapshot = new();
 
         /// <summary>本轮成功绑定 / 调整优先级的数量。逐条明细走 Debug，界面只看这一条汇总。</summary>
         private int _roundBound;
@@ -300,7 +303,7 @@ namespace Zentwik.Core.Services
             if (!_running)
                 return;
 
-            List<ProcessIdentity> frame = NativeProcessList.Capture(_frame);
+            List<ProcessIdentity> frame = _snapshot.Capture(_frame);
 
             // 快照失败时不能修剪：那会把全部 PID 当成已退出。
             if (frame.Count == 0)
@@ -493,7 +496,7 @@ namespace Zentwik.Core.Services
 
             try
             {
-                List<ProcessIdentity> frame = NativeProcessList.Capture(new List<ProcessIdentity>(512));
+                List<ProcessIdentity> frame = _snapshot.Capture(new List<ProcessIdentity>(512));
 
                 lock (_applyGate)
                 {
@@ -625,6 +628,8 @@ namespace Zentwik.Core.Services
         /// <summary>
         /// 解绑全部「本工具绑过」的进程，返回真正清掉 CPU Set 的数量。
         /// 只遍历已绑集合，不扫全系统 —— 碰用户别处绑的进程不是本工具的职责。
+        /// 本工具设过的优先级一并还回默认：解绑的语义是「停止干预这个进程」，
+        /// 留着旧档位等于只还了一半。
         /// </summary>
         public int ClearAllSchedules()
         {
@@ -635,6 +640,8 @@ namespace Zentwik.Core.Services
 
             foreach (int pid in all)
             {
+                string? origin = _applied.OriginOf(pid);
+
                 if (Unbind(pid, out string? error))
                 {
                     unbound++;
@@ -645,6 +652,9 @@ namespace Zentwik.Core.Services
                 }
 
                 _boundPids.Remove(pid);
+
+                if (origin is not null)
+                    RestorePriority(pid, null, origin);
             }
 
             return unbound;
@@ -653,6 +663,7 @@ namespace Zentwik.Core.Services
         /// <summary>解绑单个 PID。返回是否真的清掉了 CPU Set。</summary>
         public bool ClearSchedule(int pid)
         {
+            string? origin = _applied.OriginOf(pid);
             bool ok = Unbind(pid, out string? error);
 
             if (!ok && !string.IsNullOrEmpty(error))
@@ -660,6 +671,10 @@ namespace Zentwik.Core.Services
 
             _boundPids.Remove(pid);
             _scenario.Remove(pid);
+
+            if (origin is not null)
+                RestorePriority(pid, null, origin);
+
             return ok;
         }
 
@@ -866,6 +881,10 @@ namespace Zentwik.Core.Services
             if (_applied.Matches(pid, target))
                 return;
 
+            // 规则把优先级撤成「默认」时要真的还回去：只做到「不再下发」，
+            // 进程会一直停在旧档位上直到退出，用户看到的仍然是改动没生效。
+            string? origin = string.IsNullOrEmpty(rule.Priority) ? _applied.OriginOf(pid) : null;
+
             // 旧版 CCD 规则只在迁移还没跑过时走到这里
             CpuSetScheduleResult result = rule.IsLegacyCcd
                 ? _cpuSets.ScheduleToCcd(pid, rule.LegacyCcdIndex)
@@ -921,8 +940,13 @@ namespace Zentwik.Core.Services
 
             // 优先级跟规则一起下发：否则「cs2.exe → High」只对当前那批实例生效，
             // 关掉再开就还是 Normal。放在绑定之后 —— 绑都没绑上就别继续动手。
-            if (result.Success && !string.IsNullOrEmpty(rule.Priority))
-                ApplyPriority(pid, name, rule.Priority);
+            if (result.Success)
+            {
+                if (!string.IsNullOrEmpty(rule.Priority))
+                    ApplyPriority(pid, name, rule.Priority);
+                else if (origin is not null)
+                    RestorePriority(pid, name, origin);
+            }
         }
 
         /// <summary>
@@ -970,6 +994,12 @@ namespace Zentwik.Core.Services
         /// <summary>把单个进程设成指定优先级档位。后台路径只记日志，不弹 Toast。</summary>
         private void ApplyPriority(int pid, string name, string label)
         {
+            // 只在第一次动它之前读原值：Windows 不暴露进程创建时的优先级类，
+            // 改完再读只能读到我们写进去的值 —— 那时已经没有「默认」可还了。
+            // 已经有记录就不再读，重扫每次都会走到这里，不能白搭一次 OpenProcess。
+            if (_applied.OriginOf(pid) is null)
+                _applied.NoteOrigin(pid, ProcessPriority.ReadClass(pid));
+
             PriorityApplyResult result = ProcessPriority.Apply(pid, label);
 
             if (result.Ok > 0)
@@ -992,6 +1022,41 @@ namespace Zentwik.Core.Services
             {
                 _log.Warn(
                     $"设置优先级失败 {name}（PID {pid}）→ {ProcessPriority.DisplayOf(label)}：{result.Error}{LogThrottle.SuppressedSuffix(suppressed)}");
+            }
+        }
+
+        /// <summary>把本工具设过的优先级还回改动之前的档位。</summary>
+        private void RestorePriority(int pid, string? name, string origin)
+        {
+            string who = string.IsNullOrEmpty(name) ? $"PID {pid}" : $"{name}（PID {pid}）";
+
+            // 空串表示下发前读不到原值（受保护进程、实时类）。这时不猜，
+            // 猜一个档位写下去就是把用户的设置改成我们编的。
+            if (string.IsNullOrEmpty(origin))
+            {
+                _log.Debug($"{who} 的原始优先级未取到，跳过恢复");
+                return;
+            }
+
+            PriorityApplyResult result = ProcessPriority.Restore(pid, origin);
+
+            if (result.Ok > 0)
+            {
+                _log.Debug($"已恢复优先级 {who} → {ProcessPriority.DisplayOf(origin)}");
+                return;
+            }
+
+            if (ProcessPriority.IsTransient(result))
+            {
+                _log.Debug($"跳过恢复优先级：PID {pid} 已退出");
+                return;
+            }
+
+            string throttleKey = $"priority|{name ?? pid.ToString(CultureInfo.InvariantCulture)}|{result.ErrorCode}";
+
+            if (_throttle.TryAcquire(throttleKey, out int suppressed))
+            {
+                _log.Warn($"恢复优先级失败 {who}：{result.Error}{LogThrottle.SuppressedSuffix(suppressed)}");
             }
         }
 

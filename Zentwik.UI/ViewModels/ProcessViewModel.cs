@@ -215,6 +215,9 @@ public class ProcessViewModel : ViewModelBase
     {
         // 档位文案由 Core 统一给：那边是「英文常量 ⇄ 中文文案」的唯一出处，
         // 界面自己再写一份，两边迟早对不上（表现为选了「高」却下发 Normal）。
+        // 「默认」排在最前：它不是档位，是「不管理」，规则里不记这一项。
+        PriorityOptions.Add(ProcessPriority.DisplayOf(string.Empty));
+
         foreach (string option in ProcessPriority.Options)
         {
             PriorityOptions.Add(ProcessPriority.DisplayOf(option));
@@ -393,6 +396,7 @@ public class ProcessViewModel : ViewModelBase
                 new[]
                 {
                     $"把 {bound} 个已被限制的进程恢复成系统默认调度",
+                    "把设过优先级的进程还回系统默认",
                     $"停用当前 {activeRules} 条启用的调度规则",
                     "调校与电源设置不受影响",
                 },
@@ -960,9 +964,14 @@ public class ProcessViewModel : ViewModelBase
         return ScheduleRuleDigest.Of(items);
     }
 
-    /// <summary>展示文案 → 协议常量。「—」表示规则本来就没设优先级，回到空串。</summary>
+    /// <summary>展示文案 → 协议常量。「默认」是「不管理」，回到空串。</summary>
     private static string PriorityWireOf(string label)
     {
+        if (string.Equals(label, ProcessPriority.DisplayOf(string.Empty), StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
         foreach (string option in ProcessPriority.Options)
         {
             if (string.Equals(ProcessPriority.DisplayOf(option), label, StringComparison.Ordinal))
@@ -971,7 +980,7 @@ public class ProcessViewModel : ViewModelBase
             }
         }
 
-        return string.Equals(label, "—", StringComparison.Ordinal) ? string.Empty : label;
+        return label;
     }
 
     /// <summary>规则的显示名</summary>
@@ -1670,9 +1679,17 @@ public class ProcessViewModel : ViewModelBase
     private string? ResolveMaskId(AffinityTarget target)
         => MaskResolver.ResolveMaskId(MaskOptions, target.MaskKey, target.TargetValue);
 
-    /// <summary>中文档位 → 后台常量。认不出的按「标准」处理，绝不返回空串去代表标准。</summary>
+    /// <summary>
+    /// 中文档位 → 后台常量。选「默认」下发空串（不管理优先级），
+    /// 认不出的文案仍按「正常」处理 —— 那是界面数据坏了，不能顺势变成「不管」。
+    /// </summary>
     private static string PriorityConstantOf(string label)
     {
+        if (string.Equals(label, ProcessPriority.DisplayOf(string.Empty), StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
         foreach (string option in ProcessPriority.Options)
         {
             if (string.Equals(ProcessPriority.DisplayOf(option), label, StringComparison.Ordinal))
