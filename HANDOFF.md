@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\Projects\Zentwik Project\Zentwik` |
-| 基线 | 2.6.0-can20，`bc3c59b` 之上 16 个提交（最新见 `git log -1`） |
+| 基线 | 2.6.0-can20，`bc3c59b` 之上 17 个提交（`git log --oneline v2.6.0-can16..HEAD`） |
 | 工作区 | 干净 |
 | 工程 | `Zentwik.Core`（逻辑）/ `Zentwik.Worker`（UAC 提权宿主）/ `Zentwik.UI`（WPF）/ `Zentwik.Tests`，一条 `Zentwik.slnx` 编全 |
 | 目标框架 | .NET 10 windows，UI 侧开了 AOT + 源生成 JSON |
