@@ -29,8 +29,8 @@ namespace Zentwik.Core.Helpers
         /// <summary>清空全部自定义掩码并落盘。</summary>
         void ResetToFactory();
 
-        /// <summary>把核心组铺成预置掩码项，返回新增条数。</summary>
-        int SeedPresets(IEnumerable<(string Key, string Name, CoreMask Mask)> presets);
+        /// <summary>掩码库为空时把核心组铺成预置项，返回新增条数。</summary>
+        int SeedPresets(IEnumerable<(string Name, CoreMask Mask)> presets);
 
         /// <summary>把旧命名的预置项改成现行命名，返回改名条数。</summary>
         int RenamePresets(IEnumerable<(string Legacy, string Current)> pairs);

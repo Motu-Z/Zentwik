@@ -6,13 +6,13 @@ using Zentwik.Tests.Fakes;
 
 namespace Zentwik.Tests
 {
-    /// <summary>核心组预置掩码的播种：铺一次、删了不重建、不覆盖用户自建。</summary>
+    /// <summary>核心组预置掩码的播种：只在库为空时铺一次，删了不重建，恢复出厂后重新铺。</summary>
     public sealed class MaskPresetSeedTests
     {
-        private static readonly (string Key, string Name, CoreMask Mask)[] TwoGroups =
+        private static readonly (string Name, CoreMask Mask)[] TwoGroups =
         {
-            ("group:0xFFFF", "CCD0", new CoreMask(0xFFFFUL)),
-            ("group:0xFFFF0000", "CCD1", new CoreMask(0xFFFF0000UL))
+            ("CCD0", new CoreMask(0xFFFFUL)),
+            ("CCD1", new CoreMask(0xFFFF0000UL))
         };
 
         private static MaskStore NewStore(FakeAppPaths paths)
@@ -81,13 +81,14 @@ namespace Zentwik.Tests
             CustomMask own = new() { Name = "CCD0", Mask = new CoreMask(0x1UL) };
             Assert.True(store.Upsert(own, out _));
 
-            Assert.Equal(1, store.SeedPresets(TwoGroups));
-            Assert.Equal(2, store.Masks.Count);
+            // 库非空就是「已经铺过了」，一条都不加
+            Assert.Equal(0, store.SeedPresets(TwoGroups));
+            Assert.Single(store.Masks);
             Assert.Equal(0x1UL, store.FindByName("CCD0")!.Mask.Low);
         }
 
         [Fact]
-        public void ResetToFactory_ClearsLedger_SoPresetsComeBack()
+        public void ResetToFactory_EmptiesLibrary_SoPresetsComeBack()
         {
             FakeAppPaths paths = new();
             MaskStore store = NewStore(paths);
@@ -120,7 +121,7 @@ namespace Zentwik.Tests
         {
             FakeAppPaths paths = new();
             MaskStore store = NewStore(paths);
-            store.SeedPresets(new (string, string, CoreMask)[] { ("group:0xFF", "CCD0", new CoreMask(0xFFUL)) });
+            store.SeedPresets(new (string, CoreMask)[] { ("CCD0", new CoreMask(0xFFUL)) });
 
             CustomMask userNamed = new() { Name = "前八个核", Mask = new CoreMask(0xFFUL), Preset = true };
             Assert.True(store.Upsert(userNamed, out _));

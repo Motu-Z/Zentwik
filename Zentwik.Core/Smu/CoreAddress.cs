@@ -1,10 +1,10 @@
-namespace Zentwik.Core.Smu;
+﻿namespace Zentwik.Core.Smu;
 
 /// <summary>
 /// CO 核心掩码：bit[31-28] CCD，bit[27-24] CCX，bit[23-20] 核内序号。
 /// family 17h 起 CCX 恒为 0，改用 8 核粒度的核内序号。
 /// </summary>
-internal static class CoreMask
+internal static class CoreAddress
 {
     public static uint Encode(uint core, uint ccd, uint ccx, uint familyId)
     {

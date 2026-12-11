@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Numerics;
 using Zentwik.Core.Services;
@@ -75,12 +74,6 @@ namespace Zentwik.Core.Helpers
 
         /// <summary>已勾选的逻辑核数量（用于列表展示）。</summary>
         public int CoreCount => Mask.PopCount;
-    }
-
-    /// <summary>masks.presets.json：已铺过的预置项组合，用来保证删掉后不重建。</summary>
-    public sealed class MaskPresetLedger
-    {
-        public List<string> Seeded { get; set; } = new();
     }
 
     /// <summary>
@@ -201,7 +194,7 @@ namespace Zentwik.Core.Helpers
         };
 
         /// <summary>
-        /// 恢复出厂：清空全部自定义掩码并落盘，同时清掉预置记录。
+        /// 恢复出厂：清空全部自定义掩码并落盘。
         ///
         /// 走 Save() 而不是直接删文件：Save 会触发 Changed，
         /// 进程页的下拉框与已保存规则才会跟着同步，不会留下一堆
@@ -209,8 +202,6 @@ namespace Zentwik.Core.Helpers
         /// </summary>
         public void ResetToFactory()
         {
-            ClearLedger();
-
             if (_masks.Count == 0)
                 return;
 
@@ -287,42 +278,28 @@ namespace Zentwik.Core.Helpers
                 Save();
         }
 
-        private string LedgerPath => _paths.File("masks.presets.json");
-
         /// <summary>
         /// 把核心组铺成预置掩码项，返回新增条数。
         ///
-        /// 判定依据是「这个组合铺过没有」而不是「这条掩码还在不在」：已铺过的组合
-        /// 记在 masks.presets.json，用户删掉某一项后重启不会又冒出来。
-        /// 同名的已存在（用户自建）就跳过不覆盖，但照样记账，免得每次启动都试一遍。
+        /// 只在掩码库为空时铺：铺完落盘，库里有东西就不再铺 —— 一次性动作不需要
+        /// 账本去记「哪些铺过了」，库非空就是铺过了。用户删掉某一项后重启不会又冒出来，
+        /// 而恢复出厂把库清空之后，下次启动自然重新铺一遍。
         /// </summary>
-        public int SeedPresets(IEnumerable<(string Key, string Name, CoreMask Mask)> presets)
+        public int SeedPresets(IEnumerable<(string Name, CoreMask Mask)> presets)
         {
-            MaskPresetLedger ledger = ReadLedger();
-            HashSet<string> seeded = new(ledger.Seeded, StringComparer.Ordinal);
+            if (_masks.Count > 0)
+                return 0;
 
-            bool ledgerChanged = false;
             int added = 0;
 
-            foreach ((string key, string name, CoreMask mask) in presets)
+            foreach ((string name, CoreMask mask) in presets)
             {
-                if (!seeded.Add(key))
-                    continue;
-
-                ledgerChanged = true;
-
                 if (mask.IsZero)
-                    continue;
-
-                if (_masks.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
                 _masks.Add(new CustomMask { Name = name, Mask = mask, Preset = true });
                 added++;
             }
-
-            if (ledgerChanged)
-                WriteLedger(seeded);
 
             if (added > 0)
                 Save();
@@ -354,48 +331,6 @@ namespace Zentwik.Core.Helpers
                 Save();
 
             return renamed;
-        }
-
-        private MaskPresetLedger ReadLedger()
-        {
-            try
-            {
-                return JsonFile.Read(LedgerPath, AppJsonContext.Default.MaskPresetLedger)
-                       ?? new MaskPresetLedger();
-            }
-            catch
-            {
-                return new MaskPresetLedger();
-            }
-        }
-
-        private void WriteLedger(IEnumerable<string> keys)
-        {
-            try
-            {
-                JsonFile.Write(
-                    LedgerPath,
-                    new MaskPresetLedger { Seeded = keys.ToList() },
-                    AppJsonContext.Default.MaskPresetLedger);
-            }
-            catch (Exception ex)
-            {
-                _log.Error($"记录预置掩码失败：{ex.Message}");
-            }
-        }
-
-        /// <summary>清掉预置记录，让下次启动重新铺（供恢复出厂用）。</summary>
-        private void ClearLedger()
-        {
-            try
-            {
-                if (File.Exists(LedgerPath))
-                    File.Delete(LedgerPath);
-            }
-            catch (Exception ex)
-            {
-                _log.Error($"清除预置记录失败：{ex.Message}");
-            }
         }
 
         public CustomMask? FindById(string id) => _masks.FirstOrDefault(m => m.Id == id);
