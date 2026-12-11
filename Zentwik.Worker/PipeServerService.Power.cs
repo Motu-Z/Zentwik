@@ -355,9 +355,38 @@ namespace Zentwik.Worker
             };
         }
 
-        /// <summary>失败路径的快照兜底：读得到就回，降级快照回 null。</summary>
-        private static string? TryReadSnapshotPayload(PowerPolicyService power, Guid? target = null)
+        /// <summary>restore-power-defaults：按方案写回系统默认值，最后统一激活一次。</summary>
+        internal static PipeResponse RunRestorePowerDefaults(PowerPolicyService power, string? payload)
         {
+            Guid scheme = ParseSchemeId(payload) ?? power.GetActiveScheme();
+            if (scheme == Guid.Empty)
+                return Fail(PowerPolicyService.NoActiveSchemeMessage);
+
+            (bool success, int restored, int skipped, string? error) = power.RestoreDefaults(scheme);
+
+            if (!success)
+                return Fail(error ?? PowerPolicyService.NoSchemeDefaultsMessage);
+
+            // 只在目标是活动方案时激活：写别的方案不影响系统此刻的行为。
+            (bool activated, string? activateError) = scheme == power.GetActiveScheme()
+                ? power.RefreshActiveScheme()
+                : (true, null);
+
+            string skippedNote = skipped > 0 ? $"，{skipped} 项本机无默认值" : string.Empty;
+
+            return new PipeResponse
+            {
+                Version = WorkerPipeContract.ProtocolVersion,
+                Success = activated,
+                Message = activated
+                    ? $"已恢复 {restored} 项系统默认值{skippedNote}"
+                    : $"已恢复 {restored} 项{skippedNote}，但{activateError}",
+                Payload = TryReadSnapshotPayload(power, scheme)
+            };
+        }
+
+        /// <summary>失败路径的快照兜底：读得到就回，降级快照回 null。</summary>
+        private static string? TryReadSnapshotPayload(PowerPolicyService power, Guid? target = null)        {
             try
             {
                 PowerPolicySnapshot snapshot = target is null

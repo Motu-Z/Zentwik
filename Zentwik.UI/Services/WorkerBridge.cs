@@ -501,6 +501,21 @@ public sealed class WorkerBridge
         return ToOutcome(response, IpcJsonContext.Default.PowerPolicySnapshot);
     }
 
+    /// <summary><c>restore-power-defaults</c>：把八项参数恢复成该方案的系统默认值。</summary>
+    public async Task<IpcOutcome<PowerPolicySnapshot>> RestorePowerDefaultsAsync(
+        Guid scheme,
+        int timeoutMs = 30_000,
+        CancellationToken cancellationToken = default)
+    {
+        PipeResponse? response = await SendAsync(
+            WorkerPipeContract.CommandRestorePowerDefaults,
+            scheme.ToString("D"),
+            timeoutMs,
+            cancellationToken).ConfigureAwait(false);
+
+        return ToOutcome(response, IpcJsonContext.Default.PowerPolicySnapshot);
+    }
+
     /// <summary><c>query-power-schemes</c>：本机全部电源方案 + 当前活动方案。</summary>
     public async Task<IpcOutcome<PowerSchemeListPayload>> QueryPowerSchemesAsync(
         int timeoutMs = 5_000,

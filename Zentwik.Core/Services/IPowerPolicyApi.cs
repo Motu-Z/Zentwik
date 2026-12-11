@@ -49,6 +49,20 @@ namespace Zentwik.Core.Services
         uint WriteDcValueIndex(Guid schemeGuid, Guid subgroup, Guid setting, uint value);
 
         /// <summary>
+        /// 读取某个设置项的交流电（AC）系统默认值（<c>PowerReadACDefaultIndex</c>）。
+        /// </summary>
+        /// <remarks>
+        /// 默认值按「方案性格」存：只有内置的平衡 / 节能 / 高性能三份有，
+        /// 自定义与导入方案的新 GUID 没有这一项，调用返回 2（<c>ERROR_FILE_NOT_FOUND</c>）。
+        /// 这个失败不是错误，而是「这份方案没有系统默认值」的唯一判据 ——
+        /// 不要为它另设一份 GUID 白名单。
+        /// </remarks>
+        (uint Result, uint Value) ReadAcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting);
+
+        /// <summary>读取某个设置项的电池（DC）系统默认值。语义与 AC 版相同。</summary>
+        (uint Result, uint Value) ReadDcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting);
+
+        /// <summary>
         /// 方案的显示名（如「平衡」「高性能」）。读取失败返回 null。
         /// </summary>
         string? ReadFriendlyName(Guid schemeGuid);

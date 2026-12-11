@@ -427,6 +427,9 @@ namespace Zentwik.Worker
                 case WorkerPipeContract.CommandApplyPowerPolicy:
                     return RunApplyPowerPolicy(_power, request.Payload, _watcher);
 
+                case WorkerPipeContract.CommandRestorePowerDefaults:
+                    return RunRestorePowerDefaults(_power, request.Payload);
+
                 case WorkerPipeContract.CommandQueryPowerSchemes:
                     return RunQueryPowerSchemes(_power);
 

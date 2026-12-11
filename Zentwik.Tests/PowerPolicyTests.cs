@@ -1052,5 +1052,97 @@ namespace Zentwik.Tests
             Assert.DoesNotContain(api.Schemes, s => s.Guid == custom);
         }
 
+        // ==================== 恢复系统默认 ====================
+
+        [Fact]
+        public void RestoreDefaults_WritesDefaultsToNamedScheme()
+        {
+            FakePowerPolicyApi api = BuildApi();
+            Guid target = new("cccccccc-0000-0000-0000-000000000001");
+            api.Schemes.Add((target, "日常"));
+
+            api.AcDefaults[PowerPolicyService.SettingEpp] = 50;
+            api.AcDefaults[PowerPolicyService.SettingBoostMode] = 1;
+            api.AcDefaults[PowerPolicyService.SettingMaxProcessorState] = 100;
+            api.AcDefaults[PowerPolicyService.SettingMinProcessorState] = 5;
+            api.AcDefaults[PowerPolicyService.SettingCoolingPolicy] = 1;
+            api.AcDefaults[PowerPolicyService.SettingCoreParkingMin] = 100;
+
+            (bool success, int restored, int skipped, string? error) =
+                new PowerPolicyService(api).RestoreDefaults(target);
+
+            Assert.True(success);
+            Assert.Null(error);
+            Assert.Equal(6, restored);
+
+            // 八项 × AC/DC 共 16 次读，读到 6 项。
+            Assert.Equal(10, skipped);
+
+            // 写的是点名的方案，不是活动方案。
+            Assert.Equal(50u, api.SchemeValues[(target, PowerPolicyService.SettingEpp)].Ac);
+            Assert.Equal(1u, api.SchemeValues[(target, PowerPolicyService.SettingBoostMode)].Ac);
+        }
+
+        [Fact]
+        public void RestoreDefaults_SkipsItemsWithoutDefaultInsteadOfWritingZero()
+        {
+            FakePowerPolicyApi api = BuildApi();
+            api.AcDefaults[PowerPolicyService.SettingEpp] = 50;
+            api.Unsupported.Add(PowerPolicyService.SettingBoostMode);
+
+            (bool success, int restored, _, string? _) =
+                new PowerPolicyService(api).RestoreDefaults(FakePowerPolicyApi.BalancedScheme);
+
+            Assert.True(success);
+            Assert.Equal(1, restored);
+
+            // 写 0 等于把 Boost 关掉 —— 没默认值的项必须跳过。
+            Assert.DoesNotContain(api.Writes, w => w.Setting == PowerPolicyService.SettingBoostMode);
+            Assert.DoesNotContain(api.Writes, w => w.Value == 0 && w.Setting != PowerPolicyService.SettingEpp);
+        }
+
+        [Fact]
+        public void RestoreDefaults_CustomSchemeReportsMissingDefaults()
+        {
+            FakePowerPolicyApi api = BuildApi();
+            api.HasSchemeDefaults = false;
+
+            Guid custom = new("dddddddd-0000-0000-0000-000000000001");
+            api.Schemes.Add((custom, "导入的方案"));
+
+            (bool success, int restored, _, string? error) =
+                new PowerPolicyService(api).RestoreDefaults(custom);
+
+            Assert.False(success);
+            Assert.Equal(0, restored);
+            Assert.Equal(PowerPolicyService.NoSchemeDefaultsMessage, error);
+            Assert.Empty(api.Writes);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RunRestorePowerDefaults_ActivatesOnlyForActiveScheme(bool targetIsActive)
+        {
+            FakePowerPolicyApi api = BuildApi();
+            api.AcDefaults[PowerPolicyService.SettingEpp] = 30;
+
+            Guid target = targetIsActive
+                ? FakePowerPolicyApi.BalancedScheme
+                : new Guid("eeeeeeee-0000-0000-0000-000000000001");
+
+            if (!targetIsActive)
+                api.Schemes.Add((target, "日常"));
+
+            PipeResponse response = PipeServerService.RunRestorePowerDefaults(
+                new PowerPolicyService(api), target.ToString("D"));
+
+            Assert.True(response.Success);
+            Assert.Contains("1 项", response.Message);
+            Assert.Equal(30u, api.SchemeValues[(target, PowerPolicyService.SettingEpp)].Ac);
+            Assert.Equal(targetIsActive ? 1 : 0, api.CalledGuids.Count);
+            Assert.Equal(target, ReadPayload(response).ActiveSchemeGuid);
+        }
+
     }
 }

@@ -19,9 +19,10 @@ namespace Zentwik.Tests
             // 22：移除功耗限制（AMD 与 Intel），删上述两条命令。
             // 23：新增 query-capabilities；query-smu-status 增加 elevated。
             // 24：功耗限制改走 RSMU DPTC 重新加入，命令名沿用 21 的那两条。
+            // 25：新增 restore-power-defaults（电源方案恢复系统默认值）。
             // 这里写死字面量是有意的 —— 改版本号必须同时改这条断言，
             // 否则「顺手把版本号往上加」这种改动没人会注意到。
-            Assert.Equal(24, WorkerPipeContract.ProtocolVersion);
+            Assert.Equal(25, WorkerPipeContract.ProtocolVersion);
             Assert.False(string.IsNullOrWhiteSpace(WorkerPipeContract.PipeName));
             Assert.StartsWith(@"Global\", WorkerPipeContract.WorkerMutexName);
         }
@@ -66,6 +67,7 @@ namespace Zentwik.Tests
 
             Assert.Equal("query-power-policy", WorkerPipeContract.CommandQueryPowerPolicy);
             Assert.Equal("apply-power-policy", WorkerPipeContract.CommandApplyPowerPolicy);
+            Assert.Equal("restore-power-defaults", WorkerPipeContract.CommandRestorePowerDefaults);
             Assert.Equal("create-power-scheme", WorkerPipeContract.CommandCreatePowerScheme);
             Assert.Equal("rename-power-scheme", WorkerPipeContract.CommandRenamePowerScheme);
             Assert.Equal("delete-power-scheme", WorkerPipeContract.CommandDeletePowerScheme);

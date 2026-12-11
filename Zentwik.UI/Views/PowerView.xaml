@@ -101,6 +101,15 @@
 
                     <Button Style="{StaticResource ActionButtonStyle}"
                             Margin="8,0,0,0"
+                            automation:AutomationProperties.Name="恢复系统默认值"
+                            ToolTip="把所选方案的八项参数写回 Windows 该方案的默认值"
+                            Command="{Binding RestoreSystemDefaultsCommand}"
+                            IsEnabled="{Binding CanOperate}">
+                        <TextBlock Text="恢复默认" />
+                    </Button>
+
+                    <Button Style="{StaticResource ActionButtonStyle}"
+                            Margin="8,0,0,0"
                             automation:AutomationProperties.Name="取消电源改动"
                             Command="{Binding DiscardCommand}"
                             IsEnabled="{Binding CanOperate}"

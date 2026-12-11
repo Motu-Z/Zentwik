@@ -100,6 +100,45 @@ namespace Zentwik.Core.Services
         public uint WriteDcValueIndex(Guid schemeGuid, Guid subgroup, Guid setting, uint value)
             => WriteValueIndex(schemeGuid, subgroup, setting, value, dc: true);
 
+        /// <inheritdoc />
+        public (uint Result, uint Value) ReadAcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting)
+            => ReadDefaultIndex(schemeGuid, subgroup, setting, dc: false);
+
+        /// <inheritdoc />
+        public (uint Result, uint Value) ReadDcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting)
+            => ReadDefaultIndex(schemeGuid, subgroup, setting, dc: true);
+
+        private (uint Result, uint Value) ReadDefaultIndex(
+            Guid schemeGuid, Guid subgroup, Guid setting, bool dc)
+        {
+            IntPtr scheme = IntPtr.Zero;
+            IntPtr sub = IntPtr.Zero;
+            IntPtr set = IntPtr.Zero;
+
+            try
+            {
+                scheme = AllocGuid(schemeGuid);
+                sub = AllocGuid(subgroup);
+                set = AllocGuid(setting);
+
+                uint result;
+                uint value;
+
+                if (dc)
+                    result = PowerReadDCDefaultIndex(IntPtr.Zero, scheme, sub, set, out value);
+                else
+                    result = PowerReadACDefaultIndex(IntPtr.Zero, scheme, sub, set, out value);
+
+                return (result, result == ERROR_SUCCESS ? value : 0u);
+            }
+            finally
+            {
+                FreeGuid(scheme);
+                FreeGuid(sub);
+                FreeGuid(set);
+            }
+        }
+
         private (uint Result, uint Value) ReadValueIndex(
             Guid schemeGuid, Guid subgroup, Guid setting, bool dc)
         {
@@ -582,6 +621,24 @@ namespace Zentwik.Core.Services
             IntPtr subGroupOfPowerSettingsGuid,
             IntPtr powerSettingGuid,
             uint dcValueIndex);
+
+        /// <summary>读某个设置项的系统默认 AC 值。只对内置方案有效，自定义方案返回 2。</summary>
+        [LibraryImport("powrprof.dll")]
+        private static partial uint PowerReadACDefaultIndex(
+            IntPtr rootPowerKey,
+            IntPtr schemePersonalityGuid,
+            IntPtr subGroupOfPowerSettingsGuid,
+            IntPtr powerSettingGuid,
+            out uint acDefaultIndex);
+
+        /// <summary>读某个设置项的系统默认 DC 值。</summary>
+        [LibraryImport("powrprof.dll")]
+        private static partial uint PowerReadDCDefaultIndex(
+            IntPtr rootPowerKey,
+            IntPtr schemePersonalityGuid,
+            IntPtr subGroupOfPowerSettingsGuid,
+            IntPtr powerSettingGuid,
+            out uint dcDefaultIndex);
 
         /// <summary>
         /// 按索引枚举电源数据。三个 GUID 均传 null 且 <c>AccessFlags = 16</c> 时枚举方案。

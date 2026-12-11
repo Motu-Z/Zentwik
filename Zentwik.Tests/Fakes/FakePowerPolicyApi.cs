@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Zentwik.Core.Services;
 
@@ -108,6 +108,39 @@ namespace Zentwik.Tests.Fakes
                 return (0, scoped.Dc);
 
             return (0, DcValues.TryGetValue(setting, out uint value) ? value : 0u);
+        }
+
+        /// <summary>
+        /// 设置项 GUID → 系统默认 AC 值。没登记的项返回 2（<c>ERROR_FILE_NOT_FOUND</c>），
+        /// 与真实系统上「该方案没有 DefaultPowerSchemeValues」同一个返回码。
+        /// </summary>
+        public Dictionary<Guid, uint> AcDefaults { get; } = new();
+
+        /// <summary>设置项 GUID → 系统默认 DC 值。</summary>
+        public Dictionary<Guid, uint> DcDefaults { get; } = new();
+
+        /// <summary>
+        /// 整份方案是否有系统默认值。false 模拟自定义 / 导入方案 —— 所有项都读不到。
+        /// 置 false 时 <see cref="AcDefaults"/> 里的登记一律作废。
+        /// </summary>
+        public bool HasSchemeDefaults { get; set; } = true;
+
+        public (uint Result, uint Value) ReadAcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting)
+            => ReadDefault(setting, dc: false);
+
+        public (uint Result, uint Value) ReadDcDefaultIndex(Guid schemeGuid, Guid subgroup, Guid setting)
+            => ReadDefault(setting, dc: true);
+
+        private (uint Result, uint Value) ReadDefault(Guid setting, bool dc)
+        {
+            if (!HasSchemeDefaults)
+                return ((uint)2, 0u);
+
+            if (Unsupported.Contains(setting))
+                return (87u, 0u);
+
+            Dictionary<Guid, uint> table = dc ? DcDefaults : AcDefaults;
+            return table.TryGetValue(setting, out uint value) ? (0u, value) : (2u, 0u);
         }
 
         public uint WriteAcValueIndex(Guid schemeGuid, Guid subgroup, Guid setting, uint value)

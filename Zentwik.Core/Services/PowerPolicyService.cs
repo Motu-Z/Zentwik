@@ -116,6 +116,9 @@ namespace Zentwik.Core.Services
         /// <summary>派生用的模板既不是内置预设、也不在本机方案列表里。</summary>
         public const string TemplateNotFoundMessage = "模板方案不存在";
 
+        /// <summary>该方案没有系统默认值（自定义 / 导入方案）。</summary>
+        public const string NoSchemeDefaultsMessage = "该方案没有系统默认值";
+
         /// <summary>方案名长度上限。</summary>
         public const int MaxSchemeNameLength = 24;
 
@@ -150,6 +153,21 @@ namespace Zentwik.Core.Services
 
         /// <summary>ASPM 的参数名。</summary>
         public const string LabelAspm = "ASPM";
+
+        /// <summary>
+        /// 可恢复默认值的设置项：八项，AC / DC 各一份。与界面能改的范围一致。
+        /// </summary>
+        private static readonly (Guid Subgroup, Guid Setting, string Label)[] RestorableSettings =
+        {
+            (SubProcessor, SettingEpp, LabelEpp),
+            (SubProcessor, SettingBoostMode, LabelBoostMode),
+            (SubProcessor, SettingMaxProcessorState, LabelMaxProcessorState),
+            (SubProcessor, SettingMinProcessorState, LabelMinProcessorState),
+            (SubProcessor, SettingCoolingPolicy, LabelCoolingPolicy),
+            (SubProcessor, SettingCoreParkingMin, LabelCoreParkingMin),
+            (SubProcessor, SettingIdleDisable, LabelIdleDisable),
+            (SubPciExpress, SettingAspm, LabelAspm),
+        };
 
         private readonly IPowerPolicyApi _api;
 
@@ -413,6 +431,76 @@ namespace Zentwik.Core.Services
         /// </summary>
         private static string ScopeLabel(string label, bool dc)
             => dc ? $"电池{label}" : label;
+
+        // ==================== 恢复系统默认 ====================
+
+        /// <summary>
+        /// 把某个方案的八项 × AC/DC 写回系统默认值。
+        /// </summary>
+        /// <param name="scheme">目标方案。必须点名 —— 默认值 per-scheme，落到活动方案会改错对象。</param>
+        /// <remarks>
+        /// 走 <c>PowerReadACDefaultIndex</c> 而不是注册表：默认值只在方案性格上存在，
+        /// 自定义与导入的方案整份没有，读出来是 2。这类项计入 <c>Skipped</c>，
+        /// 不写 0 —— 写 0 等于把 EPP / Boost 关掉。
+        ///
+        /// 写入直接用底层通道、不走 <c>WriteEpp</c> 那批：那些方法带界面防呆范围
+        /// （最大处理器状态最低 50），而系统默认值本身可能在这个范围外。
+        /// 恢复默认的目的是「回到系统原来那份」，不是「回到我允许的那份」。
+        /// </remarks>
+        public (bool Success, int Restored, int Skipped, string? Error) RestoreDefaults(Guid scheme)
+        {
+            if (scheme == Guid.Empty)
+                return (false, 0, 0, NoActiveSchemeMessage);
+
+            int restored = 0;
+            int skipped = 0;
+            List<string> errors = new();
+
+            foreach ((Guid subgroup, Guid setting, string label) in RestorableSettings)
+            {
+                RestoreOne(scheme, subgroup, setting, label, dc: false, ref restored, ref skipped, errors);
+                RestoreOne(scheme, subgroup, setting, label, dc: true, ref restored, ref skipped, errors);
+            }
+
+            if (errors.Count > 0)
+                return (false, restored, skipped, string.Join("，", errors));
+
+            // 一项都没读到默认值：整份方案没有 DefaultPowerSchemeValues。
+            if (restored == 0)
+                return (false, 0, skipped, NoSchemeDefaultsMessage);
+
+            return (true, restored, skipped, null);
+        }
+
+        private void RestoreOne(
+            Guid scheme,
+            Guid subgroup,
+            Guid setting,
+            string label,
+            bool dc,
+            ref int restored,
+            ref int skipped,
+            List<string> errors)
+        {
+            (uint readResult, uint value) = dc
+                ? _api.ReadDcDefaultIndex(scheme, subgroup, setting)
+                : _api.ReadAcDefaultIndex(scheme, subgroup, setting);
+
+            if (readResult != 0)
+            {
+                skipped++;
+                return;
+            }
+
+            uint writeResult = dc
+                ? _api.WriteDcValueIndex(scheme, subgroup, setting, value)
+                : _api.WriteAcValueIndex(scheme, subgroup, setting, value);
+
+            if (writeResult == 0)
+                restored++;
+            else
+                errors.Add($"{ScopeLabel(label, dc)}恢复失败（错误 {writeResult}）");
+        }
 
         /// <summary>
         /// 重新激活当前方案，让刚写进去的值真正生效。

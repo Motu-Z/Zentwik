@@ -7,12 +7,12 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\Projects\Zentwik Project\Zentwik` |
-| 基线 | 2.6.0-can16，`bc3c59b` 之上 10 个提交（见下），最新 `1419aec` |
+| 基线 | 2.6.0-can20，`bc3c59b` 之上 16 个提交（最新见 `git log -1`） |
 | 工作区 | 干净 |
 | 工程 | `Zentwik.Core`（逻辑）/ `Zentwik.Worker`（UAC 提权宿主）/ `Zentwik.UI`（WPF）/ `Zentwik.Tests`，一条 `Zentwik.slnx` 编全 |
 | 目标框架 | .NET 10 windows，UI 侧开了 AOT + 源生成 JSON |
 | 编译 | `dotnet build Zentwik.slnx` —— 当前 0 警告 0 错误 |
-| 测试 | `dotnet test Zentwik.Tests` —— 当前 392 例通过 |
+| 测试 | `dotnet test Zentwik.Tests` —— 当前 397 例通过 |
 
 **动手前先提交或 stash**。现在工作区是干净的。
 
@@ -31,7 +31,7 @@
 ## 2. 架构速查
 
 - UI 不碰硬件。`Zentwik.UI` → 命名管道 → `Zentwik.Worker`（提权）→ `Zentwik.Core`。
-- 协议版本在 `Zentwik.Core/Ipc/WorkerPipeContract.cs`，**当前 24**。加命令/改载荷必须同步 bump，并补版本历史注释 + 改 `WorkerPipeContractTests` 里的断言。
+- 协议版本在 `Zentwik.Core/Ipc/WorkerPipeContract.cs`，**当前 25**。加命令/改载荷必须同步 bump，并补版本历史注释 + 改 `WorkerPipeContractTests` 里的断言。
 - **AOT 陷阱**：`IpcJsonContext` / `AppJsonContext` 必须显式 `[JsonSerializable(typeof(T))]` 登记每个载荷类型，漏了不报错，字段静默丢失。新增任何走 JSON 的类型都要登记，并写一条「存盘再换实例重读」的测试兜住。
 - 调校分厂商：`IAmdTuningChannel`（RSMU）/ `IIntelTuningChannel`（MSR），`UnsupportedTuningChannels` 给非对应平台兜空实现。两条路不共用会话、不共用数据结构。
 - 方案体系：`PlanEntry`（一个类，靠 `Kind` 区分 Tuning / Scheduling / Power 三类内容）+ `PlanService`（`plans.json`）+ `TuningProfile`（`tuning.json`）+ `TuningApplyService.ApplyFromStore()`（开机重下发）。
@@ -49,6 +49,7 @@
 | Intel 方案 | `24ca9d1`：`PlanEntry.Vendor` + 独立 `IntelTuningBlock`（电压三平面 + 八档倍频），AMD / Intel 内容互斥，跨平台方案应用前拒绝 |
 | Intel 功耗上限 | `1419aec`：PL1/PL2/Tau 走 MSR `0x610`，单位取 `0x614`，写后回读逐项判档 |
 | 测试瘦身 | `9bf4da1`：碎粒度用例合并为 Theory，402 → 392 |
+| 电源恢复默认 | 按方案性格读系统默认值（`PowerReadACDefaultIndex` / `DC`），八项 × AC/DC 逐项恢复，读不到的跳过不写 0；协议 25 新增 `restore-power-defaults`，电源页顶栏「恢复默认」 |
 | 管道服务拆分 | `744cf2b`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
 
 **功耗墙现状（代码完成，物理未验证）**：
@@ -94,25 +95,19 @@
 `PlanEntry.Vendor` + `IntelTuningBlock` 全链路接通。注意 Intel 与 AMD 字段互斥由 Worker 的
 `save-plan` 分派保证，不走 `PlanService`。
 
-### P2　电源方案「恢复默认」（已定：只做 Windows 默认，不做前值账本）
+### ~~P2 电源方案恢复默认~~　已完成
 
-**现状**：`PowerPolicyService` 只有读快照与写入，没有恢复入口；改坏了只能靠控制面板手工调回。
+`PowerPolicyService.RestoreDefaults(scheme)`：八项 × AC/DC 逐项读 `PowerReadACDefaultIndex` /
+`PowerReadDCDefaultIndex`，读到的用底层通道写回，读不到（返回 2 / 87）计入 `Skipped`。
+整份方案一项默认值都没有（自定义 / 导入）→ 报「该方案没有系统默认值」，不写任何值。
 
-**要做**：
+写入绕开了 `WriteEpp` 那批方法的界面防呆范围：那些把最大处理器状态卡在 50-100，
+而系统默认值可能在这个区间外 —— 恢复默认的目的是回到系统那份，不是回到我允许的那份。
 
-1. `IPowerPolicyApi` 加两个调用：`ReadAcDefaultIndex` / `ReadDcDefaultIndex`（`powrprof.dll` 的 `PowerReadACDefaultIndex` / `PowerReadDCDefaultIndex`，本机已确认有导出）。
-2. `PowerPolicyService` 加 `ReadDefaults(Guid scheme)`，返回与快照同形的对象，`Supported` 逐项保留。
-3. 写入：恢复就是把读到的默认值原样走现有 `Write*`，**不新增写入通道**。
-4. 界面：电源页给一个「恢复默认」，作用于当前选中的方案（与「选谁改谁」一致）。
-5. 测试：假 API 驱动 —— 默认值读回、不支持的项跳过且不写 0、目标方案 GUID 正确传递。
+界面：电源页顶栏「恢复默认」，作用于列表选中的方案，二次确认，成功后回读刷新。
 
-**必须踩对的三个点**：
-
-- 默认值 **per-scheme**：必须在目标方案 GUID 上读，不能在活动方案上读（与「选中 ≠ 当前」同一类坑）。
-- 只处理用户会改的那 8 项 × AC/DC = 16 个，逐项读，不做全量记录。
-- `BoostMode` / `IdleDisable`（有别名）/ 台式机的 DC 项会返回 `ERROR_NOT_SUPPORTED`，账本存「不支持」状态，恢复时**跳过**，绝不写 0。
-
-**不做**：前值账本、撤销上次应用。`powercfg -export` 路线已撤销（非管理员返回 `0x522` 还留 0 字节文件）。
+设置页原「恢复默认电源策略」保持不动：它写的是一组折中值（`PowerPolicyDefaults`），
+不是系统默认。两条命令别混用。
 
 ### ~~P3 PipeServerService 拆分~~　已完成（`744cf2b`）
 
@@ -129,11 +124,14 @@ PL1/PL2/Tau 编解码从 `git show 348712a^:Zentwik.Core/Services/IntelTuning.cs
 
 `ProcessRefresher.Collect()` 每帧给 300 个进程各 `new Entry`（class），1 Hz 下约 300 obj/s。gen0 很便宜，优先级低；真要做就改成 `readonly record struct` 或复用池。别为了这个把 300 个对象塞进账本。
 
-### 等用户拍板（别自己决定）
+### D2 / D3 / D4（2026-12-12 结案，都维持现状）
 
-- **D2 Curve Shaper**：Next 的 CS 在本机被固件门控（`0x84` 返回 `0xFD`，SMU Debug Tool 同样失败），只能读不能写。要不要带「只读展示」？
-- **D3 调度漂移**：旧版漂移只记日志不重写，Next 会自动重写回方案值。要哪种？
-- **D4 精简边界**：`build/` 下的截图与自检工具是保留还是删？
+- **D2 Curve Shaper**：不带。本工程没有 CS 代码（grep 零命中），本机 `0x84` 还被固件门控 ——
+  加一个改不了的面板只是噪音。
+- **D3 调度漂移**：保持「只记日志」。`ProcessWatcher.ProbeDrift` 每 5 轮读一次绑定，
+  对不上就写日志，不动进程。自动重写会把用户自己（或其他调度工具）改的亲和性覆盖掉。
+- **D4 `build/`**：保留。里面是 `Zentwik.AotProbe`（发布前验 AOT 兼容）与 `zip_portable.py`（打包），
+  不是 HANDOFF 早先写的截图工具 —— 那句描述已过期。
 
 ### 已定（2026-12-12，别再问）
 

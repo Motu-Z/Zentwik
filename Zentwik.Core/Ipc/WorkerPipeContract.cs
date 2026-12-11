@@ -35,9 +35,10 @@ namespace Zentwik.Core.Ipc
         /// 22 移除功耗限制（AMD 与 Intel）：删 query-power-limit / apply-power-limit。
         /// 23 能力查询：query-capabilities；query-smu-status 增 elevated。
         /// 24 功耗限制改走 RSMU DPTC 重新加入：query-power-limit / apply-power-limit。
+        /// 25 电源方案恢复系统默认：restore-power-defaults。
         /// 两端一律调用 <see cref="ValidateVersion"/>，不得自行比较整数。
         /// </summary>
-        public const int ProtocolVersion = 24;
+        public const int ProtocolVersion = 25;
 
         /// <summary>
         /// 版本不一致时返回给对端的固定文案。用户看到的第一句话，不随上下文变化。
@@ -574,6 +575,20 @@ namespace Zentwik.Core.Ipc
         /// 所以逐项写、逐项报，最后把失败项的原因合起来回传。
         /// </summary>
         public const string CommandApplyPowerPolicy = "apply-power-policy";
+
+        /// <summary>
+        /// 把方案里八项 × AC/DC 写回系统默认值。
+        ///
+        /// 参数：<c>Payload</c> = 方案 GUID 的字符串形式（<c>D</c> 格式）；空 = 当前活动方案。
+        /// 返回：<c>Payload</c> = 恢复后的快照（与 <c>query-power-policy</c> 同形）。
+        ///
+        /// 默认值只在方案性格（内置的平衡 / 节能 / 高性能）上存在。自定义与导入的方案
+        /// 读不到任何默认值，此时回 <c>Success = false</c> + 「该方案没有系统默认值」，
+        /// 而不是假装恢复成当前值或 0。
+        ///
+        /// 与设置页的「恢复默认电源策略」是两件事：那条写一组折中值，这条读系统自己那份。
+        /// </summary>
+        public const string CommandRestorePowerDefaults = "restore-power-defaults";
 
         /// <summary>
         /// 列出本机全部电源方案。

@@ -516,6 +516,7 @@ public partial class PowerViewModel : ObservableObject
         OnPropertyChanged(nameof(CanOperate));
         OnPropertyChanged(nameof(CanApply));
         ApplyCommand.NotifyCanExecuteChanged();
+        RestoreSystemDefaultsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanSaveToPlan));
         PlanHub.Power.RefreshApplyState();
         SaveToCurrentPlanCommand.NotifyCanExecuteChanged();
@@ -940,23 +941,60 @@ public partial class PowerViewModel : ObservableObject
         return payload;
     }
 
-    /// <summary>「恢复默认」：把当前分段填成一组折中值</summary>
-    [RelayCommand]
-    private void RestoreDefaults()
+    /// <summary>「恢复默认」：把所选方案写回 Windows 该方案的默认值</summary>
+    [RelayCommand(CanExecute = nameof(CanOperate))]
+    private void RestoreSystemDefaults()
     {
-        _suppressDirty = true;
+        if (SelectedScheme is not { IsCreateNew: false } scheme || scheme.Guid == Guid.Empty)
+            return;
+
+        ConfirmService.Instance.Request(
+            "恢复系统默认值",
+            new[]
+            {
+                $"把「{scheme.Name}」的八项参数写回 Windows 该方案的默认值",
+                "自定义方案没有系统默认值，会提示无法恢复",
+            },
+            () => AsyncRunner.Fire(() => RestoreSystemDefaultsCoreAsync(scheme)),
+            "恢复");
+    }
+
+    private async Task RestoreSystemDefaultsCoreAsync(PowerScheme scheme)
+    {
+        IsBusy = true;
 
         try
         {
-            Current.ApplyDefaults(IsAcMode ? PowerPolicyDefaults.Ac : PowerPolicyDefaults.Dc);
+            IpcOutcome<PowerPolicySnapshot> outcome = await WorkerBridge.Instance
+                .RestorePowerDefaultsAsync(scheme.Guid, ApplyTimeoutMs)
+                .ConfigureAwait(true);
+
+            if (outcome.TransportFailed)
+            {
+                MarkWorkerUnreachable();
+                ToastService.Instance.ShowError("后台服务未连接，电源默认值未恢复");
+                return;
+            }
+
+            if (outcome.Value is not null)
+            {
+                IsWorkerAvailable = true;
+                ApplySnapshot(outcome.Value);
+            }
+
+            if (!outcome.Success)
+                ToastService.Instance.ShowError(outcome.Message);
+            else
+                ToastService.Instance.Show(outcome.Message);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Instance.ShowError($"恢复默认值失败：{ex.Message}");
         }
         finally
         {
-            _suppressDirty = false;
+            IsBusy = false;
         }
-
-        NotifyAllValues();
-        RefreshDirty();
     }
 
     /// <summary>丢弃界面改动，回到上次生效的值。</summary>
