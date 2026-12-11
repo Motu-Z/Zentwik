@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Zentwik.Core.Helpers;
 using Zentwik.Core.Ipc;
@@ -37,6 +37,7 @@ namespace Zentwik.Core.Serialization
 
     // 同上：调校方案的功耗墙块（以及 tuning.json 里的那一份）也复用了 IPC 载荷类型。
     [JsonSerializable(typeof(PowerLimitRequest))]
+    [JsonSerializable(typeof(IntelTuningBlock))]
     [JsonSerializable(typeof(LegacyProfileFile))]
     [JsonSerializable(typeof(ScenarioFile))]
     public sealed partial class AppJsonContext : JsonSerializerContext

@@ -29,6 +29,9 @@ namespace Zentwik.Core.Helpers
         /// </summary>
         public PowerLimitRequest? PowerLimit { get; set; }
 
+        /// <summary>Intel 调校块；null = 不碰。与 CO / FMax / 功耗墙互斥。</summary>
+        public IntelTuningBlock? Intel { get; set; }
+
         /// <summary>最近一次成功应用的时间（本地时间，ISO8601）。</summary>
         public string? AppliedAt { get; set; }
     }

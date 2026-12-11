@@ -347,6 +347,7 @@ public sealed class WorkerBridge
         string? powerSchemeGuid = null,
         ApplyPowerPolicyPayload? powerPolicy = null,
         PowerLimitRequest? powerLimit = null,
+        IntelTuningBlock? intel = null,
         int timeoutMs = 5_000,
         CancellationToken cancellationToken = default)
     {
@@ -361,6 +362,7 @@ public sealed class WorkerBridge
                 PowerSchemeGuid = powerSchemeGuid,
                 PowerPolicy = powerPolicy,
                 PowerLimit = powerLimit,
+                Intel = intel,
             },
             IpcJsonContext.Default.SavePlanPayload);
 

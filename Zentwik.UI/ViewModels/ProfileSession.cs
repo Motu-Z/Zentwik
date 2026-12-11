@@ -460,6 +460,8 @@ public sealed class PlanScope : ViewModelBase
             item.CoreMargins = entry.CoreMargins ?? Array.Empty<int>();
             item.FMaxMHz = entry.FMaxMHz;
             item.PowerLimit = entry.PowerLimit;
+            item.Intel = entry.Intel;
+            item.Vendor = entry.Vendor ?? string.Empty;
             item.RuleCount = entry.RuleCount;
             item.RuleDigest = entry.RuleDigest ?? string.Empty;
             item.PowerSchemeGuid = entry.PowerSchemeGuid;
@@ -495,6 +497,9 @@ public sealed class PlanScope : ViewModelBase
         {
             case PlanKind.Tuning:
             {
+                if (item.Intel is { IsEmpty: false })
+                    return DescribeIntel(item.Intel);
+
                 // int.MinValue 表示该核读失败 / 被禁用，不参与区间，也不算进核数。
                 int[] usable = item.CoreMargins.Where(v => v != int.MinValue).ToArray();
                 string fMax = $"{item.FMaxMHz} MHz";
@@ -527,6 +532,20 @@ public sealed class PlanScope : ViewModelBase
                 return count > 0 ? $"{scheme} · {count} 项参数" : scheme;
             }
         }
+    }
+
+    /// <summary>Intel 方案摘要：核电压 + 倍频范围，没设倍频就只写电压。</summary>
+    private static string DescribeIntel(IntelTuningBlock intel)
+    {
+        string volts = intel.CoreMilliVolts is int core ? $"核 {core} mV" : "未设电压";
+
+        int[] ratios = intel.Ratios.Where(r => r > 0).ToArray();
+        if (ratios.Length == 0)
+            return volts;
+
+        int min = ratios.Min();
+        int max = ratios.Max();
+        return min == max ? $"{volts} · {min}x" : $"{volts} · {min}~{max}x";
     }
 
     /// <summary>功耗墙摘要：没设过就是空串，免得每份方案的行尾都拖一串「未设置」。</summary>
@@ -976,7 +995,8 @@ public sealed class PlanScope : ViewModelBase
         string? powerSchemeGuid = null,
         string? name = null,
         ApplyPowerPolicyPayload? powerPolicy = null,
-        PowerLimitRequest? powerLimit = null)
+        PowerLimitRequest? powerLimit = null,
+        IntelTuningBlock? intel = null)
     {
         if (PlanHub.SuppressWorkerInit)
             return Current;
@@ -996,7 +1016,8 @@ public sealed class PlanScope : ViewModelBase
                     fMaxMHz,
                     powerSchemeGuid,
                     powerPolicy,
-                    powerLimit)
+                    powerLimit,
+                    intel)
                 .ConfigureAwait(true);
 
             if (!outcome.Success)
@@ -1021,7 +1042,11 @@ public sealed class PlanScope : ViewModelBase
     }
 
     /// <summary>把刚下发的调校值写回内存里的那一份，免得切走再切回来看到旧值。</summary>
-    public void RememberTuning(int[] margins, uint fMaxMHz, PowerLimitRequest? powerLimit = null)
+    public void RememberTuning(
+        int[] margins,
+        uint fMaxMHz,
+        PowerLimitRequest? powerLimit = null,
+        IntelTuningBlock? intel = null)
     {
         if (Current is null)
             return;
@@ -1029,6 +1054,7 @@ public sealed class PlanScope : ViewModelBase
         Current.CoreMargins = margins;
         Current.FMaxMHz = fMaxMHz;
         Current.PowerLimit = powerLimit;
+        Current.Intel = intel;
 
         // 摘要读的就是这两个字段，不刷新会一直显示旧的核数与区间。
         Current.Summary = DescribePlan(Kind, Current);
@@ -1157,6 +1183,12 @@ public sealed class PlanItem : ViewModelBase
 
     /// <summary>这份方案存的功耗墙；null 或全空 = 不碰 DPTC。</summary>
     public PowerLimitRequest? PowerLimit { get; set; }
+
+    /// <summary>这份方案存的 Intel 调校；null = 不碰。</summary>
+    public IntelTuningBlock? Intel { get; set; }
+
+    /// <summary>"amd" / "intel" / 空 = 不分厂商。</summary>
+    public string Vendor { get; set; } = string.Empty;
 
     /// <summary>调度方案的规则条数。</summary>
     public int RuleCount { get; set; }

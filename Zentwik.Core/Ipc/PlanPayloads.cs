@@ -79,6 +79,14 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("powerLimit")]
         public PowerLimitRequest? PowerLimit { get; set; }
 
+        /// <summary>Intel 调校块。null = 不碰。仅调校方案有值。</summary>
+        [JsonPropertyName("intel")]
+        public IntelTuningBlock? Intel { get; set; }
+
+        /// <summary>调校方案出自哪种 CPU（"amd" / "intel" / 空 = 不分厂商）。</summary>
+        [JsonPropertyName("vendor")]
+        public string Vendor { get; set; } = string.Empty;
+
         /// <summary>规则条数。仅调度方案使用，界面靠它显示「N 条规则」。</summary>
         [JsonPropertyName("ruleCount")]
         public int RuleCount { get; set; }
@@ -180,10 +188,11 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("powerLimit")]
         public PowerLimitRequest? PowerLimit { get; set; }
 
-        /// <summary>
-        /// 可选的 Windows 电源方案 GUID。仅电源方案使用；
-        /// 不传表示「不动这一块」，新建时留空即「应用时不切换系统方案」。
-        /// </summary>
+        /// <summary>Intel 调校块；不传 = 沿用原值，传全空 = 清掉这一块。</summary>
+        [JsonPropertyName("intel")]
+        public IntelTuningBlock? Intel { get; set; }
+
+        /// <summary>要绑定的 Windows 电源方案 GUID；仅电源方案使用。</summary>
         [JsonPropertyName("powerSchemeGuid")]
         public string? PowerSchemeGuid { get; set; }
 

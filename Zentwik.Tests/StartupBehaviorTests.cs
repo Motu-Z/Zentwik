@@ -184,12 +184,7 @@ namespace Zentwik.Tests
 
         // ==================== 旧键一律忽略（不迁移） ====================
 
-        /// <summary>
-        /// 用临时目录跑一次真实的 Load：写入给定 ui.json 原文，返回读出来的设置。
-        ///
-        /// 这里要验证的是「读盘路径有没有偷偷做兼容」—— 只测 JsonSerializer
-        /// 会漏掉 ReadFromDisk 里可能被加回来的旧键探测。
-        /// </summary>
+        /// <summary>走真实的 Load 路径：只测 JsonSerializer 会漏掉读盘时的旧键兼容。</summary>
         private static UiSettings LoadFromJson(string json)
         {
             FakeAppPaths paths = new();

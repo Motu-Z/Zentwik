@@ -226,6 +226,24 @@ public partial class TuningViewModel
     /// <summary>Intel 下的「应用」：直接写 MSR，不经过方案。</summary>
     public bool CanApplyIntel => !IsBusy && IntelAvailable;
 
+    private IntelTuningBlock? BuildIntelBlock()
+    {
+        if (!IsIntel || IntelVoltages.Count < 3)
+            return null;
+
+        int[] ratios = IntelRatios.Select(r => r.Ratio).ToArray();
+
+        IntelTuningBlock block = new()
+        {
+            CoreMilliVolts = IntelVoltages[0].Value,
+            GpuMilliVolts = IntelVoltages[1].Value,
+            CacheMilliVolts = IntelVoltages[2].Value,
+            Ratios = ratios.Length == IntelTuningCodec.RatioSlots ? ratios : Array.Empty<int>()
+        };
+
+        return block.IsEmpty ? null : block;
+    }
+
     [RelayCommand(CanExecute = nameof(CanApplyIntel))]
     private async Task ApplyIntelAsync()
     {

@@ -404,7 +404,8 @@ public partial class TuningViewModel : ObservableObject
                     margins,
                     fMax,
                     name: newPlanName ?? PlanHub.Tuning.Current?.Name,
-                    powerLimit: powerLimit)
+                    powerLimit: powerLimit,
+                    intel: BuildIntelBlock())
                 .ConfigureAwait(true);
 
             if (saved is null)
@@ -428,7 +429,7 @@ public partial class TuningViewModel : ObservableObject
                 return;
             }
 
-            PlanHub.Tuning.RememberTuning(margins, fMax, powerLimit);
+            PlanHub.Tuning.RememberTuning(margins, fMax, powerLimit, BuildIntelBlock());
             AcceptCurrentAsBaseline();
             ToastService.Instance.Show($"已应用到「{saved.Name}」");
         }
@@ -464,7 +465,8 @@ public partial class TuningViewModel : ObservableObject
                     margins,
                     fMax,
                     name: PlanHub.Tuning.Current?.Name,
-                    powerLimit: powerLimit)
+                    powerLimit: powerLimit,
+                    intel: BuildIntelBlock())
                 .ConfigureAwait(true);
 
             if (saved is null)

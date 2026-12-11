@@ -32,6 +32,7 @@ namespace Zentwik.Core.Serialization
     [JsonSerializable(typeof(IntelTuningPayload))]
     [JsonSerializable(typeof(ApplyIntelTuningPayload))]
     [JsonSerializable(typeof(PowerLimitRequest))]
+    [JsonSerializable(typeof(IntelTuningBlock))]
     [JsonSerializable(typeof(PowerLimitSnapshot))]
     [JsonSerializable(typeof(PowerLimitResult))]
     [JsonSerializable(typeof(PlanQueryPayload))]

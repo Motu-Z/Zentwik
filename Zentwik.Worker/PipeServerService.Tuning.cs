@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -165,6 +165,10 @@ namespace Zentwik.Worker
                     parts.Add("CO");
                 if (outcome.FMaxApplied)
                     parts.Add("FMax");
+                if (outcome.PowerLimitApplied)
+                    parts.Add("功耗墙");
+                if (outcome.IntelApplied)
+                    parts.Add("Intel 调校");
 
                 message = parts.Count > 0
                     ? $"已写入 SMU：{string.Join(" + ", parts)}"

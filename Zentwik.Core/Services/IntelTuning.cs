@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Zentwik.Core.Smu;
 
 namespace Zentwik.Core.Services
@@ -77,6 +78,45 @@ namespace Zentwik.Core.Services
             return value;
         }
 
+    }
+
+    /// <summary>
+    /// 进方案与 tuning.json 的 Intel 调校块。字段为 null = 不碰；<c>Ratios</c> 为空 = 不碰倍频。
+    /// </summary>
+    public sealed class IntelTuningBlock
+    {
+        [JsonPropertyName("coreMilliVolts")]
+        public int? CoreMilliVolts { get; set; }
+
+        [JsonPropertyName("gpuMilliVolts")]
+        public int? GpuMilliVolts { get; set; }
+
+        [JsonPropertyName("cacheMilliVolts")]
+        public int? CacheMilliVolts { get; set; }
+
+        /// <summary>八档倍频，下标 0 = 1 个活跃核心。</summary>
+        [JsonPropertyName("ratios")]
+        public int[] Ratios { get; set; } = Array.Empty<int>();
+
+        [JsonIgnore]
+        public bool IsEmpty =>
+            CoreMilliVolts is null && GpuMilliVolts is null && CacheMilliVolts is null && Ratios.Length == 0;
+
+        public IntelTuningBlock Clone() => new()
+        {
+            CoreMilliVolts = CoreMilliVolts,
+            GpuMilliVolts = GpuMilliVolts,
+            CacheMilliVolts = CacheMilliVolts,
+            Ratios = Ratios.Length == 0 ? Array.Empty<int>() : (int[])Ratios.Clone()
+        };
+
+        public IntelTuningRequest ToRequest() => new()
+        {
+            CoreMilliVolts = CoreMilliVolts,
+            GpuMilliVolts = GpuMilliVolts,
+            CacheMilliVolts = CacheMilliVolts,
+            Ratios = Ratios.Length == 0 ? null : Ratios
+        };
     }
 
     /// <summary>一次 Intel 调校读数。<c>null</c> 表示该平面读不到。</summary>

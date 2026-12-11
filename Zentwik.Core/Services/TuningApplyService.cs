@@ -17,9 +17,11 @@ namespace Zentwik.Core.Services
         public bool CurveOptimizerApplied { get; set; }
         public bool FMaxApplied { get; set; }
         public bool PowerLimitApplied { get; set; }
+        public bool IntelApplied { get; set; }
 
         /// <summary>执行了写入且没有任何失败项。</summary>
-        public bool AnythingApplied => CurveOptimizerApplied || FMaxApplied || PowerLimitApplied;
+        public bool AnythingApplied =>
+            CurveOptimizerApplied || FMaxApplied || PowerLimitApplied || IntelApplied;
 
         public bool Success => !Skipped && Errors.Count == 0 && AnythingApplied;
 
@@ -48,6 +50,7 @@ namespace Zentwik.Core.Services
         private readonly IUiSettingsStore _settings;
         private readonly ITuningStore _tuning;
         private readonly IAmdTuningChannel _smu;
+        private readonly IIntelTuningChannel? _intel;
         private readonly IBootGuard? _bootGuard;
 
         public TuningApplyService(
@@ -55,7 +58,8 @@ namespace Zentwik.Core.Services
             IUiSettingsStore settings,
             ITuningStore tuning,
             IAmdTuningChannel smu,
-            IBootGuard? bootGuard = null)
+            IBootGuard? bootGuard = null,
+            IIntelTuningChannel? intel = null)
         {
             ArgumentNullException.ThrowIfNull(log);
             _log = log;
@@ -68,6 +72,7 @@ namespace Zentwik.Core.Services
 
             // 可选：单测直接 new 这个服务时不需要为了护栏去搭一套路径。
             _bootGuard = bootGuard;
+            _intel = intel;
         }
 
         /// <summary>最近一次执行结果，供调校页在加载后显示。</summary>
@@ -91,25 +96,30 @@ namespace Zentwik.Core.Services
             int[] margins = profile.CurveOptimizer ?? Array.Empty<int>();
             uint fMax = profile.FMaxMHz;
             PowerLimitRequest? powerLimit = profile.PowerLimit;
+            IntelTuningBlock? intel = profile.Intel;
 
             bool hasCo = margins.Length > 0 && margins.Any(v => v != int.MinValue);
             bool hasFMax = fMax > 0;
             bool hasPowerLimit = powerLimit is { IsEmpty: false };
+            bool hasIntel = intel is { IsEmpty: false };
 
             // 平台不匹配不是失败，也不是「没配置」；单独给出原因，避免日志把 Intel 机器报成写入失败。
-            if (_smu.Status == TuningChannelStatus.NotSupported)
+            if ((hasCo || hasFMax || hasPowerLimit) && _smu.Status == TuningChannelStatus.NotSupported)
                 return Skip(_smu.LastError ?? "当前平台的调校通道不适用");
+
+            if (hasIntel && (_intel is null || _intel.Status == TuningChannelStatus.NotSupported))
+                return Skip(_intel?.LastError ?? "当前平台的 Intel 调校通道不适用");
 
             // 跳过也算一次结果：调校页要靠它显示「本次启动未应用 + 原因」，
             // 否则用户无从区别「应用失败」和「压根没尝试」。
             if (!ignoreStartupGate && !_settings.Settings.ApplyTuningOnStartup)
                 return Skip("「启动时自动应用调校」已关闭，本次未写入 SMU");
 
-            if (!hasCo && !hasFMax && !hasPowerLimit)
+            if (!hasCo && !hasFMax && !hasPowerLimit && !hasIntel)
                 return Skip("没有已保存的调校，本次未写入 SMU");
 
             TuningApplyOutcome outcome = new();
-            Write(margins, fMax, powerLimit, hasCo, hasFMax, hasPowerLimit, outcome);
+            Write(margins, fMax, powerLimit, intel, hasCo, hasFMax, hasPowerLimit, hasIntel, outcome);
             return Record(outcome);
         }
 
@@ -128,43 +138,51 @@ namespace Zentwik.Core.Services
             int[] margins,
             uint fMax,
             PowerLimitRequest? powerLimit,
+            IntelTuningBlock? intel,
             bool hasCo,
             bool hasFMax,
             bool hasPowerLimit,
+            bool hasIntel,
             TuningApplyOutcome outcome)
         {
-            // WaitForAvailability(60) 只返回可用性布尔：驱动未就绪就跳过写入。
-            // 本方法只在后台线程被调用，等 60 秒不会冻住界面。
-            //
-            // 用完不 Dispose：Cpu.Dispose() 会 Opcode.Close() 掉进程级静态资源，
-            // 一键打哑所有 Cpu 的 SMU 通道。SmuReader.Dispose 本身已是 no-op。
-            if (!_smu.WaitForAvailability(60))
+            // Intel 平台上 AMD 通道就不适用，不为它等 60 秒。
+            bool amdWanted = hasCo || hasFMax || hasPowerLimit;
+            bool amdReady = amdWanted
+                && _smu.Status != TuningChannelStatus.NotSupported
+                && _smu.WaitForAvailability(60);
+
+            if (amdWanted && !amdReady)
             {
                 string reason = _smu.LastError ?? "PawnIO 未加载（60 秒内未就绪）";
                 outcome.Errors.Add($"{reason}，跳过调校写入");
                 _log.Error($"应用调校：{reason}，跳过写入");
-                return;
+
+                if (!hasIntel)
+                    return;
             }
 
             IAmdTuningChannel reader = _smu;
 
-            _log.Info(
-                $"启动应用调校：读取到已保存配置，CO {margins.Length} 核" +
-                (hasFMax ? $"，FMax {fMax} MHz" : "，未设置 FMax"));
+            if (amdReady)
+            {
+                _log.Info(
+                    $"启动应用调校：读取到已保存配置，CO {margins.Length} 核" +
+                    (hasFMax ? $"，FMax {fMax} MHz" : "，未设置 FMax"));
 
-            // ReadSnapshot 会填充写入所需的拓扑（核心数 / 每 CCD 核数）
-            try
-            {
-                SmuSnapshot snapshot = reader.ReadSnapshot();
-                if (!snapshot.Success)
+                // ReadSnapshot 会填充写入所需的拓扑（核心数 / 每 CCD 核数）
+                try
                 {
-                    _log.Error(
-                        $"启动应用调校：SMU 探测失败（{snapshot.Error}），继续尝试写入");
+                    SmuSnapshot snapshot = reader.ReadSnapshot();
+                    if (!snapshot.Success)
+                    {
+                        _log.Error(
+                            $"启动应用调校：SMU 探测失败（{snapshot.Error}），继续尝试写入");
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                _log.Warn($"启动应用调校：SMU 探测异常（继续尝试写入）：{ex.Message}");
+                catch (Exception ex)
+                {
+                    _log.Warn($"启动应用调校：SMU 探测异常（继续尝试写入）：{ex.Message}");
+                }
             }
 
             // ---------- 护栏：写硬件之前先落标记 ----------
@@ -174,7 +192,7 @@ namespace Zentwik.Core.Services
             _bootGuard?.BeginWrite();
 
             // ---------- CO ----------
-            if (hasCo)
+            if (amdReady && hasCo)
             {
                 // 补齐到实际核心数：配置文件可能来自核心数不同的机器
                 int coreCount = reader.CoreCount > 0 ? reader.CoreCount : margins.Length;
@@ -211,7 +229,7 @@ namespace Zentwik.Core.Services
             }
 
             // ---------- FMax ----------
-            if (hasFMax)
+            if (amdReady && hasFMax)
             {
                 try
                 {
@@ -243,7 +261,7 @@ namespace Zentwik.Core.Services
             // ---------- 功耗墙 ----------
             // DPTC 是会话级：固件重启就复位，所以每次开机都得重新下发一次，
             // 与 CO / FMax 一样靠这里「再来一遍」。
-            if (hasPowerLimit)
+            if (amdReady && hasPowerLimit)
             {
                 try
                 {
@@ -278,6 +296,45 @@ namespace Zentwik.Core.Services
                 {
                     outcome.Errors.Add($"功耗墙写入异常：{ex.Message}");
                     _log.Error($"启动应用调校：功耗墙写入异常：{ex.Message}");
+                }
+            }
+
+            // ---------- Intel 调校 ----------
+            if (hasIntel)
+            {
+                try
+                {
+                    if (_intel is null || !_intel.WaitForAvailability(60))
+                    {
+                        string reason = _intel?.LastError ?? "Intel MSR 通道未就绪";
+                        outcome.Errors.Add($"Intel 调校写入失败：{reason}");
+                        _log.Error($"启动应用调校：{reason}");
+                    }
+                    else
+                    {
+                        IntelTuningResult result = _intel.ApplyIntelTuning(intel!.ToRequest());
+
+                        if (result.Fatal is not null)
+                        {
+                            outcome.Errors.Add($"Intel 调校写入失败：{result.Fatal}");
+                            _log.Error($"启动应用调校：Intel 调校写入失败：{result.Fatal}");
+                        }
+                        else if (result.Failures.Count > 0)
+                        {
+                            outcome.Errors.Add($"Intel 调校：{string.Join("，", result.Failures)}");
+                            _log.Error($"启动应用调校：Intel 调校未完全落地（{string.Join("，", result.Failures)}）");
+                        }
+                        else
+                        {
+                            outcome.IntelApplied = true;
+                            _log.Info("启动应用调校：Intel 调校写入并回读一致");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    outcome.Errors.Add($"Intel 调校写入异常：{ex.Message}");
+                    _log.Error($"启动应用调校：Intel 调校写入异常：{ex.Message}");
                 }
             }
 

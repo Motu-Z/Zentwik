@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -121,6 +121,8 @@ namespace Zentwik.Worker
             CoreMargins = entry.CurveOptimizer ?? Array.Empty<int>(),
             FMaxMHz = entry.FMaxMHz,
             PowerLimit = entry.PowerLimit,
+            Intel = entry.Intel,
+            Vendor = entry.Vendor,
             RuleCount = entry.ScheduleRules?.Count ?? 0,
             RuleDigest = ScheduleRuleDigest.Of(
                 entry.ScheduleRules is null
@@ -178,13 +180,33 @@ namespace Zentwik.Worker
                     switch (kind)
                     {
                         case PlanKind.Tuning:
+                        {
+                            bool wantsIntel = request.Intel is { IsEmpty: false };
+
                             if (request.CoreMargins is not null)
                                 entry.CurveOptimizer = request.CoreMargins;
                             if (request.FMaxMHz.HasValue)
                                 entry.FMaxMHz = request.FMaxMHz.Value;
                             if (request.PowerLimit is not null)
                                 entry.PowerLimit = request.PowerLimit.IsEmpty ? null : request.PowerLimit;
+                            if (request.Intel is not null)
+                                entry.Intel = wantsIntel ? request.Intel : null;
+
+                            // AMD 与 Intel 内容互斥：存了 Intel 块就清掉 AMD 那三项，反之亦然。
+                            if (wantsIntel)
+                            {
+                                entry.CurveOptimizer = Array.Empty<int>();
+                                entry.FMaxMHz = 0;
+                                entry.PowerLimit = null;
+                                entry.Vendor = CpuVendorNames.Intel;
+                            }
+                            else if (entry.Intel is null)
+                            {
+                                entry.Vendor = CpuVendorNames.Amd;
+                            }
+
                             break;
+                        }
 
                         case PlanKind.Scheduling:
                         {
@@ -358,6 +380,18 @@ namespace Zentwik.Worker
             (bool success, string message, string status) = await Task.Run(
                 () =>
                 {
+                    PlanEntry? entry = _plans.Find(kind, id);
+
+                    string machineVendor = CpuVendorNames.ToName(CpuVendorProbe.Detect());
+                    string planVendor = entry?.Vendor ?? string.Empty;
+
+                    if (kind == PlanKind.Tuning
+                        && planVendor.Length > 0
+                        && !string.Equals(planVendor, machineVendor, StringComparison.Ordinal))
+                    {
+                        return (false, $"这份方案是为 {(planVendor == CpuVendorNames.Intel ? "Intel" : "AMD")} 处理器保存的，本机不适用", "failed");
+                    }
+
                     PlanApplyResult result = _plans.Apply(kind, id, ignoreStartupGate: true);
                     if (!result.Success)
                         return (false, result.Message, result.Status);

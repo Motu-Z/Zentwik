@@ -45,6 +45,12 @@ namespace Zentwik.Core.Services
 
         public PlanKind Kind { get; set; }
 
+        /// <summary>
+        /// 这份调校方案出自哪种 CPU（"amd" / "intel" / 空 = 不分厂商）。
+        /// 只对 <see cref="PlanKind.Tuning"/> 有意义；空值是旧方案，读时按字段推断。
+        /// </summary>
+        public string Vendor { get; set; } = string.Empty;
+
         public string UpdatedAt { get; set; } = DateTime.Now.ToString("o");
 
         /// <summary>逐核 CO。仅 <see cref="PlanKind.Tuning"/> 使用。</summary>
@@ -59,6 +65,9 @@ namespace Zentwik.Core.Services
         /// 因为固件重启会把 DPTC 复位。
         /// </summary>
         public PowerLimitRequest? PowerLimit { get; set; }
+
+        /// <summary>Intel 调校块（电压三平面 + 八档倍频）。null = 不碰，且与 AMD 字段互斥。</summary>
+        public IntelTuningBlock? Intel { get; set; }
 
         /// <summary>绑核规则快照。仅 <see cref="PlanKind.Scheduling"/> 使用。</summary>
         public List<ScheduleRule> ScheduleRules { get; set; } = new();
@@ -347,6 +356,7 @@ namespace Zentwik.Core.Services
                     CurveOptimizer = (int[])tuning.CurveOptimizer.Clone(),
                     FMaxMHz = tuning.FMaxMHz,
                     PowerLimit = ClonePowerLimit(tuning.PowerLimit),
+                    Intel = tuning.Intel?.Clone(),
                 });
             }
 
@@ -597,7 +607,8 @@ namespace Zentwik.Core.Services
                         CurveOptimizer = (int[])entry.CurveOptimizer.Clone(),
                         FMaxMHz = entry.FMaxMHz,
                         FMaxBaselineMHz = _tuning.Profile.FMaxBaselineMHz,
-                        PowerLimit = ClonePowerLimit(entry.PowerLimit)
+                        PowerLimit = ClonePowerLimit(entry.PowerLimit),
+                        Intel = entry.Intel?.Clone()
                     });
 
                     TuningApplyOutcome? outcome = _tuningApply.ApplyFromStore(ignoreStartupGate);
@@ -695,6 +706,7 @@ namespace Zentwik.Core.Services
                         CurveOptimizer = (int[])tuning.CurveOptimizer.Clone(),
                         FMaxMHz = tuning.FMaxMHz,
                         PowerLimit = ClonePowerLimit(tuning.PowerLimit),
+                        Intel = tuning.Intel?.Clone(),
                     };
                 }
 
