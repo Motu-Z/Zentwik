@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
@@ -13,15 +13,16 @@ namespace Zentwik.Core.Services
     /// 进程快照服务（低占用版）。
     ///
     /// 关键点：
-    ///   1. 用 Win32 <c>Toolhelp32Snapshot</c> 一次性拿全系统进程名 + PID，
-    ///      不再逐个 <c>Process.GetProcesses()</c> 再打开 <c>MainModule</c>（那会为每个进程
-    ///      打开模块句柄，权限不足时还抛异常，开销与失败率都很高）。
+    ///   1. 用 <c>NtQuerySystemInformation(SystemProcessInformation)</c> 一次拿全系统
+    ///      进程名、PID、创建时间、累计 CPU 时间、基础优先级，见 <see cref="SystemProcessSnapshot"/>。
+    ///      不再逐个 <c>Process.GetProcesses()</c> 打开 <c>MainModule</c>，
+    ///      也不必为算占用率逐进程 <c>OpenProcess + GetProcessTimes</c>。
     ///   2. 可执行文件路径用 <c>OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)</c> +
     ///      <c>QueryFullProcessImageName</c> 取，权限要求比 MainModule 低得多；
     ///      并按 PID 缓存。<b>解析失败会退避重试</b>，见 <see cref="ResolvePath"/>。
-    ///   3. CPU 占用率用 <c>GetProcessTimes</c> 做<b>滑动窗口平均</b>，见 <see cref="ComputeCpu"/>。
+    ///   3. CPU 占用率取全表里的 Kernel+User 累计值做<b>滑动窗口平均</b>，见 <see cref="ComputeCpu"/>。
     ///
-    /// 采样跑在独立后台线程上（旧实现把整轮 Toolhelp 遍历与对每个进程的
+    /// 采样跑在独立后台线程上（旧实现把整轮遍历与对每个进程的
     /// OpenProcess 都压在主线程，是消费方列表掉帧的直接原因）。
     ///
     /// 生命周期：应用启动即开始周期采样，调度页打开后直接消费最新快照。
@@ -38,50 +39,7 @@ namespace Zentwik.Core.Services
 
         // ---------- Win32 互操作 ----------
 
-        private const uint TH32CS_SNAPPROCESS = 0x00000002;
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-
-        // 必须是 64 位全 1：new IntPtr(uint) 会零扩展成 0x00000000FFFFFFFF，
-        // 与 64 位进程里真实的 INVALID_HANDLE_VALUE（0xFFFFFFFFFFFFFFFF）比不上。
-        private const long INVALID_HANDLE_VALUE = -1;
-
-        /// <summary>
-        /// Toolhelp 快照条目。
-        ///
-        /// <c>szExeFile</c> 用固定长度内联缓冲区而不是 <c>ByValTStr</c>：
-        /// 源生成的 P/Invoke 不支持字符串字段的按值封送，含 string 的结构体会被
-        /// 判为不可封送（SYSLIB1051）。定长 char 缓冲区是纯 blittable 的，
-        /// 既不需要运行时封送，也不会因裁剪掉封送桩而在 AOT 下失败。
-        /// </summary>
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private unsafe struct PROCESSENTRY32
-        {
-            public uint dwSize;
-            public uint cntUsage;
-            public uint th32ProcessID;
-            public IntPtr th32DefaultHeapID;
-            public uint th32ModuleID;
-            public uint cntThreads;
-            public uint th32ParentProcessID;
-            public int pcPriClassBase;
-            public uint dwFlags;
-            public fixed char szExeFile[260];
-        }
-
-        [LibraryImport("kernel32.dll", SetLastError = true)]
-        private static partial IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
-
-        [LibraryImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-
-        [LibraryImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
-
-        [LibraryImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool CloseHandle(IntPtr hObject);
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
         private static partial IntPtr OpenProcess(
@@ -98,32 +56,15 @@ namespace Zentwik.Core.Services
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool GetProcessTimes(
-            IntPtr hProcess,
-            out long lpCreationTime,
-            out long lpExitTime,
-            out long lpKernelTime,
-            out long lpUserTime);
-
-        /// <summary>读取定长缓冲区里的进程名（以第一个 NUL 为界，不越过 260 字符）。</summary>
-        private static unsafe string ReadExeName(ref PROCESSENTRY32 entry)
-        {
-            fixed (char* raw = entry.szExeFile)
-            {
-                ReadOnlySpan<char> span = new(raw, 260);
-                int end = span.IndexOf('\0');
-                return end < 0 ? new string(span) : new string(span[..end]);
-            }
-        }
+        private static partial bool CloseHandle(IntPtr hObject);
 
         // ---------- 采样状态 ----------
 
         /// <summary>单个进程的采样记录（用于 CPU 滑动窗口与路径缓存）。</summary>
         private sealed class ProcSample
         {
-            public long KernelTicks;
-            public long UserTicks;
-            public long StampTicks;
+            /// <summary>进程创建时间：PID 被复用时换成新进程，这份记录必须整体作废。</summary>
+            public long CreateTime;
 
             public string Path = string.Empty;
             public bool PathResolved;
@@ -154,6 +95,8 @@ namespace Zentwik.Core.Services
             public int PriorityClass { get; init; }
         }
 
+        private readonly SystemProcessSnapshot _snapshot = new();
+        private readonly List<ProcessIdentity> _frame = new(512);
         private readonly Dictionary<int, ProcSample> _samples = new();
         private readonly List<Entry> _latest = new();
         private readonly object _gate = new();
@@ -419,58 +362,30 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>执行一次快照采集（单次 Toolhelp 遍历 + 按需查路径）。</summary>
+        /// <summary>执行一次快照采集（单次系统调用 + 按需查路径）。</summary>
         private List<Entry> Collect()
         {
-            List<Entry> result = new();
             long now = Stopwatch.GetTimestamp();
+            List<ProcessIdentity> frame = _snapshot.Capture(_frame);
 
-            IntPtr snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            if (snapshot == IntPtr.Zero || snapshot == new IntPtr(INVALID_HANDLE_VALUE))
-                return result;
+            List<Entry> result = new(frame.Count);
 
-            try
+            foreach (ProcessIdentity item in frame)
             {
-                PROCESSENTRY32 entry = new() { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32>() };
+                ProcSample sample;
+                lock (_sampleGate)
+                    sample = GetOrCreateSample(item.Pid, item.CreateTime);
 
-                if (Process32FirstW(snapshot, ref entry))
+                ResolvePath(item.Pid, sample, now);
+
+                result.Add(new Entry
                 {
-                    do
-                    {
-                        string name = ReadExeName(ref entry);
-                        if (string.IsNullOrWhiteSpace(name))
-                            continue;
-
-                        if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                            name += ".exe";
-
-                        int pid = (int)entry.th32ProcessID;
-
-                        ProcSample sample;
-                        lock (_sampleGate)
-                            sample = GetOrCreateSample(pid);
-
-                        double cpu = 0.0;
-                        if (ReadProcessTimes(pid, sample))
-                            cpu = ComputeCpu(sample, now);
-
-                        ResolvePath(pid, sample, now);
-
-                        result.Add(new Entry
-                        {
-                            Name = name,
-                            Pid = pid,
-                            Path = sample.Path,
-                            Cpu = cpu,
-                            PriorityClass = entry.pcPriClassBase
-                        });
-                    }
-                    while (Process32NextW(snapshot, ref entry));
-                }
-            }
-            finally
-            {
-                CloseHandle(snapshot);
+                    Name = item.Name,
+                    Pid = item.Pid,
+                    Path = sample.Path,
+                    Cpu = ComputeCpu(sample, item.CpuTime100Ns, now),
+                    PriorityClass = item.BasePriority
+                });
             }
 
             PruneDeadSamples(result);
@@ -488,9 +403,8 @@ namespace Zentwik.Core.Services
         /// 改成维护一个 30 秒窗口，每次用窗口里<b>最老的那一点</b>与当前比，
         /// 得到的是这整段时间的平均值，短时抖动被摊平，排序才站得住。
         /// </summary>
-        private double ComputeCpu(ProcSample sample, long now)
+        private double ComputeCpu(ProcSample sample, long total, long now)
         {
-            long total = sample.KernelTicks + sample.UserTicks;
             sample.CpuWindow.Enqueue((now, total));
 
             while (sample.CpuWindow.Count > 0 && now - sample.CpuWindow.Peek().Stamp > CpuWindowTicks)
@@ -595,37 +509,18 @@ namespace Zentwik.Core.Services
             }
         }
 
-        private ProcSample GetOrCreateSample(int pid)
+        /// <summary>
+        /// 取该 PID 的采样记录。PID 相同但创建时间不同，说明这个号已被系统回收给新进程，
+        /// 旧记录里的路径、失败状态、CPU 窗口全部作废。
+        /// </summary>
+        private ProcSample GetOrCreateSample(int pid, long createTime)
         {
-            if (!_samples.TryGetValue(pid, out ProcSample? s))
-            {
-                s = new ProcSample();
-                _samples[pid] = s;
-            }
+            if (_samples.TryGetValue(pid, out ProcSample? s) && s.CreateTime == createTime)
+                return s;
+
+            s = new ProcSample { CreateTime = createTime };
+            _samples[pid] = s;
             return s;
-        }
-
-        /// <summary>读取进程时间片（内核 + 用户）。</summary>
-        private bool ReadProcessTimes(int pid, ProcSample sample)
-        {
-            IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
-            if (handle == IntPtr.Zero)
-                return false;
-
-            try
-            {
-                if (!GetProcessTimes(handle, out _, out _, out long kernel, out long user))
-                    return false;
-
-                sample.KernelTicks = kernel;
-                sample.UserTicks = user;
-                sample.StampTicks = Stopwatch.GetTimestamp();
-                return true;
-            }
-            finally
-            {
-                CloseHandle(handle);
-            }
         }
 
         /// <summary>取进程可执行文件完整路径（权限不足时返回空串）。</summary>
