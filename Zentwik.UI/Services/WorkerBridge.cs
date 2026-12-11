@@ -264,6 +264,39 @@ public sealed class WorkerBridge
         return ToOutcome(response, IpcJsonContext.Default.IntelTuningPayload);
     }
 
+    /// <summary>读当前生效的功耗上限（只读）。</summary>
+    public async Task<IpcOutcome<PowerLimitSnapshot>> QueryPowerLimitsAsync(
+        int timeoutMs = 15_000,
+        CancellationToken cancellationToken = default)
+    {
+        PipeResponse? response = await SendAsync(
+            WorkerPipeContract.CommandQueryPowerLimit,
+            null,
+            timeoutMs,
+            cancellationToken).ConfigureAwait(false);
+
+        return ToOutcome(response, IpcJsonContext.Default.PowerLimitSnapshot);
+    }
+
+    /// <summary>写功耗墙；FAST / SLOW 由 Worker 侧回读核对后再回话。</summary>
+    public async Task<IpcOutcome<PowerLimitResult>> ApplyPowerLimitsAsync(
+        PowerLimitRequest request,
+        int timeoutMs = 30_000,
+        CancellationToken cancellationToken = default)
+    {
+        string payload = JsonSerializer.Serialize(
+            request,
+            IpcJsonContext.Default.PowerLimitRequest);
+
+        PipeResponse? response = await SendAsync(
+            WorkerPipeContract.CommandApplyPowerLimit,
+            payload,
+            timeoutMs,
+            cancellationToken).ConfigureAwait(false);
+
+        return ToOutcome(response, IpcJsonContext.Default.PowerLimitResult);
+    }
+
     // 方案（plans.json，三类各自独立）
 
     /// <summary>三类分开查，而不是一次全拿：三页各管各的方案， 合成一次会让「切了调校方案，进程页的方案条也跟着变」</summary>
@@ -313,6 +346,7 @@ public sealed class WorkerBridge
         uint? fMaxMHz = null,
         string? powerSchemeGuid = null,
         ApplyPowerPolicyPayload? powerPolicy = null,
+        PowerLimitRequest? powerLimit = null,
         int timeoutMs = 5_000,
         CancellationToken cancellationToken = default)
     {
@@ -326,6 +360,7 @@ public sealed class WorkerBridge
                 FMaxMHz = fMaxMHz,
                 PowerSchemeGuid = powerSchemeGuid,
                 PowerPolicy = powerPolicy,
+                PowerLimit = powerLimit,
             },
             IpcJsonContext.Default.SavePlanPayload);
 
@@ -449,13 +484,15 @@ public sealed class WorkerBridge
     // 电源策略
 
     /// <summary>/ DC 五项 + 方案名 + 有无电池）</summary>
+    /// <param name="scheme">读哪一份方案。null = 当前活动方案（不切换系统方案）。</param>
     public async Task<IpcOutcome<PowerPolicySnapshot>> QueryPowerPolicyAsync(
+        Guid? scheme = null,
         int timeoutMs = 5_000,
         CancellationToken cancellationToken = default)
     {
         PipeResponse? response = await SendAsync(
             WorkerPipeContract.CommandQueryPowerPolicy,
-            null,
+            scheme?.ToString("D"),
             timeoutMs,
             cancellationToken).ConfigureAwait(false);
 

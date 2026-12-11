@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -296,16 +296,18 @@ namespace Zentwik.Core.Services
             Changed?.Invoke();
         }
 
-        /// <summary>切换总闸。</summary>
-        public void SetEnabled(bool enabled)
+        /// <summary>切换总闸。返回 false 表示落盘失败，内存已改。</summary>
+        public bool SetEnabled(bool enabled)
         {
+            bool persisted = true;
+
             lock (Sync)
             {
                 if (Enabled == enabled)
-                    return;
+                    return true;
 
                 Enabled = enabled;
-                Persist();
+                persisted = Persist();
             }
 
             // 关掉总闸就不再有人替这些绑定时段负责，留着等于规则没了还占着核。
@@ -319,11 +321,14 @@ namespace Zentwik.Core.Services
 
             _log.Info(enabled ? "场景自动切换：已开启" : "场景自动切换：已关闭");
             Changed?.Invoke();
+            return persisted;
         }
 
-        /// <summary>新增或按 Id 覆盖一条规则。</summary>
-        public void Save(ScenarioRule rule)
+        /// <summary>新增或按 Id 覆盖一条规则。返回 false 表示落盘失败，内存已改。</summary>
+        public bool Save(ScenarioRule rule)
         {
+            bool persisted;
+
             lock (Sync)
             {
                 int index = IndexOfId(rule.Id);
@@ -332,10 +337,11 @@ namespace Zentwik.Core.Services
                 else
                     _rules.Add(rule);
 
-                Persist();
+                persisted = Persist();
             }
 
             Changed?.Invoke();
+            return persisted;
         }
 
         public bool Delete(string id)
@@ -660,14 +666,7 @@ namespace Zentwik.Core.Services
             if (result.Success)
             {
                 // 系统计划换人了，「生效中」标记要跟着走，否则界面还写上一份。
-                try
-                {
-                    _plans.MarkActive(PlanKind.Power, plan?.Id ?? _plans.FindPowerByScheme(guid)?.Id);
-                }
-                catch (Exception)
-                {
-                    // 记账失败不影响「系统已切过去」这件事。
-                }
+                _plans.MarkActive(PlanKind.Power, plan?.Id ?? _plans.FindPowerByScheme(guid)?.Id);
 
                 _log.Info($"场景电源：已切换到电源方案 {guid}");
             }
@@ -703,18 +702,8 @@ namespace Zentwik.Core.Services
 
             foreach (System.Diagnostics.Process process in processes)
             {
-                try
-                {
-                    ids.Add(process.Id);
-                }
-                catch (InvalidOperationException)
-                {
-                    // 进程已退出，跳过。
-                }
-                finally
-                {
-                    process.Dispose();
-                }
+                ids.Add(process.Id);
+                process.Dispose();
             }
 
             return ids;
@@ -842,7 +831,7 @@ namespace Zentwik.Core.Services
             return -1;
         }
 
-        private void Persist()
+        private bool Persist()
         {
             try
             {
@@ -851,10 +840,12 @@ namespace Zentwik.Core.Services
                     Enabled = Enabled,
                     Rules = _rules.ToList()
                 }, AppJsonContext.Default.ScenarioFile);
+                return true;
             }
             catch (Exception ex)
             {
                 _log.Error($"保存场景规则失败：{ex.Message}");
+                return false;
             }
         }
     }
