@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Zentwik.Core.Ipc;
@@ -156,6 +156,7 @@ public partial class PowerViewModel : ObservableObject
     public ObservableCollection<PowerScheme> Schemes { get; } = new();
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SetActiveSchemeCommand))]
     private PowerScheme? _selectedScheme;
 
     partial void OnSelectedSchemeChanged(PowerScheme? value)
@@ -179,8 +180,9 @@ public partial class PowerViewModel : ObservableObject
             return;
         }
 
-        // 切换会重读系统值，页面上还没应用的改动会被一并冲掉 —— 与面板换方案同一套口径：
-        // 先确认再切，别让用户以为改动跟着过去了。
+        // 换查看对象会把还没应用的改动冲掉，先确认。
+        // 注意这里不切系统方案：选中只决定「面板在看哪一份」，
+        // 改系统当前计划是显式动作（见 SetActiveSchemeCommand）。
         if (IsDirty)
         {
             PowerScheme target = value;
@@ -191,15 +193,15 @@ public partial class PowerViewModel : ObservableObject
             CollectPending(pending, _dc, _appliedDc);
 
             ConfirmService.Instance.Request(
-                $"切换到「{target.Name}」将丢弃未保存的改动",
+                $"改看「{target.Name}」将丢弃未保存的改动",
                 Shorten(pending),
-                () => SwitchConfirmed(target),
-                "丢弃并切换");
+                () => ViewScheme(target),
+                "丢弃并改看");
 
             return;
         }
 
-        _ = SwitchSchemeAsync(value);
+        _ = LoadSchemeAsync(value.Guid);
     }
 
     /// <summary>弹窗最多列 4 项，其余收成一行。</summary>
@@ -235,8 +237,8 @@ public partial class PowerViewModel : ObservableObject
             items.Add(label);
     }
 
-    /// <summary>确认丢弃改动之后真正切过去。先抑制一次选中回调，避免再弹一遍确认。</summary>
-    private void SwitchConfirmed(PowerScheme scheme)
+    /// <summary>确认丢弃改动之后换过去看。先抑制一次选中回调，避免再弹一遍确认。</summary>
+    private void ViewScheme(PowerScheme scheme)
     {
         _suppressSchemeSwitch = true;
 
@@ -249,8 +251,81 @@ public partial class PowerViewModel : ObservableObject
             _suppressSchemeSwitch = false;
         }
 
-        _ = SwitchSchemeAsync(scheme);
+        _ = LoadSchemeAsync(scheme.Guid);
     }
+
+    /// <summary>面板当前展示的是哪一份方案。null = 还没选，按活动方案读。</summary>
+    private Guid? ViewedSchemeId =>
+        SelectedScheme is { IsCreateNew: false } scheme && scheme.Guid != Guid.Empty
+            ? scheme.Guid
+            : null;
+
+    /// <summary>
+    /// 换查看对象：只重读这一份的值，**不切换系统当前方案**。
+    /// 写值同理，走 <see cref="ApplyPowerPolicyPayload.SchemeId"/> 点名，
+    /// 不再落到「此刻活动的那一份」上。
+    /// </summary>
+    /// <summary>读一份方案的值套到面板上。<paramref name="scheme"/> 为 null 时读活动方案。</summary>
+    private async Task LoadPolicyAsync(Guid? scheme, bool notifyOnFailure)
+    {
+        IpcOutcome<PowerPolicySnapshot> policy = await WorkerBridge.Instance
+            .QueryPowerPolicyAsync(scheme, QueryTimeoutMs)
+            .ConfigureAwait(true);
+
+        if (policy.TransportFailed)
+        {
+            MarkWorkerUnreachable();
+            return;
+        }
+
+        IsWorkerAvailable = true;
+        UnavailableText = "本机不支持";
+
+        if (policy.Value is not null)
+        {
+            ApplySnapshot(policy.Value);
+        }
+        else
+        {
+            MarkAllUnsupported(policy.Message);
+        }
+
+        if (!policy.Success && notifyOnFailure)
+        {
+            ToastService.Instance.ShowError(policy.Message);
+        }
+    }
+
+    private async Task LoadSchemeAsync(Guid guid)
+    {
+        IsBusy = true;
+
+        try
+        {
+            await LoadPolicyAsync(guid, notifyOnFailure: true).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Instance.ShowError($"读取电源方案失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>把系统当前计划换成选中这一份。这是唯一会改变系统状态的入口。</summary>
+    [RelayCommand(CanExecute = nameof(CanSetActiveScheme))]
+    private async Task SetActiveSchemeAsync()
+    {
+        if (SelectedScheme is not { IsCreateNew: false } scheme || scheme.Guid == ActiveSchemeGuid)
+            return;
+
+        await SwitchSchemeAsync(scheme).ConfigureAwait(true);
+    }
+
+    private bool CanSetActiveScheme =>
+        SelectedScheme is { IsCreateNew: false } scheme && scheme.Guid != ActiveSchemeGuid;
 
     [ObservableProperty]
     private Guid _activeSchemeGuid;
@@ -713,32 +788,7 @@ public partial class PowerViewModel : ObservableObject
                 ApplySchemeList(schemes.Value);
             }
 
-            IpcOutcome<PowerPolicySnapshot> policy = await WorkerBridge.Instance
-                .QueryPowerPolicyAsync(QueryTimeoutMs)
-                .ConfigureAwait(true);
-
-            if (policy.TransportFailed)
-            {
-                MarkWorkerUnreachable();
-                return;
-            }
-
-            IsWorkerAvailable = true;
-            UnavailableText = "本机不支持";
-
-            if (policy.Value is not null)
-            {
-                ApplySnapshot(policy.Value);
-            }
-            else
-            {
-                MarkAllUnsupported(policy.Message);
-            }
-
-            if (!policy.Success && notifyOnFailure)
-            {
-                ToastService.Instance.ShowError(policy.Message);
-            }
+            await LoadPolicyAsync(ViewedSchemeId, notifyOnFailure).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -861,7 +911,8 @@ public partial class PowerViewModel : ObservableObject
     /// <summary>与上次生效值的差异</summary>
     private ApplyPowerPolicyPayload BuildPatch()
     {
-        ApplyPowerPolicyPayload payload = new();
+        // 写的是面板正在看的那一份，不是系统此刻活动的那一份。
+        ApplyPowerPolicyPayload payload = new() { SchemeId = ViewedSchemeId };
 
         if (_ac.Epp != _appliedAc.Epp) payload.Epp = _ac.Epp;
         if (_ac.BoostMode != _appliedAc.BoostMode) payload.BoostMode = _ac.BoostMode;
@@ -1337,9 +1388,6 @@ public partial class PowerViewModel : ObservableObject
 
             if (!outcome.Success)
             {
-                // 切换没成，选中项必须退回真实的活动方案，否则界面会一直
-                // 显示用户点的那一份，而系统里生效的是另一份。
-                SyncSelectedScheme();
                 ToastService.Instance.ShowError(
                     outcome.TransportFailed ? "后台服务未连接，无法切换电源方案" : outcome.Message);
                 return;
@@ -1348,11 +1396,9 @@ public partial class PowerViewModel : ObservableObject
             ActiveSchemeGuid = scheme.Guid;
             ActiveSchemeName = scheme.Name;
 
-            // 换了方案，五项的值全变了，必须重读，不能只改名字。
-            _refreshTask = null;
-            await RefreshCoreAsync(notifyOnFailure: false).ConfigureAwait(true);
+            // 面板看的是选中那一份，切换只是让它变成系统当前计划，值没变，不必重读。
 
-            // 方案层的「生效中」也跟着变：后台已按这份计划反查归属并记账。
+            // 方案层的「生效中」跟着变：后台已按这份计划反查归属并记账。
             _suppressPlanLoad = true;
 
             try
@@ -1366,7 +1412,6 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            SyncSelectedScheme();
             ToastService.Instance.ShowError($"切换电源方案失败：{ex.Message}");
         }
         finally
@@ -1502,13 +1547,28 @@ public partial class PowerViewModel : ObservableObject
             _systemDc.CopyFrom(_dc);
             _hasSystemSnapshot = true;
 
-            ActiveSchemeGuid = snapshot.ActiveSchemeGuid;
-            ActiveSchemeName = snapshot.ActiveSchemeName;
+            // 快照描述的是「面板正在看的这一份」，不是系统此刻生效的那一份。
+            // 后者由方案列表的 activeGuid 单独给出，这里不能覆盖它。
+            Guid viewed = snapshot.ActiveSchemeGuid;
 
-            // 进到这一页时可能还没拉到方案列表，靠快照里的名字也要能显示出来。
-            if (Schemes.All(s => s.Guid != ActiveSchemeGuid))
+            if (viewed != Guid.Empty)
             {
-                Schemes.Add(new PowerScheme(snapshot.ActiveSchemeName, snapshot.ActiveSchemeGuid));
+                // 进到这一页时可能还没拉到方案列表，靠快照里的名字也要能显示出来。
+                if (Schemes.All(s => s.Guid != viewed))
+                {
+                    Schemes.Add(new PowerScheme(snapshot.ActiveSchemeName, viewed));
+                }
+
+                _suppressSchemeSwitch = true;
+
+                try
+                {
+                    SelectedScheme = Schemes.FirstOrDefault(s => s.Guid == viewed);
+                }
+                finally
+                {
+                    _suppressSchemeSwitch = false;
+                }
             }
         }
         finally
@@ -1516,7 +1576,6 @@ public partial class PowerViewModel : ObservableObject
             _suppressDirty = false;
         }
 
-        SyncSelectedScheme();
         NotifyAllValues();
         IsDirty = false;
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Zentwik.Core.Services
@@ -171,7 +171,21 @@ namespace Zentwik.Core.Services
             if (active is null)
                 return PowerPolicySnapshot.Unavailable(NoActiveSchemeForSnapshotMessage);
 
-            Guid scheme = active.Value;
+            return ReadSnapshot(active.Value);
+        }
+
+        /// <summary>
+        /// 读指定方案的完整快照。**不改变系统当前生效的方案** —— 列表选中哪一项就读哪一项。
+        ///
+        /// 快照里的 <see cref="PowerPolicySnapshot.ActiveSchemeGuid"/> 表达的是
+        /// 「这份值属于哪个方案」，不是「哪个方案在生效」；后者由方案列表的
+        /// <c>activeGuid</c> 单独给出。
+        /// </summary>
+        public PowerPolicySnapshot ReadSnapshot(Guid scheme)
+        {
+            if (scheme == Guid.Empty)
+                return PowerPolicySnapshot.Unavailable(NoActiveSchemeForSnapshotMessage);
+
             string? name = _api.ReadFriendlyName(scheme);
             (bool hasBattery, bool? onAc) = _api.ReadPowerSupply();
 
@@ -283,14 +297,14 @@ namespace Zentwik.Core.Services
         /// EPP，0-100。超出范围直接拒绝，不写系统。
         /// <paramref name="dc"/> 为 true 时写电池那一套。
         /// </summary>
-        public (bool Success, string? Error) WriteEpp(int value, bool dc = false)
+        public (bool Success, string? Error) WriteEpp(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelEpp, dc);
 
             if (value < 0 || value > 100)
                 return (false, DescribeOutOfRange(label, 0, 100));
 
-            return WriteCore(SubProcessor, SettingEpp, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingEpp, (uint)value, label, dc, target);
         }
 
         /// <summary>
@@ -300,14 +314,14 @@ namespace Zentwik.Core.Services
         /// 那个错误码必须原样带出去（见 <see cref="WriteCore"/>），
         /// 不能在本地提前判死 —— 同型号主板不同 BIOS 版本的支持面就不一样。
         /// </summary>
-        public (bool Success, string? Error) WriteBoostMode(int value, bool dc = false)
+        public (bool Success, string? Error) WriteBoostMode(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelBoostMode, dc);
 
             if (value < 0 || value > 4)
                 return (false, DescribeOutOfRange(label, 0, 4));
 
-            return WriteCore(SubProcessor, SettingBoostMode, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingBoostMode, (uint)value, label, dc, target);
         }
 
         /// <summary>
@@ -317,61 +331,61 @@ namespace Zentwik.Core.Services
         /// 用户点这个滑块的目的是省电或降温，不是把机器变成上网本。
         /// 真设到 5% 的后果是整机卡到连界面都拖不动，而恢复要靠另一台机器改电源方案。
         /// </summary>
-        public (bool Success, string? Error) WriteMaxProcessorState(int value, bool dc = false)
+        public (bool Success, string? Error) WriteMaxProcessorState(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelMaxProcessorState, dc);
 
             if (value < 50 || value > 100)
                 return (false, DescribeOutOfRange(label, 50, 100));
 
-            return WriteCore(SubProcessor, SettingMaxProcessorState, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingMaxProcessorState, (uint)value, label, dc, target);
         }
 
         /// <summary>最小处理器状态，0-100。</summary>
-        public (bool Success, string? Error) WriteMinProcessorState(int value, bool dc = false)
+        public (bool Success, string? Error) WriteMinProcessorState(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelMinProcessorState, dc);
 
             if (value < 0 || value > 100)
                 return (false, DescribeOutOfRange(label, 0, 100));
 
-            return WriteCore(SubProcessor, SettingMinProcessorState, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingMinProcessorState, (uint)value, label, dc, target);
         }
 
         /// <summary>系统散热方式，0 = 被动（降温优先），1 = 主动（风扇优先）。</summary>
-        public (bool Success, string? Error) WriteCoolingPolicy(int value, bool dc = false)
+        public (bool Success, string? Error) WriteCoolingPolicy(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelCoolingPolicy, dc);
 
             if (value < 0 || value > 1)
                 return (false, DescribeOutOfRange(label, 0, 1));
 
-            return WriteCore(SubProcessor, SettingCoolingPolicy, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingCoolingPolicy, (uint)value, label, dc, target);
         }
 
         /// <summary>
         /// 核心停泊最小核心数，0-100。100 = 不停泊。
         /// 低于 100 时被停泊的核不算「可用」，CPU Set 软约束会让线程跑出集合。
         /// </summary>
-        public (bool Success, string? Error) WriteCoreParkingMin(int value, bool dc = false)
+        public (bool Success, string? Error) WriteCoreParkingMin(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelCoreParkingMin, dc);
 
             if (value < 0 || value > 100)
                 return (false, DescribeOutOfRange(label, 0, 100));
 
-            return WriteCore(SubProcessor, SettingCoreParkingMin, (uint)value, label, dc);
+            return WriteCore(SubProcessor, SettingCoreParkingMin, (uint)value, label, dc, target);
         }
 
         /// <summary>ASPM，0-2（0 关闭 / 1 中等节能 / 2 最大节能）。</summary>
-        public (bool Success, string? Error) WriteAspm(int value, bool dc = false)
+        public (bool Success, string? Error) WriteAspm(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelAspm, dc);
 
             if (value < 0 || value > 2)
                 return (false, DescribeOutOfRange(label, 0, 2));
 
-            return WriteCore(SubPciExpress, SettingAspm, (uint)value, label, dc);
+            return WriteCore(SubPciExpress, SettingAspm, (uint)value, label, dc, target);
         }
 
         /// <summary>
@@ -382,13 +396,14 @@ namespace Zentwik.Core.Services
         /// 一旦翻转，调用方每次读这段代码都要在脑子里做一次取反，
         /// 而取反错一次就是「想让 CPU 降频却把它锁在了最高频」。
         /// </summary>
-        public (bool Success, string? Error) WriteIdleDisable(bool disabled, bool dc = false)
+        public (bool Success, string? Error) WriteIdleDisable(bool disabled, bool dc = false, Guid? target = null)
             => WriteCore(
                 SubProcessor,
                 SettingIdleDisable,
                 disabled ? 1u : 0u,
                 ScopeLabel(LabelIdleDisable, dc),
-                dc);
+                dc,
+                target);
 
         /// <summary>
         /// 区分 AC / DC 的错误文案前缀。
@@ -668,15 +683,18 @@ namespace Zentwik.Core.Services
         /// 写入的唯一出口。取活动方案 → 写 → 把 Win32 错误码原样带出去。
         /// </summary>
         private (bool Success, string? Error) WriteCore(
-            Guid subgroup, Guid setting, uint value, string label, bool dc)
+            Guid subgroup, Guid setting, uint value, string label, bool dc, Guid? target)
         {
-            Guid? active = _api.GetActiveScheme();
-            if (active is null)
+            // 写谁由调用方点名；没点名才落到「当前活动方案」。
+            // 界面上编辑的是选中那一项，不是系统此刻在用的那一项 ——
+            // 旧实现每次都现读活动方案，于是改 A 会写进 B，且没有任何提示。
+            Guid scheme = target ?? _api.GetActiveScheme() ?? Guid.Empty;
+            if (scheme == Guid.Empty)
                 return (false, NoActiveSchemeMessage);
 
             uint result = dc
-                ? _api.WriteDcValueIndex(active.Value, subgroup, setting, value)
-                : _api.WriteAcValueIndex(active.Value, subgroup, setting, value);
+                ? _api.WriteDcValueIndex(scheme, subgroup, setting, value)
+                : _api.WriteAcValueIndex(scheme, subgroup, setting, value);
 
             if (result == 0)
                 return (true, null);

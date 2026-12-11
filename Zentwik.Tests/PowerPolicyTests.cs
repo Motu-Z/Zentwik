@@ -162,6 +162,58 @@ namespace Zentwik.Tests
         }
 
         [Fact]
+        public void QueryPowerPolicy_SchemeId_ReadsThatSchemeWithoutSwitching()
+        {
+            FakePowerPolicyApi api = BuildApi();
+            Guid other = new("11111111-2222-3333-4444-555555555555");
+
+            // 两份方案各有一份值：读错了对象，断言就露馅。
+            api.SchemeValues[(FakePowerPolicyApi.BalancedScheme, PowerPolicyService.SettingEpp)] = (50u, 50u);
+            api.SchemeValues[(other, PowerPolicyService.SettingEpp)] = (20u, 20u);
+
+            PipeResponse response = PipeServerService.RunQueryPowerPolicy(
+                new PowerPolicyService(api), other.ToString("D"));
+
+            Assert.True(response.Success);
+
+            PowerPolicySnapshot snapshot = ReadPayload(response);
+
+            // 快照属于点名的方案，值也来自那一份。
+            Assert.Equal(other, snapshot.ActiveSchemeGuid);
+            Assert.Equal(20, snapshot.Epp);
+
+            // 全程没去问「现在哪个方案在生效」—— 不激活就不可能改变系统状态。
+            Assert.Equal(0, api.GetSchemeCalls);
+            Assert.Empty(api.CalledGuids);
+
+            // 再按默认方式读一次，仍然是活动方案：上一次查询没有留下副作用。
+            PowerPolicySnapshot active = ReadPayload(
+                PipeServerService.RunQueryPowerPolicy(new PowerPolicyService(api)));
+
+            Assert.Equal(FakePowerPolicyApi.BalancedScheme, active.ActiveSchemeGuid);
+            Assert.Equal(50, active.Epp);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("not-a-guid")]
+        [InlineData("00000000-0000-0000-0000-000000000000")]
+        public void QueryPowerPolicy_UnusableSchemeId_FallsBackToActiveScheme(string? payload)
+        {
+            // 请求里的方案 ID 坏掉是常态（旧版界面、手改配置），
+            // 不能因此把整页读成「读不到方案」。
+            FakePowerPolicyApi api = BuildApi();
+
+            PowerPolicySnapshot snapshot = ReadPayload(
+                PipeServerService.RunQueryPowerPolicy(new PowerPolicyService(api), payload));
+
+            Assert.Equal(FakePowerPolicyApi.BalancedScheme, snapshot.ActiveSchemeGuid);
+            Assert.Equal(50, snapshot.Epp);
+        }
+
+        [Fact]
         public void ReadSnapshot_NeverReturnsNull()
         {
             FakePowerPolicyApi api = new() { ActiveScheme = null };
@@ -290,6 +342,37 @@ namespace Zentwik.Tests
             // 没提到的字段保持原值 —— 增量语义，不是「全量覆盖」。
             Assert.Equal(before, api.AcValues[PowerPolicyService.SettingBoostMode]);
             Assert.Equal(30u, api.AcValues[PowerPolicyService.SettingEpp]);
+        }
+
+        [Fact]
+        public void ApplyPowerPolicy_SchemeId_WritesThatSchemeOnly()
+        {
+            FakePowerPolicyApi api = BuildApi();
+            Guid other = new("11111111-2222-3333-4444-555555555555");
+
+            api.SchemeValues[(FakePowerPolicyApi.BalancedScheme, PowerPolicyService.SettingEpp)] = (50u, 50u);
+            api.SchemeValues[(other, PowerPolicyService.SettingEpp)] = (100u, 100u);
+
+            PipeResponse response = PipeServerService.RunApplyPowerPolicy(
+                new PowerPolicyService(api),
+                $"{{\"epp\":40,\"schemeId\":\"{other:D}\"}}");
+
+            Assert.True(response.Success);
+
+            // 值落到点名的方案上。
+            Assert.Equal(40u, api.SchemeValues[(other, PowerPolicyService.SettingEpp)].Ac);
+
+            // 活动方案一动没动：改别的方案不该影响系统此刻的行为。
+            Assert.Equal(
+                50u, api.SchemeValues[(FakePowerPolicyApi.BalancedScheme, PowerPolicyService.SettingEpp)].Ac);
+
+            // 写非活动方案不重新激活 —— 那份值等它自己被激活时生效。
+            Assert.Empty(api.CalledGuids);
+
+            // 回的快照是点名的方案，界面据它刷新才不会被拽回活动方案的值。
+            PowerPolicySnapshot snapshot = ReadPayload(response);
+            Assert.Equal(other, snapshot.ActiveSchemeGuid);
+            Assert.Equal(40, snapshot.Epp);
         }
 
         [Theory]

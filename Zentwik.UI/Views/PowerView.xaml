@@ -1,4 +1,4 @@
-<UserControl x:Class="Zentwik.UI.Views.PowerView"
+﻿<UserControl x:Class="Zentwik.UI.Views.PowerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
@@ -82,6 +82,16 @@
                             VerticalAlignment="Center"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Style="{StaticResource ActionButtonStyle}"
+                            automation:AutomationProperties.Name="设为当前计划"
+                            ToolTip="把系统当前使用的电源方案换成这一份"
+                            Command="{Binding SetActiveSchemeCommand}"
+                            Visibility="{Binding CanSetActiveScheme, Converter={StaticResource BoolToVis}}"
+>
+                        <TextBlock Text="设为当前计划" />
+                    </Button>
+
+                    <Button Style="{StaticResource ActionButtonStyle}"
+                            Margin="8,0,0,0"
                             automation:AutomationProperties.Name="回读"
                             Command="{Binding RefreshCommand}"
                             IsEnabled="{Binding CanOperate}"
@@ -102,7 +112,7 @@
                     <Button Style="{StaticResource PrimaryButtonStyle}"
                             Margin="8,0,0,0"
                             automation:AutomationProperties.Name="{Binding Plans.ApplyButtonText}"
-                            ToolTip="将当前参数保存到所选方案，并写入系统"
+                            ToolTip="将当前参数保存到所选方案，并写入这一份电源方案"
                             Command="{Binding ApplyCommand}"
                             IsEnabled="{Binding CanApply}">
                         <TextBlock Text="{Binding Plans.ApplyButtonText}" />

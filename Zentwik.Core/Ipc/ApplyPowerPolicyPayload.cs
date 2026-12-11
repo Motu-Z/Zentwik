@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace Zentwik.Core.Ipc
 {
@@ -17,6 +17,16 @@ namespace Zentwik.Core.Ipc
     /// </summary>
     public sealed class ApplyPowerPolicyPayload
     {
+        /// <summary>
+        /// 写到哪个方案。null = 当前活动方案。
+        ///
+        /// 界面编辑的是列表里选中的那一项，它未必是系统此刻在用的那一项；
+        /// 不点名就只能写活动方案，等于改 A 写进 B。
+        /// 不参与 <see cref="IsEmpty"/>：只点名不写值仍然是空请求。
+        /// </summary>
+        [JsonPropertyName("schemeId")]
+        public Guid? SchemeId { get; set; }
+
         /// <summary>EPP，0-100。null = 不改。</summary>
         [JsonPropertyName("epp")]
         public int? Epp { get; set; }
