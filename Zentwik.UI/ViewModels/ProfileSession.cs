@@ -539,13 +539,22 @@ public sealed class PlanScope : ViewModelBase
     {
         string volts = intel.CoreMilliVolts is int core ? $"核 {core} mV" : "未设电压";
 
-        int[] ratios = intel.Ratios.Where(r => r > 0).ToArray();
-        if (ratios.Length == 0)
-            return volts;
+        List<string> parts = new() { volts };
 
-        int min = ratios.Min();
-        int max = ratios.Max();
-        return min == max ? $"{volts} · {min}x" : $"{volts} · {min}~{max}x";
+        int[] ratios = intel.Ratios.Where(r => r > 0).ToArray();
+        if (ratios.Length > 0)
+        {
+            int min = ratios.Min();
+            int max = ratios.Max();
+            parts.Add(min == max ? $"{min}x" : $"{min}~{max}x");
+        }
+
+        if (intel.Pl1Watts is int pl1 && intel.Pl2Watts is int pl2)
+            parts.Add($"PL {pl1}/{pl2} W");
+        else if (intel.Pl1Watts is int only)
+            parts.Add($"PL1 {only} W");
+
+        return string.Join(" · ", parts);
     }
 
     /// <summary>功耗墙摘要：没设过就是空串，免得每份方案的行尾都拖一串「未设置」。</summary>

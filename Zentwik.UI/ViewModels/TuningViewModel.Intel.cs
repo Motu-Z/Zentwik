@@ -206,6 +206,9 @@ public partial class TuningViewModel
     /// <summary>倍频上限八档。</summary>
     public ObservableCollection<IntelRatioItem> IntelRatios { get; } = new();
 
+    /// <summary>PL1 / PL2 / Tau；0 表示不碰。</summary>
+    public ObservableCollection<TuningNumericField> IntelLimits { get; } = new();
+
     private bool _intelFieldsReady;
 
     private void EnsureIntelFields()
@@ -219,6 +222,10 @@ public partial class TuningViewModel
 
         for (int i = 0; i < IntelTuningCodec.RatioSlots; i++)
             IntelRatios.Add(new IntelRatioItem(i, IntelRatioMinimum));
+
+        IntelLimits.Add(new TuningNumericField("持续功耗 PL1", "长时封装功耗上限", "W", 0, 0, 400, 5));
+        IntelLimits.Add(new TuningNumericField("短时功耗 PL2", "短时封装功耗上限", "W", 0, 0, 500, 5));
+        IntelLimits.Add(new TuningNumericField("短时窗口 Tau", "PL2 维持时间", "s", 0, 0, 128, 1));
 
         _intelFieldsReady = true;
     }
@@ -238,7 +245,10 @@ public partial class TuningViewModel
             CoreMilliVolts = IntelVoltages[0].Value,
             GpuMilliVolts = IntelVoltages[1].Value,
             CacheMilliVolts = IntelVoltages[2].Value,
-            Ratios = ratios.Length == IntelTuningCodec.RatioSlots ? ratios : Array.Empty<int>()
+            Ratios = ratios.Length == IntelTuningCodec.RatioSlots ? ratios : Array.Empty<int>(),
+            Pl1Watts = IntelLimits[0].Value > 0 ? IntelLimits[0].Value : null,
+            Pl2Watts = IntelLimits[1].Value > 0 ? IntelLimits[1].Value : null,
+            TauSeconds = IntelLimits[2].Value > 0 ? IntelLimits[2].Value : null
         };
 
         return block.IsEmpty ? null : block;
@@ -266,6 +276,10 @@ public partial class TuningViewModel
 
             if (IntelRatios.All(item => item.IsAvailable))
                 request.Ratios = IntelRatios.Select(item => item.Ratio).ToArray();
+
+            request.Pl1Watts = IntelLimits[0].Value > 0 ? IntelLimits[0].Value : null;
+            request.Pl2Watts = IntelLimits[1].Value > 0 ? IntelLimits[1].Value : null;
+            request.TauSeconds = IntelLimits[2].Value > 0 ? IntelLimits[2].Value : null;
 
             IpcOutcome<IntelTuningPayload> outcome = await WorkerBridge.Instance
                 .ApplyIntelTuningAsync(request, ApplyTimeoutMs)
@@ -359,6 +373,10 @@ public partial class TuningViewModel
             ApplyNumericField(IntelVoltages[0], payload.CoreMilliVolts, IntelVoltageMinimum, IntelVoltageMaximum);
             ApplyNumericField(IntelVoltages[1], payload.GpuMilliVolts, IntelVoltageMinimum, IntelVoltageMaximum);
             ApplyNumericField(IntelVoltages[2], payload.CacheMilliVolts, IntelVoltageMinimum, IntelVoltageMaximum);
+
+            ApplyNumericField(IntelLimits[0], payload.Pl1Watts ?? 0, 0, 400);
+            ApplyNumericField(IntelLimits[1], payload.Pl2Watts ?? 0, 0, 500);
+            ApplyNumericField(IntelLimits[2], payload.TauSeconds ?? 0, 0, 128);
 
             int[] ratios = payload.Ratios ?? Array.Empty<int>();
             for (int i = 0; i < IntelRatios.Count; i++)

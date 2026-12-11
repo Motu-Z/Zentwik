@@ -717,6 +717,15 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <Border Style="{StaticResource SectionHeaderStyle}" Margin="0,14,0,0">
+                            <TextBlock Text="PACKAGE POWER LIMIT / 功耗上限"
+                                       Style="{StaticResource SectionTitleStyle}" />
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding IntelLimits}"
+                                      Margin="0,14,0,0"
+                                      ItemTemplate="{StaticResource TuningFieldTemplate}" />
+
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

@@ -217,7 +217,10 @@ namespace Zentwik.Worker
                 CoreMilliVolts = snapshot.CoreMilliVolts,
                 GpuMilliVolts = snapshot.GpuMilliVolts,
                 CacheMilliVolts = snapshot.CacheMilliVolts,
-                Ratios = snapshot.Ratios.Length > 0 ? snapshot.Ratios : null
+                Ratios = snapshot.Ratios.Length > 0 ? snapshot.Ratios : null,
+                Pl1Watts = snapshot.Pl1Watts,
+                Pl2Watts = snapshot.Pl2Watts,
+                TauSeconds = snapshot.TauSeconds
             };
 
             return new PipeResponse
@@ -257,6 +260,9 @@ namespace Zentwik.Worker
                         GpuMilliVolts = request.GpuMilliVolts,
                         CacheMilliVolts = request.CacheMilliVolts,
                         Ratios = request.Ratios,
+                        Pl1Watts = request.Pl1Watts,
+                        Pl2Watts = request.Pl2Watts,
+                        TauSeconds = request.TauSeconds,
                         RestoreBaseline = request.Restore
                     }),
                     token).ConfigureAwait(false);

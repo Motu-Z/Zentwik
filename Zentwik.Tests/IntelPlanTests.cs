@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using Xunit;
@@ -90,6 +90,61 @@ namespace Zentwik.Tests
 
             Assert.True(outcome.Skipped);
             Assert.Empty(outcome.Errors);
+        }
+
+        [Theory]
+        [InlineData(0x3u, 0.125)]
+        [InlineData(0x1u, 0.5)]
+        [InlineData(0x2u, 0.25)]
+        public void WattsPerUnit_FollowsPowerInfoExponent(uint info, double expected)
+        {
+            Assert.Equal(expected, IntelTuningCodec.WattsPerUnit(info), 4);
+        }
+
+        [Fact]
+        public void EncodeTimeWindow_NeverUsesRawZeroForRealWindow()
+        {
+            // raw 0 表示「不限」，用它表达 1 秒等于把限制关掉。
+            Assert.Equal(0u, IntelTuningCodec.EncodeTimeWindow(0));
+            Assert.NotEqual(0u, IntelTuningCodec.EncodeTimeWindow(1));
+
+            uint raw = IntelTuningCodec.EncodeTimeWindow(28);
+            Assert.Equal(28, IntelTuningCodec.DecodeTimeWindow((ulong)raw << 49, 49));
+        }
+
+        [Fact]
+        public void ComposePowerLimit_KeepsUnrelatedBits()
+        {
+            // bit 63 是 clamp 位，写功耗上限不能碰它。
+            ulong current = 1UL << 63;
+            ulong composed = IntelTuningCodec.ComposePowerLimit(current, 1000, 1500, 1);
+
+            Assert.NotEqual(0UL, composed & (1UL << 63));
+            Assert.Equal(1000, IntelTuningCodec.DecodePowerLimit(composed, 0));
+            Assert.Equal(1500, IntelTuningCodec.DecodePowerLimit(composed, IntelTuningCodec.PowerLimit2Shift));
+        }
+
+        [Fact]
+        public void Plan_IntelBlock_KeepsPowerLimits()
+        {
+            FakeAppPaths paths = new();
+            FakeTuningStore tuning = new();
+            FakeIntelChannel intel = new();
+
+            CreatePlans(paths, tuning, intel).Save(new PlanEntry
+            {
+                Id = "i2",
+                Kind = PlanKind.Tuning,
+                Name = "限功耗",
+                Vendor = CpuVendorNames.Intel,
+                Intel = new IntelTuningBlock { Pl1Watts = 65, Pl2Watts = 90, TauSeconds = 28 }
+            });
+
+            PlanEntry? entry = CreatePlans(paths, tuning, intel).Find(PlanKind.Tuning, "i2");
+
+            Assert.Equal(65, entry?.Intel?.Pl1Watts);
+            Assert.Equal(90, entry!.Intel!.Pl2Watts);
+            Assert.Equal(28, entry.Intel.TauSeconds);
         }
 
         private static TuningApplyService BuildApply(FakeTuningStore tuning, FakeIntelChannel intel)

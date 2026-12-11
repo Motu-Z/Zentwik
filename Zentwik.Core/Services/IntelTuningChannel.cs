@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -230,13 +230,30 @@ namespace Zentwik.Core.Services
                 result.Failures.AddRange(ratios.Failures);
             }
 
-            result.AllSucceeded = result.Failures.Count == 0;
+            if (request.Pl1Watts is not null || request.Pl2Watts is not null || request.TauSeconds is not null)
+            {
+                IntelTuningResult limits = _session.ApplyPowerLimits(
+                    request.Pl1Watts, request.Pl2Watts, request.TauSeconds);
+
+                if (limits.Fatal is not null)
+                    result.Fatal = limits.Fatal;
+                else
+                    result.Failures.AddRange(limits.Failures);
+            }
+
+            result.AllSucceeded = result.Failures.Count == 0 && result.Fatal is null;
             LogWrite("写入", result);
             return result;
         }
 
         private void LogWrite(string action, IntelTuningResult result)
         {
+            if (result.Fatal is not null)
+            {
+                _log.Error($"Intel 调校{action}：{result.Fatal}");
+                return;
+            }
+
             if (result.Failures.Count == 0)
             {
                 _log.Info($"Intel 调校{action}完成");

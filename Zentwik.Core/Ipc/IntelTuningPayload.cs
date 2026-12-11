@@ -26,6 +26,15 @@ namespace Zentwik.Core.Ipc
         /// <summary>八档倍频上限，下标 0 对应单核激活。空表示读不到。</summary>
         [JsonPropertyName("ratios")]
         public int[]? Ratios { get; set; }
+
+        [JsonPropertyName("pl1Watts")]
+        public int? Pl1Watts { get; set; }
+
+        [JsonPropertyName("pl2Watts")]
+        public int? Pl2Watts { get; set; }
+
+        [JsonPropertyName("tauSeconds")]
+        public int? TauSeconds { get; set; }
     }
 
     /// <summary>
@@ -45,6 +54,15 @@ namespace Zentwik.Core.Ipc
 
         [JsonPropertyName("ratios")]
         public int[]? Ratios { get; set; }
+
+        [JsonPropertyName("pl1Watts")]
+        public int? Pl1Watts { get; set; }
+
+        [JsonPropertyName("pl2Watts")]
+        public int? Pl2Watts { get; set; }
+
+        [JsonPropertyName("tauSeconds")]
+        public int? TauSeconds { get; set; }
 
         [JsonPropertyName("restore")]
         public bool Restore { get; set; }
