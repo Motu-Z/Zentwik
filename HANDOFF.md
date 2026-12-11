@@ -7,14 +7,14 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\Projects\Zentwik Project\Zentwik` |
-| 基线 | 2.6.0-can16，`bc3c59b` 之上两个提交：`ba268bb`（重构）、`01010ef`（拆分） |
-| 工作区 | 干净。之前的 46+ 文件改动已提交进 `ba268bb` |
+| 基线 | 2.6.0-can16，`bc3c59b` 之上 10 个提交（见下），最新 `1419aec` |
+| 工作区 | 干净 |
 | 工程 | `Zentwik.Core`（逻辑）/ `Zentwik.Worker`（UAC 提权宿主）/ `Zentwik.UI`（WPF）/ `Zentwik.Tests`，一条 `Zentwik.slnx` 编全 |
 | 目标框架 | .NET 10 windows，UI 侧开了 AOT + 源生成 JSON |
 | 编译 | `dotnet build Zentwik.slnx` —— 当前 0 警告 0 错误 |
-| 测试 | `dotnet test Zentwik.Tests` —— 当前 402 例通过 |
+| 测试 | `dotnet test Zentwik.Tests` —— 当前 392 例通过 |
 
-**动手前先提交或 stash**。`ba268bb` 之后工作区是干净的，在这上面接着改就行。
+**动手前先提交或 stash**。现在工作区是干净的。
 
 `MERGE_PLAN.md` 是这轮改造的设计与决策记录，写得很细（含每处为什么这么改、什么被撤销了），有疑问先查它，比猜快。注意它有历史层，标注「已撤销 / 已作废」的段落不要照做。
 
@@ -46,7 +46,10 @@
 | 过度防御 | 删 4 处无效 catch，`ScenarioService.Persist` 改为上报失败（原来吞错还返回成功） |
 | 进程快照 | 新增 `SystemProcessSnapshot`：一次 `NtQuerySystemInformation` 取代 Toolhelp + 逐进程 `OpenProcess`/`GetProcessTimes`，单帧 ~2 ms → ~0.3 ms |
 | 功耗墙 | 旧版用 MP1 命令号走 RSMU 通道，固件拒收（`0x8007054F`）→ 整块删过。本轮按 Next 的 RSMU DPTC 重做，见下 |
-| 管道服务拆分 | `01010ef`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
+| Intel 方案 | `24ca9d1`：`PlanEntry.Vendor` + 独立 `IntelTuningBlock`（电压三平面 + 八档倍频），AMD / Intel 内容互斥，跨平台方案应用前拒绝 |
+| Intel 功耗上限 | `1419aec`：PL1/PL2/Tau 走 MSR `0x610`，单位取 `0x614`，写后回读逐项判档 |
+| 测试瘦身 | `9bf4da1`：碎粒度用例合并为 Theory，402 → 392 |
+| 管道服务拆分 | `744cf2b`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
 
 **功耗墙现状（代码完成，物理未验证）**：
 - `SmuSession.TryReadPowerTable / TrySetPowerLimit / GetFusedLimit`、`SmuReader.ReadPowerLimits / ApplyPowerLimits`、`PowerLimits`（纯逻辑：值域 + 判档）
@@ -86,20 +89,10 @@
 
 测出来的真实回读值、错误码，补进 `MERGE_PLAN.md` §十二。
 
-### P1　Intel 方案保存（旧版确实缺，Next 有对照）
+### ~~P1 Intel 方案保存~~　已完成（`24ca9d1`）
 
-**现状**：`PlanEntry` 只有 `CurveOptimizer` / `FMaxMHz` / `PowerLimit` / `ScheduleRules` / `PowerPolicy`，**没有 Intel 字段**。Intel 走 `query-intel-tuning` / `apply-intel-tuning` 直写，`restore` 只能回到「本次运行首次读到的值」—— 进程一退，基线和方案一起没了。Intel 用户既存不了方案，也没有可回退的前值。
-
-**落点**：
-1. `Zentwik.Core/Services/PlanService.cs`：`PlanEntry` 加 Intel 块（电压三平面 + `int[] Ratios`），照 `ClonePowerLimit` 的写法加 `CloneIntel`，补四处映射（默认方案创建、`Apply(PlanKind.Tuning)` 写 `_tuning.Save`、`CaptureCurrent`）。
-2. `Zentwik.Core/Helpers/TuningStore.cs`：`TuningProfile` 加同名字段，`ResetToFactory` 里置 null。
-3. `Zentwik.Core/Services/TuningApplyService.cs`：加 Intel 应用路径 —— 写前读基线、写后回读、容差比对，`AnythingApplied` 要把 Intel 也算进去（否则「只存了 Intel」的方案会被当成没东西可应用）。
-4. `Zentwik.Core/Ipc/PlanPayloads.cs` + `Zentwik.Worker/PipeServerService.cs`（`RunSavePlanAsync` 的 Tuning 分支、`ToPayload`）。
-5. 两个 JSON 上下文登记新类型。
-6. `Zentwik.UI/ViewModels/ProfileSession.cs`（`PlanItem` 字段、`SaveAsync` 参数、`ApplyPayload`、`DescribePlan`）+ `TuningViewModel.Intel.cs`（方案条接入）+ `TuningView.xaml`（Intel 页显示方案名与生效标记）。
-7. 测试：落盘往返、`ApplyFromStore` 只含 Intel 时不判空、写后回读失败要报错。
-
-**验收**：Intel 机上存方案 → 应用 → 回读 → 切方案 → 恢复基线。
+`PlanEntry.Vendor` + `IntelTuningBlock` 全链路接通。注意 Intel 与 AMD 字段互斥由 Worker 的
+`save-plan` 分派保证，不走 `PlanService`。
 
 ### P2　电源方案「恢复默认」（已定：只做 Windows 默认，不做前值账本）
 
@@ -121,28 +114,16 @@
 
 **不做**：前值账本、撤销上次应用。`powercfg -export` 路线已撤销（非管理员返回 `0x522` 还留 0 字节文件）。
 
-### ~~P3 PipeServerService 拆分~~　已完成（`01010ef`）
+### ~~P3 PipeServerService 拆分~~　已完成（`744cf2b`）
 
 已拆成 10 个 partial，见 §3。不要再拆第二次。
 
-### P4　Intel 功耗墙（未拍板，先别动）
+### ~~P4 Intel 功耗墙~~　已完成（`1419aec`）
 
-Intel 走 PL1/PL2：MSR `0x610`（bit 14:0 PL1、46:32 PL2、时间窗 23:16 / 55:48，单位由 `MSR 0x606` 的 power unit 指数换算），或 MCHBAR `0x59xx` MMIO。
+PL1/PL2/Tau 编解码从 `git show 348712a^:Zentwik.Core/Services/IntelTuning.cs` 取回，
+写后回读按 1 W 容差判档；BIOS 锁 `0x610` 时写入被拒，错误直接报到界面。
 
-技术上可行：`IntelMsrDevice` 已有通用 `ioctl_read_msr` / `ioctl_write_msr`。但两个实际问题：多数消费级主板 BIOS 会 lock 掉 `0x610`，写完回读不变（与旧版功耗墙一个症状）；只改 `0x610` 不动 MMIO `0x59xx`，部分平台两处值打架。
-
-**旧实现可从本仓库 git 取回**（不用去抄别的项目）：
-
-| commit | 内容 |
-|---|---|
-| `84bb998` | feat: Intel 平台支持功耗限制（加入） |
-| `348712a` | refactor: 移除 AMD 与 Intel 功耗限制（can7，协议升 22）—— AMD 那套走错通道，Intel 被连带删掉，不是因为错 |
-
-`git show 348712a^:Zentwik.Core/Services/IntelTuning.cs`（511 行，常量与编解码齐全）、`Zentwik.Tests/IntelTuningCodecTests.cs`、`Zentwik.Core/Ipc/IntelTuningPayload.cs`。旧实现是「写入 + 回读逐项校验」，没有 `Diverged` 判档，也没有进方案 / 开机重发 —— 抄编码，别抄判档。
-
-**已定口径**：Intel 三个值在 `PlanEntry` 里开独立块，不与 `PowerLimitRequest` 混用；AMD 方案不写 Intel 字段，Intel 方案不写 AMD 字段。
-
-**建议**：等用户明确要做再做，语义按「写 → 回读 → 判 `Rejected` 时明确告诉用户 BIOS 锁了」对齐 AMD 那套。别自作主张开做。
+**仍未真机验证**：本机是 AMD，PawnIO 不加载 `IntelMSR.bin`，只有单测。
 
 ### 可选优化
 
