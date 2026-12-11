@@ -46,11 +46,11 @@
 | 过度防御 | 删 4 处无效 catch，`ScenarioService.Persist` 改为上报失败（原来吞错还返回成功） |
 | 进程快照 | 新增 `SystemProcessSnapshot`：一次 `NtQuerySystemInformation` 取代 Toolhelp + 逐进程 `OpenProcess`/`GetProcessTimes`，单帧 ~2 ms → ~0.3 ms |
 | 功耗墙 | 旧版用 MP1 命令号走 RSMU 通道，固件拒收（`0x8007054F`）→ 整块删过。本轮按 Next 的 RSMU DPTC 重做，见下 |
-| Intel 方案 | `24ca9d1`：`PlanEntry.Vendor` + 独立 `IntelTuningBlock`（电压三平面 + 八档倍频），AMD / Intel 内容互斥，跨平台方案应用前拒绝 |
-| Intel 功耗上限 | `1419aec`：PL1/PL2/Tau 走 MSR `0x610`，单位取 `0x614`，写后回读逐项判档 |
-| 测试瘦身 | `9bf4da1`：碎粒度用例合并为 Theory，402 → 392 |
+| Intel 方案 | `91dd7ca`：`PlanEntry.Vendor` + 独立 `IntelTuningBlock`（电压三平面 + 八档倍频），AMD / Intel 内容互斥，跨平台方案应用前拒绝 |
+| Intel 功耗上限 | `b69052e`：PL1/PL2/Tau 走 MSR `0x610`，单位取 `0x614`，写后回读逐项判档 |
+| 测试瘦身 | `5fa3994`：碎粒度用例合并为 Theory，402 → 392 |
 | 电源恢复默认 | 按方案性格读系统默认值（`PowerReadACDefaultIndex` / `DC`），八项 × AC/DC 逐项恢复，读不到的跳过不写 0；协议 25 新增 `restore-power-defaults`，电源页顶栏「恢复默认」 |
-| 管道服务拆分 | `744cf2b`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
+| 管道服务拆分 | `717bc93`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
 
 **功耗墙现状（代码完成，物理未验证）**：
 - `SmuSession.TryReadPowerTable / TrySetPowerLimit / GetFusedLimit`、`SmuReader.ReadPowerLimits / ApplyPowerLimits`、`PowerLimits`（纯逻辑：值域 + 判档）
@@ -90,7 +90,7 @@
 
 测出来的真实回读值、错误码，补进 `MERGE_PLAN.md` §十二。
 
-### ~~P1 Intel 方案保存~~　已完成（`24ca9d1`）
+### ~~P1 Intel 方案保存~~　已完成（`91dd7ca`）
 
 `PlanEntry.Vendor` + `IntelTuningBlock` 全链路接通。注意 Intel 与 AMD 字段互斥由 Worker 的
 `save-plan` 分派保证，不走 `PlanService`。
@@ -109,11 +109,11 @@
 设置页原「恢复默认电源策略」保持不动：它写的是一组折中值（`PowerPolicyDefaults`），
 不是系统默认。两条命令别混用。
 
-### ~~P3 PipeServerService 拆分~~　已完成（`744cf2b`）
+### ~~P3 PipeServerService 拆分~~　已完成（`717bc93`）
 
 已拆成 10 个 partial，见 §3。不要再拆第二次。
 
-### ~~P4 Intel 功耗墙~~　已完成（`1419aec`）
+### ~~P4 Intel 功耗墙~~　已完成（`b69052e`）
 
 PL1/PL2/Tau 编解码从 `git show 348712a^:Zentwik.Core/Services/IntelTuning.cs` 取回，
 写后回读按 1 W 容差判档；BIOS 锁 `0x610` 时写入被拒，错误直接报到界面。
