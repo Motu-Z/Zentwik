@@ -166,15 +166,6 @@ public partial class PowerViewModel : ObservableObject
             return;
         }
 
-        // 点「＋ 新建方案」不是切换方案。选中项立刻退回当前活动方案，
-        // 否则那一格会一直带着强调色，看起来像「已选中的是新建」。
-        if (value.IsCreateNew)
-        {
-            SyncSelectedScheme();
-            OpenCreateMenu();
-            return;
-        }
-
         if (value.Guid == ActiveSchemeGuid)
         {
             return;
@@ -256,7 +247,7 @@ public partial class PowerViewModel : ObservableObject
 
     /// <summary>面板当前展示的是哪一份方案。null = 还没选，按活动方案读。</summary>
     private Guid? ViewedSchemeId =>
-        SelectedScheme is { IsCreateNew: false } scheme && scheme.Guid != Guid.Empty
+        SelectedScheme is { } scheme && scheme.Guid != Guid.Empty
             ? scheme.Guid
             : null;
 
@@ -313,14 +304,14 @@ public partial class PowerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSetActiveScheme))]
     private async Task SetActiveSchemeAsync()
     {
-        if (SelectedScheme is not { IsCreateNew: false } scheme || scheme.Guid == ActiveSchemeGuid)
+        if (SelectedScheme is not { } scheme || scheme.Guid == ActiveSchemeGuid)
             return;
 
         await SwitchSchemeAsync(scheme).ConfigureAwait(true);
     }
 
     private bool CanSetActiveScheme =>
-        SelectedScheme is { IsCreateNew: false } scheme && scheme.Guid != ActiveSchemeGuid;
+        SelectedScheme is { } scheme && scheme.Guid != ActiveSchemeGuid;
 
     [ObservableProperty]
     private Guid _activeSchemeGuid;
@@ -933,7 +924,7 @@ public partial class PowerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanOperate))]
     private void RestoreSystemDefaults()
     {
-        if (SelectedScheme is not { IsCreateNew: false } scheme || scheme.Guid == Guid.Empty)
+        if (SelectedScheme is not { } scheme || scheme.Guid == Guid.Empty)
             return;
 
         ConfirmService.Instance.Request(
@@ -941,7 +932,7 @@ public partial class PowerViewModel : ObservableObject
             new[]
             {
                 $"把「{scheme.Name}」的八项参数写回 Windows 该方案的默认值",
-                "自定义方案没有系统默认值，会提示无法恢复",
+                "自定义方案没有系统默认值，会写回导入时的基线",
             },
             () => AsyncRunner.Fire(() => RestoreSystemDefaultsCoreAsync(scheme)),
             "恢复");
@@ -985,6 +976,62 @@ public partial class PowerViewModel : ObservableObject
         }
     }
 
+    /// <summary>「恢复前值」：把所选方案写回第一次应用之前的八项取值。</summary>
+    [RelayCommand(CanExecute = nameof(CanOperate))]
+    private void RestorePrevious()
+    {
+        if (SelectedScheme is not { } scheme || scheme.Guid == Guid.Empty)
+            return;
+
+        ConfirmService.Instance.Request(
+            "恢复应用前值",
+            new[]
+            {
+                $"把「{scheme.Name}」的八项参数写回上次应用之前的取值",
+                "前值在第一次应用该方案时记录；没记录过就无从恢复",
+            },
+            () => AsyncRunner.Fire(() => RestorePreviousCoreAsync(scheme)),
+            "恢复");
+    }
+
+    private async Task RestorePreviousCoreAsync(PowerScheme scheme)
+    {
+        IsBusy = true;
+
+        try
+        {
+            IpcOutcome<PowerPolicySnapshot> outcome = await WorkerBridge.Instance
+                .RestorePowerPreviousAsync(scheme.Guid, ApplyTimeoutMs)
+                .ConfigureAwait(true);
+
+            if (outcome.TransportFailed)
+            {
+                MarkWorkerUnreachable();
+                ToastService.Instance.ShowFailure("后台服务未连接，前值未恢复");
+                return;
+            }
+
+            if (outcome.Value is not null)
+            {
+                IsWorkerAvailable = true;
+                ApplySnapshot(outcome.Value);
+            }
+
+            if (!outcome.Success)
+                ToastService.Instance.ShowFailure(outcome.Message);
+            else
+                ToastService.Instance.Show(outcome.Message);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Instance.ShowFailure($"恢复前值失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     /// <summary>丢弃界面改动，回到上次生效的值。</summary>
     [RelayCommand]
     private void Discard()
@@ -1010,6 +1057,71 @@ public partial class PowerViewModel : ObservableObject
 
     [RelayCommand]
     private void CloseCreateMenu() => IsCreateMenuOpen = false;
+
+    /// <summary>导入 .pow：选文件 → 服务端导入并记基线 → 刷新列表并选中新方案。</summary>
+    [RelayCommand(CanExecute = nameof(CanOperate))]
+    private async Task ImportSchemeAsync()
+    {
+        if (IsBusy)
+            return;
+
+        Microsoft.Win32.OpenFileDialog dialog = new()
+        {
+            Title = "导入电源计划",
+            Filter = "电源计划 (*.pow)|*.pow|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        // 导入前记下已有 GUID：系统会给导入品分配新 GUID，只能按差集找它。
+        HashSet<Guid> before = Schemes.Select(item => item.Guid).ToHashSet();
+
+        IsBusy = true;
+
+        try
+        {
+            IpcOutcome<PowerSchemeListPayload> outcome = await WorkerBridge.Instance
+                .ImportPowerSchemeAsync(dialog.FileName, ApplyTimeoutMs)
+                .ConfigureAwait(true);
+
+            if (outcome.TransportFailed)
+            {
+                MarkWorkerUnreachable();
+                ToastService.Instance.ShowFailure("后台服务未连接，无法导入电源计划");
+                return;
+            }
+
+            if (!outcome.Success || outcome.Value is null)
+            {
+                ToastService.Instance.ShowFailure(outcome.Message);
+                return;
+            }
+
+            ApplySchemeList(outcome.Value);
+
+            PowerScheme? imported = Schemes.FirstOrDefault(item => !before.Contains(item.Guid));
+            if (imported is not null)
+            {
+                _suppressSchemeSwitch = true;
+                SelectedScheme = imported;
+                _suppressSchemeSwitch = false;
+            }
+
+            _refreshTask = null;
+            await RefreshCoreAsync(notifyOnFailure: false).ConfigureAwait(true);
+            ToastService.Instance.Show(outcome.Message);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Instance.ShowFailure($"导入电源计划失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 
     /// <summary>以某个内置模板派生一份新方案，并立刻切过去</summary>
     [RelayCommand]
@@ -1243,7 +1355,7 @@ public partial class PowerViewModel : ObservableObject
     internal string BuildUniqueSchemeName(string baseName)
     {
         bool Taken(string candidate) => Schemes.Any(
-            s => !s.IsCreateNew && string.Equals(s.Name, candidate, StringComparison.OrdinalIgnoreCase));
+            s => string.Equals(s.Name, candidate, StringComparison.OrdinalIgnoreCase));
 
         if (!Taken(baseName))
             return baseName;
@@ -1262,7 +1374,7 @@ public partial class PowerViewModel : ObservableObject
     [RelayCommand]
     private void BeginRename(PowerScheme? scheme)
     {
-        if (scheme is null || scheme.IsCreateNew || IsBusy)
+        if (scheme is null || IsBusy)
         {
             return;
         }
@@ -1336,7 +1448,7 @@ public partial class PowerViewModel : ObservableObject
     [RelayCommand]
     private void RequestDelete(PowerScheme? scheme)
     {
-        if (scheme is null || scheme.IsCreateNew || scheme.IsBuiltIn || IsBusy)
+        if (scheme is null || scheme.IsBuiltIn || IsBusy)
         {
             return;
         }
@@ -1461,7 +1573,6 @@ public partial class PowerViewModel : ObservableObject
                 Schemes.Add(new PowerScheme(entry.Name, entry.Guid));
             }
 
-            AppendCreateEntry();
 
             if (payload.ActiveGuid != Guid.Empty)
             {
@@ -1819,7 +1930,6 @@ public partial class PowerViewModel : ObservableObject
         Schemes.Add(new PowerScheme("高性能", new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c")));
         Schemes.Add(new PowerScheme("节能", new Guid("a1841308-3541-4fab-bc81-f71556f20b4a")));
         Schemes.Add(new PowerScheme("卓越性能", new Guid("e9a42b02-d5df-448d-aa00-03f14749eb61")));
-        AppendCreateEntry();
 
         _suppressSchemeSwitch = true;
         SelectedScheme = Schemes[0];
@@ -1827,28 +1937,20 @@ public partial class PowerViewModel : ObservableObject
         ActiveSchemeName = Schemes[0].Name;
         _suppressSchemeSwitch = false;
     }
-
-    /// <summary>列表末尾补那条「＋ 新建方案」。</summary>
-    private void AppendCreateEntry()
-        => Schemes.Add(new PowerScheme(string.Empty, Guid.Empty, isCreateNew: true));
 }
 
 public partial class PowerScheme : ObservableObject
 {
-    public PowerScheme(string name, Guid guid, bool isCreateNew = false)
+    public PowerScheme(string name, Guid guid)
     {
         Name = name;
         Guid = guid;
-        IsCreateNew = isCreateNew;
         EditName = name;
     }
 
     public string Name { get; }
 
     public Guid Guid { get; }
-
-    /// <summary>列表末尾那条「＋ 新建方案」</summary>
-    public bool IsCreateNew { get; }
 
     /// <summary>是不是 Windows 内置方案</summary>
     public bool IsBuiltIn => PowerSchemePresets.IsBuiltIn(Guid);

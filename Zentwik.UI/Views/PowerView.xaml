@@ -101,11 +101,20 @@
 
                     <Button Style="{StaticResource ActionButtonStyle}"
                             Margin="8,0,0,0"
-                            automation:AutomationProperties.Name="恢复系统默认值"
+                            automation:AutomationProperties.Name="恢复默认"
                             ToolTip="把所选方案的八项参数写回 Windows 该方案的默认值"
                             Command="{Binding RestoreSystemDefaultsCommand}"
                             IsEnabled="{Binding CanOperate}">
                         <TextBlock Text="恢复默认" />
+                    </Button>
+
+                    <Button Style="{StaticResource ActionButtonStyle}"
+                            Margin="8,0,0,0"
+                            automation:AutomationProperties.Name="恢复应用前值"
+                            ToolTip="把所选方案的八项参数写回上次应用之前的取值"
+                            Command="{Binding RestorePreviousCommand}"
+                            IsEnabled="{Binding CanOperate}">
+                        <TextBlock Text="恢复前值" />
                     </Button>
 
                     <Button Style="{StaticResource ActionButtonStyle}"
@@ -140,6 +149,8 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <TextBlock Grid.Column="0"
@@ -151,7 +162,28 @@
                                    FontFamily="{DynamicResource AppMonoFontFamily}"
                                    FontSize="11"
                                    Foreground="{DynamicResource SuccessBrush}"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,12,0" />
+
+                        <Button Grid.Column="2"
+                                Style="{StaticResource ActionButtonStyle}"
+                                Content="导入 .pow"
+                                ToolTip="导入一个 .pow 电源计划，并把导入那一刻的八项参数记成基线"
+                                automation:AutomationProperties.Name="导入电源计划"
+                                Command="{Binding ImportSchemeCommand}"
+                                IsEnabled="{Binding CanOperate}" />
+
+                        <!-- 新建入口独立在段头右侧：挂在列表上会因为 Placement 永远贴在列表底部 -->
+                        <Button x:Name="CreateSchemeButton"
+                                Grid.Column="3"
+                                Style="{StaticResource IconButtonStyle}"
+                                Content="＋"
+                                FontSize="15"
+                                Margin="8,0,0,0"
+                                ToolTip="从内置模板新建一份方案"
+                                automation:AutomationProperties.Name="新建电源方案"
+                                Command="{Binding OpenCreateMenuCommand}"
+                                IsEnabled="{Binding CanOperate}" />
                     </Grid>
                 </Border>
 
@@ -199,12 +231,6 @@
                                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
                                                 <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
                                             </Trigger>
-
-                                            <!-- 「＋ 新建」那条自带虚线边框，容器底不能再画一层实线框 -->
-                                            <DataTrigger Binding="{Binding IsCreateNew}" Value="True">
-                                                <Setter TargetName="Bd" Property="Visibility" Value="Hidden" />
-                                                <Setter Property="Cursor" Value="Hand" />
-                                            </DataTrigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Setter.Value>
@@ -222,14 +248,6 @@
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
-
-                                <!-- 列表末尾的「＋ 新建方案」 -->
-                                <Button x:Name="CreateButton"
-                                        Style="{StaticResource GhostAddButtonStyle}"
-                                        Content="＋ 新建方案"
-                                        Visibility="Collapsed"
-                                        automation:AutomationProperties.Name="新建电源方案"
-                                        Command="{Binding DataContext.OpenCreateMenuCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
 
                                 <!-- 行内改名：回车提交、Esc 取消、失焦也提交 -->
                                 <TextBox x:Name="NameBox"
@@ -291,11 +309,6 @@
                             </Grid>
 
                             <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsCreateNew}" Value="True">
-                                    <Setter TargetName="NameText" Property="Visibility" Value="Collapsed" />
-                                    <Setter TargetName="CreateButton" Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-
                                 <DataTrigger Binding="{Binding IsRenaming}" Value="True">
                                     <Setter TargetName="NameText" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="NameBox" Property="Visibility" Value="Visible" />
@@ -309,7 +322,6 @@
                                 <MultiDataTrigger>
                                     <MultiDataTrigger.Conditions>
                                         <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
-                                        <Condition Binding="{Binding IsCreateNew}" Value="False" />
                                         <Condition Binding="{Binding IsRenaming}" Value="False" />
                                         <Condition Binding="{Binding IsConfirmingDelete}" Value="False" />
                                     </MultiDataTrigger.Conditions>
@@ -327,7 +339,8 @@
                        AllowsTransparency="True"
                        PopupAnimation="Fade"
                        Placement="Bottom"
-                       PlacementTarget="{Binding ElementName=SchemeList}"
+                       PlacementTarget="{Binding ElementName=CreateSchemeButton}"
+                       HorizontalOffset="-168"
                        VerticalOffset="6">
                     <Border Width="196"
                             Background="{DynamicResource PanelBrush}"

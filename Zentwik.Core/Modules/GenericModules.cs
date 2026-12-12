@@ -48,6 +48,12 @@ namespace Zentwik.Core.Modules
             // PowerPolicyApi 无状态（每次调用都是一次系统 API），单例只是省一次分配。
             services.TryAddSingleton<PowerPolicyApi>();
             services.TryAddSingleton<IPowerPolicyApi>(provider => provider.GetRequiredService<PowerPolicyApi>());
+
+            // 导入基线与应用前值都按方案 GUID 存一份，文件坏了只影响恢复，不影响读写策略。
+            services.TryAddSingleton(provider =>
+                new PowerSchemeBaselineStore(
+                    provider.GetRequiredService<Helpers.IAppPaths>().File("power-baselines.json")));
+
             services.TryAddSingleton<PowerPolicyService>();
 
             // 没有硬件依赖、也没有启动步骤：服务可解析即视为运行就绪。

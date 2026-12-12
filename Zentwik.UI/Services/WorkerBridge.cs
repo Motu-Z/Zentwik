@@ -512,6 +512,36 @@ public sealed class WorkerBridge
         return ToOutcome(response, IpcJsonContext.Default.PowerPolicySnapshot);
     }
 
+    /// <summary><c>restore-power-previous</c>：把八项写回第一次应用前的取值。</summary>
+    public async Task<IpcOutcome<PowerPolicySnapshot>> RestorePowerPreviousAsync(
+        Guid scheme,
+        int timeoutMs = 30_000,
+        CancellationToken cancellationToken = default)
+    {
+        PipeResponse? response = await SendAsync(
+            WorkerPipeContract.CommandRestorePowerPrevious,
+            scheme.ToString("D"),
+            timeoutMs,
+            cancellationToken).ConfigureAwait(false);
+
+        return ToOutcome(response, IpcJsonContext.Default.PowerPolicySnapshot);
+    }
+
+    /// <summary><c>import-power-scheme</c>：导入 .pow，返回重新枚举后的方案列表。</summary>
+    public async Task<IpcOutcome<PowerSchemeListPayload>> ImportPowerSchemeAsync(
+        string powPath,
+        int timeoutMs = 30_000,
+        CancellationToken cancellationToken = default)
+    {
+        PipeResponse? response = await SendAsync(
+            WorkerPipeContract.CommandImportPowerScheme,
+            powPath,
+            timeoutMs,
+            cancellationToken).ConfigureAwait(false);
+
+        return ToOutcome(response, IpcJsonContext.Default.PowerSchemeListPayload);
+    }
+
     /// <summary><c>query-power-schemes</c>：本机全部电源方案 + 当前活动方案。</summary>
     public async Task<IpcOutcome<PowerSchemeListPayload>> QueryPowerSchemesAsync(
         int timeoutMs = 5_000,

@@ -73,6 +73,12 @@ namespace Zentwik.Core.Services
         /// <summary>删除方案。返回是否成功。删除活动方案后，系统会自行回落到别的方案 —— 这一点不由我们决定， 删除后必须重新枚举才能知道当前生效的是哪个。</summary>
         bool DeleteScheme(Guid schemeGuid);
 
+        /// <summary>
+        /// 从 .pow 文件导入一份方案。系统会分配新 GUID，调用方只能靠导入前后的方案差集认出新方案。
+        /// powrprof 没有导入接口，只能调 powercfg，且必须是绝对路径。
+        /// </summary>
+        bool ImportScheme(string powPath);
+
         /// <summary>供电事实：本机有没有电池，以及此刻是否在用交流电。</summary>
         (bool HasBattery, bool? OnAcPower) ReadPowerSupply();
     }

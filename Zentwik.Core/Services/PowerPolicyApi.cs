@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
@@ -395,6 +396,53 @@ namespace Zentwik.Core.Services
             {
                 Marshal.FreeHGlobal(scheme);
             }
+        }
+
+        /// <inheritdoc />
+        /// <remarks>powrprof 没有导入接口，只能调 powercfg；它只认绝对路径，相对路径返回 0x3。</remarks>
+        public bool ImportScheme(string powPath)
+        {
+            if (string.IsNullOrWhiteSpace(powPath))
+                return false;
+
+            string absolute;
+            try
+            {
+                absolute = System.IO.Path.GetFullPath(powPath);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.IO.PathTooLongException)
+            {
+                return false;
+            }
+
+            if (!System.IO.File.Exists(absolute))
+                return false;
+
+            ProcessStartInfo startInfo = new("powercfg.exe", $"-import \"{absolute}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            using Process? process = Process.Start(startInfo);
+            if (process is null)
+                return false;
+
+            if (!process.WaitForExit(20000))
+            {
+                try
+                {
+                    process.Kill();
+                }
+                catch (Exception)
+                {
+                    // 进程已退出或无权结束；等待超时本身已经说明导入失败。
+                }
+
+                return false;
+            }
+
+            return process.ExitCode == 0;
         }
 
         /// <summary>把 <c>PowerReadFriendlyName</c> 写出的 UTF-16 缓冲区解析成字符串。</summary>

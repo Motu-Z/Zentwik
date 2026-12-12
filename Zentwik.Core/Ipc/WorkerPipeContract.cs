@@ -151,6 +151,12 @@ namespace Zentwik.Core.Ipc
         /// <summary>把方案里八项 × AC/DC 写回系统默认值。默认值只在方案性格（内置的平衡 / 节能 / 高性能）上存在。</summary>
         public const string CommandRestorePowerDefaults = "restore-power-defaults";
 
+        /// <summary>把方案八项写回「上次应用之前」的取值。前值在第一次应用前记录，没有记录时不做事。</summary>
+        public const string CommandRestorePowerPrevious = "restore-power-previous";
+
+        /// <summary>从 .pow 文件导入一份方案，并把它当时的八项取值记成基线（恢复默认优先用它）。</summary>
+        public const string CommandImportPowerScheme = "import-power-scheme";
+
         /// <summary>列出本机全部电源方案。方案 GUID 随机器而变：只有「平衡 / 高性能 / 节能」三个是 Windows 内置的， 「卓越性能」默认隐藏、需要手动开启，OEM 还会预置自己的方案。</summary>
         public const string CommandQueryPowerSchemes = "query-power-schemes";
 

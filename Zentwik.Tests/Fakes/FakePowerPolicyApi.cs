@@ -280,5 +280,27 @@ namespace Zentwik.Tests.Fakes
             Schemes.RemoveAll(s => s.Guid == schemeGuid);
             return true;
         }
+
+        /// <summary>下一次 <see cref="ImportScheme"/> 是否成功。</summary>
+        public bool ImportSchemeSucceeds { get; set; } = true;
+
+        /// <summary>最近一次导入的路径。</summary>
+        public string? LastImportPath { get; private set; }
+
+        /// <summary>导入出来的方案 GUID；失败时为 <see cref="Guid.Empty"/>。</summary>
+        public Guid LastImportedScheme { get; private set; }
+
+        public bool ImportScheme(string powPath)
+        {
+            LastImportPath = powPath;
+
+            if (!ImportSchemeSucceeds)
+                return false;
+
+            // 与真实系统一致：导入品是新 GUID、名字取自文件、设置项照抄「平衡」。
+            LastImportedScheme = new Guid($"11111111-0000-0000-0000-{Schemes.Count:D12}");
+            Schemes.Add((LastImportedScheme, "导入的方案"));
+            return true;
+        }
     }
 }

@@ -96,6 +96,18 @@ namespace Zentwik.Core.Services
         /// <summary>该方案没有系统默认值（自定义 / 导入方案）。</summary>
         public const string NoSchemeDefaultsMessage = "该方案没有系统默认值";
 
+        /// <summary>导入时没给路径。</summary>
+        public const string ImportPathEmptyMessage = "没有指定 .pow 文件";
+
+        /// <summary>powercfg 导入失败。</summary>
+        public const string ImportFailedMessage = "导入 .pow 失败，请确认文件有效且以管理员身份运行";
+
+        /// <summary>命令成功但方案列表没多出新方案。</summary>
+        public const string ImportNoNewSchemeMessage = "导入命令返回成功，但系统里没有多出方案";
+
+        /// <summary>基线里出现了本工具不管理的设置项。</summary>
+        public const string UnsupportedBaselineSettingMessage = "基线里有不支持的设置项";
+
         /// <summary>方案名长度上限。</summary>
         public const int MaxSchemeNameLength = 24;
 
@@ -148,10 +160,13 @@ namespace Zentwik.Core.Services
 
         private readonly IPowerPolicyApi _api;
 
-        public PowerPolicyService(IPowerPolicyApi api)
+        private readonly PowerSchemeBaselineStore? _baselines;
+
+        public PowerPolicyService(IPowerPolicyApi api, PowerSchemeBaselineStore? baselines = null)
         {
             ArgumentNullException.ThrowIfNull(api);
             _api = api;
+            _baselines = baselines;
         }
 
         // ==================== 读 ====================
@@ -367,6 +382,153 @@ namespace Zentwik.Core.Services
         private static string ScopeLabel(string label, bool dc)
             => dc ? $"电池{label}" : label;
 
+        // ==================== 导入与基线 ====================
+
+        /// <summary>导入 .pow 并立刻把八项取值记成基线。系统分配新 GUID，只能靠导入前后的方案差集认出来。</summary>
+        public (bool Success, Guid Scheme, string? Error) ImportScheme(string powPath)
+        {
+            if (string.IsNullOrWhiteSpace(powPath))
+                return (false, Guid.Empty, ImportPathEmptyMessage);
+
+            HashSet<Guid> before = new();
+            foreach ((Guid guid, string? _) in _api.EnumerateSchemes())
+                before.Add(guid);
+
+            if (!_api.ImportScheme(powPath))
+                return (false, Guid.Empty, ImportFailedMessage);
+
+            Guid imported = Guid.Empty;
+            string? importedName = null;
+            foreach ((Guid guid, string? name) in _api.EnumerateSchemes())
+            {
+                if (before.Contains(guid))
+                    continue;
+
+                imported = guid;
+                importedName = name;
+                break;
+            }
+
+            if (imported == Guid.Empty)
+                return (false, Guid.Empty, ImportNoNewSchemeMessage);
+
+            RecordBaseline(imported, importedName, PowerSchemeBaseline.ImportKind);
+            return (true, imported, null);
+        }
+
+        /// <summary>记一条基线。<paramref name="kind"/> 为 <c>import</c>（导入时）或 <c>previous</c>（首次应用前）。</summary>
+        public bool RecordBaseline(Guid scheme, string? name, string kind)
+        {
+            if (_baselines is null || scheme == Guid.Empty)
+                return false;
+
+            PowerPolicySnapshot snapshot = ReadSnapshot(scheme);
+            if (snapshot.ActiveSchemeGuid == Guid.Empty)
+                return false;
+
+            _baselines.Save(new PowerSchemeBaseline
+            {
+                Scheme = scheme,
+                Kind = kind,
+                Name = name ?? snapshot.ActiveSchemeName,
+                ImportedAt = DateTimeOffset.Now,
+                Values = BuildBaselineValues(snapshot)
+            });
+
+            return true;
+        }
+
+        /// <summary>同一方案同一类型只记第一次：前值必须是「改动之前」的值。</summary>
+        public void RecordBaselineOnce(Guid scheme, string kind)
+        {
+            if (_baselines?.TryGet(scheme, kind) is null)
+                RecordBaseline(scheme, null, kind);
+        }
+
+        /// <summary>按基线写回八项。没有基线时返回 Success=false 且 Error=null，调用方自行决定提示。</summary>
+        public (bool Success, int Restored, int Failed, string? Error) RestoreBaseline(Guid scheme, string kind)
+        {
+            PowerSchemeBaseline? baseline = _baselines?.TryGet(scheme, kind);
+            if (baseline is null)
+                return (false, 0, 0, null);
+
+            int restored = 0;
+            int failed = 0;
+            List<string> errors = new();
+
+            foreach (PowerSchemeBaselineValue value in baseline.Values)
+            {
+                if (value.Ac is int ac)
+                    ApplyBaselineValue(scheme, value.Setting, ac, dc: false, ref restored, ref failed, errors);
+
+                if (value.Dc is int dc)
+                    ApplyBaselineValue(scheme, value.Setting, dc, dc: true, ref restored, ref failed, errors);
+            }
+
+            if (failed > 0)
+                return (false, restored, failed, string.Join("，", errors));
+
+            return (restored > 0, restored, 0, null);
+        }
+
+        private void ApplyBaselineValue(
+            Guid scheme,
+            Guid setting,
+            int value,
+            bool dc,
+            ref int restored,
+            ref int failed,
+            List<string> errors)
+        {
+            (bool success, string? error) = setting == SettingEpp
+                ? WriteEpp(value, dc, scheme)
+                : setting == SettingBoostMode
+                    ? WriteBoostMode(value, dc, scheme)
+                    : setting == SettingMaxProcessorState
+                        ? WriteMaxProcessorState(value, dc, scheme)
+                        : setting == SettingMinProcessorState
+                            ? WriteMinProcessorState(value, dc, scheme)
+                            : setting == SettingCoolingPolicy
+                                ? WriteCoolingPolicy(value, dc, scheme)
+                                : setting == SettingCoreParkingMin
+                                    ? WriteCoreParkingMin(value, dc, scheme)
+                                    : setting == SettingAspm
+                                        ? WriteAspm(value, dc, scheme)
+                                        : setting == SettingIdleDisable
+                                            ? WriteIdleDisable(value != 0, dc, scheme)
+                                            : (false, UnsupportedBaselineSettingMessage);
+
+            if (success)
+            {
+                restored++;
+                return;
+            }
+
+            failed++;
+            if (errors.Count < MaxBaselineErrors && !string.IsNullOrEmpty(error))
+                errors.Add(error!);
+        }
+
+        private const int MaxBaselineErrors = 4;
+
+        private static List<PowerSchemeBaselineValue> BuildBaselineValues(PowerPolicySnapshot snapshot) => new()
+        {
+            new() { Subgroup = SubProcessor, Setting = SettingEpp, Ac = snapshot.Epp, Dc = snapshot.DcEpp },
+            new() { Subgroup = SubProcessor, Setting = SettingBoostMode, Ac = snapshot.BoostMode, Dc = snapshot.DcBoostMode },
+            new() { Subgroup = SubProcessor, Setting = SettingMaxProcessorState, Ac = snapshot.MaxProcessorState, Dc = snapshot.DcMaxProcessorState },
+            new() { Subgroup = SubProcessor, Setting = SettingMinProcessorState, Ac = snapshot.MinProcessorState, Dc = snapshot.DcMinProcessorState },
+            new() { Subgroup = SubProcessor, Setting = SettingCoolingPolicy, Ac = snapshot.CoolingPolicy, Dc = snapshot.DcCoolingPolicy },
+            new() { Subgroup = SubProcessor, Setting = SettingCoreParkingMin, Ac = snapshot.CoreParkingMin, Dc = snapshot.DcCoreParkingMin },
+            new() { Subgroup = SubPciExpress, Setting = SettingAspm, Ac = snapshot.Aspm, Dc = snapshot.DcAspm },
+            new()
+            {
+                Subgroup = SubProcessor,
+                Setting = SettingIdleDisable,
+                Ac = snapshot.IdleDisable is bool ac ? (ac ? 1 : 0) : null,
+                Dc = snapshot.DcIdleDisable is bool dc ? (dc ? 1 : 0) : null
+            },
+        };
+
         // ==================== 恢复系统默认 ====================
 
         /// <summary>把某个方案的八项 × AC/DC 写回系统默认值。必须点名 —— 默认值 per-scheme，落到活动方案会改错对象。</summary>
@@ -388,9 +550,17 @@ namespace Zentwik.Core.Services
             if (errors.Count > 0)
                 return (false, restored, skipped, string.Join("，", errors));
 
-            // 一项都没读到默认值：整份方案没有 DefaultPowerSchemeValues。
+            // 一项都没读到默认值：自定义 / 导入方案没有 DefaultPowerSchemeValues，改回导入基线。
             if (restored == 0)
-                return (false, 0, skipped, NoSchemeDefaultsMessage);
+            {
+                (bool baselineOk, int baselineRestored, int baselineFailed, string? baselineError) =
+                    RestoreBaseline(scheme, PowerSchemeBaseline.ImportKind);
+
+                if (baselineOk)
+                    return (true, baselineRestored, baselineFailed, null);
+
+                return (false, 0, skipped, baselineError ?? NoSchemeDefaultsMessage);
+            }
 
             return (true, restored, skipped, null);
         }

@@ -234,6 +234,11 @@ namespace Zentwik.Worker
             // 写哪个方案由请求点名；没点名才落到活动方案。
             Guid? target = request.SchemeId;
 
+            // 第一次应用前记下八项前值：之后的「恢复应用前值」按它写回。
+            // 只认请求点名的方案：没点名的是「活动方案」，此时多查一次会打乱调用方对调用次数的预期。
+            if (target is Guid ledgerScheme)
+                power.RecordBaselineOnce(ledgerScheme, PowerSchemeBaseline.PreviousKind);
+
             List<string> errors = new();
             int applied = 0;
             bool parkingWritten = false;
@@ -382,8 +387,59 @@ namespace Zentwik.Worker
             };
         }
 
+        /// <summary>import-power-scheme：Payload 是 .pow 绝对路径。导入后立刻记下基线。</summary>
+        internal static PipeResponse RunImportPowerScheme(PowerPolicyService power, string? payload)
+        {
+            if (string.IsNullOrWhiteSpace(payload))
+                return Fail(PowerPolicyService.ImportPathEmptyMessage);
+
+            (bool imported, Guid scheme, string? error) = power.ImportScheme(payload.Trim());
+
+            if (!imported)
+                return Fail(error ?? PowerPolicyService.ImportFailedMessage);
+
+            return new PipeResponse
+            {
+                Version = WorkerPipeContract.ProtocolVersion,
+                Success = true,
+                Message = "已导入电源方案，并记下导入时的基线",
+                Payload = JsonSerializer.Serialize(BuildSchemeList(power), IpcJsonContext.Default.PowerSchemeListPayload)
+            };
+        }
+
+        /// <summary>restore-power-previous：写回第一次应用前的八项取值。</summary>
+        internal static PipeResponse RunRestorePowerPrevious(PowerPolicyService power, string? payload)
+        {
+            Guid scheme = ParseSchemeId(payload) ?? power.GetActiveScheme();
+            if (scheme == Guid.Empty)
+                return Fail(PowerPolicyService.NoActiveSchemeMessage);
+
+            (bool success, int restored, int failed, string? error) =
+                power.RestoreBaseline(scheme, PowerSchemeBaseline.PreviousKind);
+
+            if (!success)
+                return Fail(error ?? "这份方案还没有应用前值可恢复");
+
+            (bool activated, string? activateError) = scheme == power.GetActiveScheme()
+                ? power.RefreshActiveScheme()
+                : (true, null);
+
+            string note = failed > 0 ? $"，{failed} 项失败" : string.Empty;
+
+            return new PipeResponse
+            {
+                Version = WorkerPipeContract.ProtocolVersion,
+                Success = activated,
+                Message = activated
+                    ? $"已恢复 {restored} 项应用前值{note}"
+                    : $"已恢复 {restored} 项{note}，但{activateError}",
+                Payload = TryReadSnapshotPayload(power, scheme)
+            };
+        }
+
         /// <summary>失败路径的快照兜底：读得到就回，降级快照回 null。</summary>
-        private static string? TryReadSnapshotPayload(PowerPolicyService power, Guid? target = null)        {
+        private static string? TryReadSnapshotPayload(PowerPolicyService power, Guid? target = null)
+        {
             try
             {
                 PowerPolicySnapshot snapshot = target is null

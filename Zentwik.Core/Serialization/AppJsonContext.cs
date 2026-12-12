@@ -25,6 +25,7 @@ namespace Zentwik.Core.Serialization
     [JsonSerializable(typeof(IntelTuningBlock))]
     [JsonSerializable(typeof(LegacyProfileFile))]
     [JsonSerializable(typeof(ScenarioFile))]
+    [JsonSerializable(typeof(PowerSchemeBaselineFile))]
     public sealed partial class AppJsonContext : JsonSerializerContext
     {
     }
