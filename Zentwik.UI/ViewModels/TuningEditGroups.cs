@@ -66,25 +66,40 @@ internal sealed class IntValueGroup : ITuningEditGroup
 internal sealed class PowerLimitGroup : ITuningEditGroup
 {
     private readonly IReadOnlyList<TuningNumericField> _fields;
-    private (int Fast, int Slow, int Tdc, int Edc) _baseline;
+    private int[] _values = new int[4];
+    private bool[] _follow = new bool[4];
 
     public PowerLimitGroup(IReadOnlyList<TuningNumericField> fields) => _fields = fields;
 
-    public (int Fast, int Slow, int Tdc, int Edc) Values => (
-        _fields[0].Value,
-        _fields[1].Value,
-        _fields[2].Value,
-        _fields[3].Value);
+    public bool IsDirty
+    {
+        get
+        {
+            for (int i = 0; i < _fields.Count && i < 4; i++)
+            {
+                if (_fields[i].FollowSystem != _follow[i] || _fields[i].Value != _values[i])
+                    return true;
+            }
 
-    public bool IsDirty => Values != _baseline;
+            return false;
+        }
+    }
 
-    public void Capture() => _baseline = Values;
+    public void Capture()
+    {
+        for (int i = 0; i < _fields.Count && i < 4; i++)
+        {
+            _values[i] = _fields[i].Value;
+            _follow[i] = _fields[i].FollowSystem;
+        }
+    }
 
     public void Restore()
     {
-        _fields[0].SetSilently(_baseline.Fast);
-        _fields[1].SetSilently(_baseline.Slow);
-        _fields[2].SetSilently(_baseline.Tdc);
-        _fields[3].SetSilently(_baseline.Edc);
+        for (int i = 0; i < _fields.Count && i < 4; i++)
+        {
+            _fields[i].FollowSystem = _follow[i];
+            _fields[i].SetSilently(_values[i]);
+        }
     }
 }

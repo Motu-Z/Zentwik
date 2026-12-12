@@ -72,6 +72,74 @@
             </Border>
         </DataTemplate>
 
+        <DataTemplate x:Key="PowerFieldTemplate">
+            <Border Style="{StaticResource PanelStyle}" Padding="20,14" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <CheckBox Grid.Row="0" Grid.Column="0"
+                              Content="跟随系统"
+                              Margin="0,0,14,0"
+                              VerticalAlignment="Center"
+                              FontSize="12"
+                              Foreground="{DynamicResource TextSecondaryBrush}"
+                              IsChecked="{Binding FollowSystem, Mode=TwoWay}"
+                              IsEnabled="{Binding IsAvailable}"
+                              automation:AutomationProperties.Name="{Binding Label, StringFormat=跟随系统：{0}}" />
+
+                    <TextBlock Grid.Row="0" Grid.Column="1"
+                               Text="{Binding Label}"
+                               Style="{StaticResource RowTitleStyle}"
+                               VerticalAlignment="Center" />
+
+                    <Slider Grid.Row="0" Grid.Column="2"
+                            Style="{StaticResource ThinSliderStyle}"
+                            VerticalAlignment="Center"
+                            Margin="0,0,24,0"
+                            Minimum="{Binding Minimum}"
+                            Maximum="{Binding Maximum}"
+                            TickFrequency="{Binding Step}"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding Value, Mode=TwoWay}"
+                            IsEnabled="{Binding IsEditable}"
+                            automation:AutomationProperties.Name="{Binding AutomationName}" />
+
+                    <TextBox Grid.Row="0" Grid.Column="3"
+                             Style="{StaticResource CoreNumberFieldStyle}"
+                             Width="88"
+                             FontSize="30"
+                             TextAlignment="Right"
+                             conv:InputAssist.SelectAllOnFocus="True"
+                             automation:AutomationProperties.Name="{Binding AutomationName}"
+                             IsReadOnly="{Binding IsReadOnly}"
+                             Text="{Binding Text, UpdateSourceTrigger=LostFocus, Mode=TwoWay}" Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                    <TextBlock Grid.Row="0" Grid.Column="4"
+                               Text="{Binding Unit}"
+                               Margin="6,0,0,2"
+                               VerticalAlignment="Center"
+                               FontFamily="{DynamicResource AppMonoFontFamily}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3"
+                               Text="{Binding Hint}"
+                               Style="{StaticResource HintStyle}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <DataTemplate x:Key="CoreCellTemplate">
             <Border Height="84"
                     Padding="6,8"
@@ -631,13 +699,22 @@
                                                Style="{StaticResource SectionTitleStyle}" />
                                 </Border>
 
-                                <TextBlock Text="随方案保存，开机与「应用」时重新下发；0 表示不改"
+                                <TextBlock Text="勾选「跟随系统」的项不写入、也不进方案；未勾选的改动才下发"
                                            Style="{StaticResource HintStyle}"
                                            Margin="0,14,0,0" />
 
                                 <ItemsControl ItemsSource="{Binding PowerLimitFields}"
                                               Margin="0,14,0,0"
-                                              ItemTemplate="{StaticResource TuningFieldTemplate}" />
+                                              ItemTemplate="{StaticResource PowerFieldTemplate}" />
+
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,10">
+                                    <Button Style="{StaticResource ActionButtonStyle}"
+                                            automation:AutomationProperties.Name="恢复系统值"
+                                            ToolTip="把接管前读到的值写回去，并清掉方案里的功耗墙"
+                                            Command="{Binding RestorePowerSystemCommand}">
+                                        <TextBlock Text="恢复系统值" />
+                                    </Button>
+                                </StackPanel>
 
                                 <TextBlock Text="{Binding PowerLimitStatus}"
                                            Style="{StaticResource HintStyle}"

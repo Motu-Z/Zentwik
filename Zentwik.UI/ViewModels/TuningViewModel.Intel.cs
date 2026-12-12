@@ -58,9 +58,21 @@ public sealed partial class TuningNumericField : ObservableObject
     /// <summary>读不到该项时置为真，输入框与滑块一并停用。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAvailable))]
+    [NotifyPropertyChangedFor(nameof(IsEditable))]
+    [NotifyPropertyChangedFor(nameof(IsReadOnly))]
     private bool _isUnavailable;
 
     public bool IsAvailable => !IsUnavailable;
+
+    /// <summary>该项交给固件：不写、不进方案，输入框置灰。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditable))]
+    [NotifyPropertyChangedFor(nameof(IsReadOnly))]
+    private bool _followSystem;
+
+    public bool IsEditable => !IsUnavailable && !FollowSystem;
+
+    public bool IsReadOnly => IsUnavailable || FollowSystem;
 
     public string AutomationName => Label;
 

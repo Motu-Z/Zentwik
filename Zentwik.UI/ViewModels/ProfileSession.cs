@@ -1005,7 +1005,8 @@ public sealed class PlanScope : ViewModelBase
         string? name = null,
         ApplyPowerPolicyPayload? powerPolicy = null,
         PowerLimitRequest? powerLimit = null,
-        IntelTuningBlock? intel = null)
+        IntelTuningBlock? intel = null,
+        bool quiet = false)
     {
         if (PlanHub.SuppressWorkerInit)
             return Current;
@@ -1039,7 +1040,8 @@ public sealed class PlanScope : ViewModelBase
 
             await RefreshAsync(notifyOnFailure: false).ConfigureAwait(true);
 
-            ToastService.Instance.Show(creating ? $"已新建「{planName}」并保存" : $"已保存到「{planName}」");
+            if (!quiet)
+                ToastService.Instance.Show(creating ? $"已新建「{planName}」并保存" : $"已保存到「{planName}」");
 
             return Items.FirstOrDefault(p => p.Id == outcome.Value) ?? Current;
         }
