@@ -50,6 +50,9 @@ public partial class TuningViewModel
 
         foreach (TuningNumericField field in PowerLimitFields)
         {
+            // 没读过之前一律当跟随系统，免得行内先显示「已接管」。
+            field.FollowSystem = true;
+
             field.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName is not nameof(TuningNumericField.Value)
@@ -282,7 +285,7 @@ public partial class TuningViewModel
             field.SetSilently(value);
     }
 
-    /// <summary>一行的状态行：跟随还是接管，以及被接管前的系统值。</summary>
+    /// <summary>一行下方的数据行：系统值、熔断值。框里的数就是当前生效值。</summary>
     private void RefreshPowerHints()
     {
         for (int i = 0; i < 4; i++)
@@ -301,12 +304,13 @@ public partial class TuningViewModel
                 continue;
             }
 
-            string state = field.FollowSystem ? "跟随系统" : "已接管";
-            string origin = _powerOrigin[i] is int system && system != current
-                ? $" · 系统值 {system} {field.Unit}"
-                : string.Empty;
+            string unit = field.Unit;
+            string ceiling = field.Maximum > 0 ? $"熔断 {field.Maximum} {unit}" : "熔断未知";
 
-            field.Hint = $"{state} · 当前生效 {current} {field.Unit}{origin}";
+            // 没记过系统值，说明这数还是固件给的：框里就是系统值。
+            field.Hint = _powerOrigin[i] is int system
+                ? $"系统值 {system} {unit} · {ceiling}"
+                : $"未接管过 · {ceiling}";
         }
     }
 

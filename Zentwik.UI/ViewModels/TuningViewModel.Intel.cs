@@ -62,6 +62,7 @@ public sealed partial class TuningNumericField : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsReadOnly))]
     [NotifyPropertyChangedFor(nameof(CanTypeDirectly))]
     [NotifyPropertyChangedFor(nameof(IsDirectlyReadOnly))]
+    [NotifyPropertyChangedFor(nameof(StateLabel))]
     private bool _isUnavailable;
 
     public bool IsAvailable => !IsUnavailable;
@@ -70,7 +71,13 @@ public sealed partial class TuningNumericField : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable))]
     [NotifyPropertyChangedFor(nameof(IsReadOnly))]
+    [NotifyPropertyChangedFor(nameof(StateLabel))]
     private bool _followSystem;
+
+    /// <summary>行内状态词，功耗墙模板用。Intel 字段不显示它。</summary>
+    public string StateLabel => IsUnavailable
+        ? "—"
+        : FollowSystem ? "跟随系统" : "已接管";
 
     public bool IsEditable => !IsUnavailable && !FollowSystem;
 
