@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\Projects\Zentwik Project\Zentwik` |
-| 基线 | 2.6.0-can21，`86259fc` 之上 1 个提交 |
+| 基线 | 2.6.0-can21，`2411f23`（调校页回滚 + 电流墙回读） |
 | 工作区 | 干净 |
 | 工程 | `Zentwik.Core`（逻辑）/ `Zentwik.Worker`（UAC 提权宿主）/ `Zentwik.UI`（WPF）/ `Zentwik.Tests`，一条 `Zentwik.slnx` 编全 |
 | 目标框架 | .NET 10 windows，UI 侧开了 AOT + 源生成 JSON |
