@@ -93,6 +93,19 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("fusedTdcAmps")]
         public int? FusedTdcAmps { get; set; }
 
+        /// <summary>接管前的系统值；null = 没被接管过。</summary>
+        [JsonPropertyName("originFastWatts")]
+        public int? OriginFastWatts { get; set; }
+
+        [JsonPropertyName("originSlowWatts")]
+        public int? OriginSlowWatts { get; set; }
+
+        [JsonPropertyName("originTdcAmps")]
+        public int? OriginTdcAmps { get; set; }
+
+        [JsonPropertyName("originEdcAmps")]
+        public int? OriginEdcAmps { get; set; }
+
         [JsonPropertyName("error")]
         public string? Error { get; set; }
     }

@@ -50,6 +50,9 @@ namespace Zentwik.Core.Modules
 
             // SmuReader 必须是单例：进程内只允许存在一个 Cpu 实例，
             // Opcode 的代码缓存是进程级静态资源，多一个实例就会互相打哑。
+            // 接管前值落盘：界面要能报出「系统值」，它跟当前回读值不是一回事。
+            services.TryAddSingleton(provider => new PowerLimitBaselineStore(
+                provider.GetRequiredService<Helpers.IAppPaths>().File("power-limit-baseline.json")));
             services.TryAddSingleton<SmuReader>();
             services.TryAddSingleton<IAmdTuningChannel>(provider => provider.GetRequiredService<SmuReader>());
 

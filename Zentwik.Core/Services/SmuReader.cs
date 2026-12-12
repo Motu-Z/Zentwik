@@ -13,6 +13,9 @@ namespace Zentwik.Core.Services
     {
         private readonly ILogService _log;
 
+        /// <summary>接管前值。null 时只是界面不显示系统值，不影响读写。</summary>
+        private readonly PowerLimitBaselineStore? _baseline;
+
         private SmuSession? _session;
 
         private uint _coresPerCcd;
@@ -66,11 +69,12 @@ namespace Zentwik.Core.Services
         public uint PeekCoresPerCcdRaw() => _coresPerCcd;
 
         /// <summary>创建实例。构造不碰硬件：PawnIO 驱动缺失或未提权时， 首次访问 IsAvailable 以 false 返回，原因在 LastError。</summary>
-        public SmuReader(ILogService log)
+        public SmuReader(ILogService log, PowerLimitBaselineStore? baseline = null)
         {
             ArgumentNullException.ThrowIfNull(log);
 
             _log = log;
+            _baseline = baseline;
             _initialized = new Lazy<bool>(Initialize, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
@@ -533,16 +537,28 @@ namespace Zentwik.Core.Services
                     }
 
                     if (request.FastWatts is int fast)
+                    {
+                        CaptureOrigin("fast", before.FastWatts, fast);
                         WriteOne(session, PowerLimitKind.Fast, "fast", fast, result);
+                    }
 
                     if (request.SlowWatts is int slow)
+                    {
+                        CaptureOrigin("slow", before.SlowWatts, slow);
                         WriteOne(session, PowerLimitKind.Slow, "slow", slow, result);
+                    }
 
                     if (request.TdcAmps is int tdc)
+                    {
+                        CaptureOrigin("tdc", before.TdcAmps, tdc);
                         WriteOne(session, PowerLimitKind.Tdc, "tdc", tdc, result);
+                    }
 
                     if (request.EdcAmps is int edc)
+                    {
+                        CaptureOrigin("edc", before.EdcAmps, edc);
                         WriteOne(session, PowerLimitKind.Edc, "edc", edc, result);
+                    }
 
                     if (!session.TryReadPowerTable(forceTransfer: true, out PowerTableValues after, out string? readError, changedFrom: before))
                     {
@@ -551,6 +567,7 @@ namespace Zentwik.Core.Services
                     }
 
                     Verify(result, before, after);
+                    ReleaseRestoredOrigins(result);
                     result.Snapshot = BuildSnapshot(session, after);
                 }
             }
@@ -582,6 +599,29 @@ namespace Zentwik.Core.Services
             });
 
             _log.Info($"功耗墙 {key}：请求 {value}，SMU 接受 {accepted}");
+        }
+
+        /// <summary>接管前值只记第一次：后面再改，系统值仍是最初那一个。</summary>
+        private void CaptureOrigin(string item, int? before, int requested)
+        {
+            if (_baseline is null || before is not int current || current == requested)
+                return;
+
+            if (_baseline.Get(item) is null)
+                _baseline.Set(item, current);
+        }
+
+        /// <summary>写的值就是记下的原值且已落地：该项等于交回系统，删掉记录。</summary>
+        private void ReleaseRestoredOrigins(PowerLimitResult result)
+        {
+            if (_baseline is null)
+                return;
+
+            foreach (PowerLimitItem item in result.Items)
+            {
+                if (item.State == PowerLimitState.Applied && _baseline.Get(item.Item) == item.Requested)
+                    _baseline.Set(item.Item, null);
+            }
         }
 
         /// <summary>把回读值落到对应项上；该表版本没有这项的字段时留给 Classify 判成「已接受」。</summary>
@@ -634,18 +674,27 @@ namespace Zentwik.Core.Services
             }
         }
 
-        private static PowerLimitSnapshot BuildSnapshot(SmuSession session, PowerTableValues values) => new()
+        private PowerLimitSnapshot BuildSnapshot(SmuSession session, PowerTableValues values)
         {
-            Supported = true,
-            StapmWatts = values.StapmWatts,
-            FastWatts = values.FastWatts,
-            SlowWatts = values.SlowWatts,
-            TdcAmps = values.TdcAmps,
-            EdcAmps = values.EdcAmps,
-            FusedFastWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Fast)),
-            FusedSlowWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Slow)),
-            FusedTdcAmps = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Tdc)),
-        };
+            PowerLimitBaseline? origin = _baseline?.Load();
+
+            return new PowerLimitSnapshot
+            {
+                Supported = true,
+                StapmWatts = values.StapmWatts,
+                FastWatts = values.FastWatts,
+                SlowWatts = values.SlowWatts,
+                TdcAmps = values.TdcAmps,
+                EdcAmps = values.EdcAmps,
+                FusedFastWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Fast)),
+                FusedSlowWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Slow)),
+                FusedTdcAmps = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Tdc)),
+                OriginFastWatts = origin?.FastWatts,
+                OriginSlowWatts = origin?.SlowWatts,
+                OriginTdcAmps = origin?.TdcAmps,
+                OriginEdcAmps = origin?.EdcAmps,
+            };
+        }
 
         /// <summary>熔断值按 mW / mA 回，换算成 W / A；不足一个整单位视为没读到。</summary>
         private static int? ToUserUnit(int? raw)

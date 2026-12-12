@@ -21,6 +21,7 @@ public partial class TuningViewModel
 
     /// <summary>本平台能否经 RSMU 改功耗墙。为 false 时字段停用、状态行给原因。</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RestorePowerSystemCommand))]
     private bool _powerLimitSupported;
 
     /// <summary>状态行：当前生效值、写入结果、或读不到的原因。</summary>
@@ -29,6 +30,9 @@ public partial class TuningViewModel
 
     /// <summary>硬件此刻的回读值，只用于判断「要不要写」。null = 该表版本读不到。</summary>
     private readonly int?[] _powerHardware = new int?[4];
+
+    /// <summary>接管前的系统值，由 Worker 落盘。null = 该项没被接管过。</summary>
+    private readonly int?[] _powerOrigin = new int?[4];
 
     private void InitPowerLimits()
     {
@@ -48,8 +52,23 @@ public partial class TuningViewModel
         {
             field.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName is nameof(TuningNumericField.Value) or nameof(TuningNumericField.FollowSystem))
-                    MarkDirty();
+                if (e.PropertyName is not nameof(TuningNumericField.Value)
+                    and not nameof(TuningNumericField.FollowSystem))
+                {
+                    return;
+                }
+
+                // 改值就是接管这一项，页面上不再单设勾选框。
+                if (e.PropertyName is nameof(TuningNumericField.Value)
+                    && !FreezeDirty
+                    && !_suppressDirty
+                    && field.IsAvailable)
+                {
+                    field.FollowSystem = false;
+                }
+
+                RefreshPowerHints();
+                MarkDirty();
             };
         }
     }
@@ -109,6 +128,7 @@ public partial class TuningViewModel
 
             // 回读之后页面不该显示「未保存」。
             SyncPowerFollowFromPlan();
+            RefreshPowerHints();
             _powerGroup.Capture();
         }
         finally
@@ -173,6 +193,54 @@ public partial class TuningViewModel
         return false;
     }
 
+    /// <summary>交回系统：四项都不写入、也不进方案。本开机的改动留到重启，固件自己复位。</summary>
+    [RelayCommand(CanExecute = nameof(CanRestorePowerSystem))]
+    private async Task RestorePowerSystemAsync()
+    {
+        IsBusy = true;
+
+        try
+        {
+            _suppressDirty = true;
+
+            try
+            {
+                foreach (TuningNumericField field in PowerLimitFields)
+                    field.FollowSystem = true;
+
+                RefreshPowerHints();
+                await ClearPowerLimitFromPlanAsync().ConfigureAwait(true);
+                _powerGroup.Capture();
+            }
+            finally
+            {
+                _suppressDirty = false;
+            }
+
+            AcceptCurrentAsBaseline();
+            ToastService.Instance.Show("已交回系统：四项都不再写入，重启后回到系统值");
+        }
+        catch (Exception ex)
+        {
+            ToastService.Instance.ShowFailure($"交回系统失败：{ex.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private bool CanRestorePowerSystem => !IsBusy && PowerLimitSupported;
+
+    /// <summary>方案里记着功耗墙才需要清：空块等于这四项都不写。</summary>
+    private async Task ClearPowerLimitFromPlanAsync()
+    {
+        if (PlanHub.Tuning.Current?.PowerLimit is not { IsEmpty: false })
+            return;
+
+        await PlanHub.Tuning.SaveAsync(powerLimit: new PowerLimitRequest(), quiet: true).ConfigureAwait(true);
+    }
+
     private void ApplyPowerLimitsSnapshot(PowerLimitSnapshot snapshot)
     {
         if (!snapshot.Supported)
@@ -183,42 +251,64 @@ public partial class TuningViewModel
 
         PowerLimitSupported = true;
 
-        SetPowerField(PowerFastIndex, snapshot.FastWatts, snapshot.FusedFastWatts, "W");
-        SetPowerField(PowerSlowIndex, snapshot.SlowWatts, snapshot.FusedSlowWatts, "W");
-        SetPowerField(PowerTdcIndex, snapshot.TdcAmps, snapshot.FusedTdcAmps, "A");
-        SetPowerField(PowerEdcIndex, snapshot.EdcAmps, null, "A");
+        _powerOrigin[PowerFastIndex] = snapshot.OriginFastWatts;
+        _powerOrigin[PowerSlowIndex] = snapshot.OriginSlowWatts;
+        _powerOrigin[PowerTdcIndex] = snapshot.OriginTdcAmps;
+        _powerOrigin[PowerEdcIndex] = snapshot.OriginEdcAmps;
+
+        SetPowerField(PowerFastIndex, snapshot.FastWatts, snapshot.FusedFastWatts);
+        SetPowerField(PowerSlowIndex, snapshot.SlowWatts, snapshot.FusedSlowWatts);
+        SetPowerField(PowerTdcIndex, snapshot.TdcAmps, snapshot.FusedTdcAmps);
+        SetPowerField(PowerEdcIndex, snapshot.EdcAmps, null);
 
         PowerLimitStatus = snapshot.StapmWatts is int stapm
             ? $"STAPM 参考 {stapm} W（只读）"
             : "已读取";
     }
 
-    /// <summary>有回读值就填进去，熔断值当滑块上限；<paramref name="current"/> 为 null 时不动用户填的数。</summary>
-    private void SetPowerField(int index, int? current, int? ceiling, string unit)
+    /// <summary>有回读值就填进去，熔断值当滑块上限；<paramref name="ceiling"/> 只作上限参考。</summary>
+    private void SetPowerField(int index, int? current, int? ceiling)
     {
         TuningNumericField field = PowerLimitFields[index];
         _powerHardware[index] = current;
 
         field.IsUnavailable = false;
 
-        // 熔断值只作上限参考：当前生效值要是被厂商工具推得更高，滑块不能比它还小。
+        // 当前生效值要是被厂商工具推得比熔断还高，滑块不能比它还小。
         if (ceiling is int max && max > 0)
             field.Maximum = Math.Max(max, current ?? 0);
 
-        if (current is not int value)
-        {
-            field.Hint = ceiling is null && index is PowerEdcIndex
-                ? "该表版本不回读"
-                : $"本次没读到（熔断 {FormatCeiling(ceiling, unit)}）";
-            return;
-        }
-
-        field.SetSilently(value);
-        field.Hint = $"当前生效 {value} {unit} · 熔断 {FormatCeiling(ceiling, unit)}";
+        if (current is int value)
+            field.SetSilently(value);
     }
 
-    private static string FormatCeiling(int? ceiling, string unit)
-        => ceiling is int value ? $"{value} {unit}" : "未知";
+    /// <summary>一行的状态行：跟随还是接管，以及被接管前的系统值。</summary>
+    private void RefreshPowerHints()
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            TuningNumericField field = PowerLimitFields[i];
+
+            if (field.IsUnavailable)
+            {
+                field.Hint = "不可用";
+                continue;
+            }
+
+            if (_powerHardware[i] is not int current)
+            {
+                field.Hint = "本次没读到";
+                continue;
+            }
+
+            string state = field.FollowSystem ? "跟随系统" : "已接管";
+            string origin = _powerOrigin[i] is int system && system != current
+                ? $" · 系统值 {system} {field.Unit}"
+                : string.Empty;
+
+            field.Hint = $"{state} · 当前生效 {current} {field.Unit}{origin}";
+        }
+    }
 
     private void MarkPowerLimitsUnavailable(string? reason)
     {
@@ -226,7 +316,10 @@ public partial class TuningViewModel
         PowerLimitStatus = string.IsNullOrEmpty(reason) ? "读不到功耗上限" : reason;
 
         for (int i = 0; i < 4; i++)
+        {
             _powerHardware[i] = null;
+            _powerOrigin[i] = null;
+        }
 
         foreach (TuningNumericField field in PowerLimitFields)
         {

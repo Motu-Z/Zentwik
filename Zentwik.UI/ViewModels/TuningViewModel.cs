@@ -250,6 +250,7 @@ public partial class TuningViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanSave))]
     [NotifyPropertyChangedFor(nameof(CanApplyIntel))]
+    [NotifyCanExecuteChangedFor(nameof(RestorePowerSystemCommand))]
     private bool _isBusy;
 
     [ObservableProperty]

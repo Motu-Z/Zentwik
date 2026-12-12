@@ -60,6 +60,8 @@ public sealed partial class TuningNumericField : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsAvailable))]
     [NotifyPropertyChangedFor(nameof(IsEditable))]
     [NotifyPropertyChangedFor(nameof(IsReadOnly))]
+    [NotifyPropertyChangedFor(nameof(CanTypeDirectly))]
+    [NotifyPropertyChangedFor(nameof(IsDirectlyReadOnly))]
     private bool _isUnavailable;
 
     public bool IsAvailable => !IsUnavailable;
@@ -73,6 +75,11 @@ public sealed partial class TuningNumericField : ObservableObject
     public bool IsEditable => !IsUnavailable && !FollowSystem;
 
     public bool IsReadOnly => IsUnavailable || FollowSystem;
+
+    /// <summary>不看「跟随系统」：功耗墙没有勾选框，改值就是接管，行始终可改。</summary>
+    public bool CanTypeDirectly => !IsUnavailable;
+
+    public bool IsDirectlyReadOnly => IsUnavailable;
 
     public string AutomationName => Label;
 
