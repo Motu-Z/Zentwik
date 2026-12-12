@@ -35,15 +35,7 @@ namespace Zentwik.Core.Services
                 : string.Join("；", Errors));
     }
 
-    /// <summary>
-    /// 「把上次保存的调校重新写进 SMU」这一件事的唯一实现。
-    ///
-    /// 以前这段逻辑只长在 <see cref="SilentModeRunner"/> 里，也就是只有
-    /// 开机计划任务拉起的 <c>-silent</c> 进程会执行。用户双击图标正常启动 GUI 时
-    /// 走到的是另一条分支，只 Load 不写入 —— 于是设置页里的
-    /// 「启动时自动应用调校」开关在最常见的启动方式下完全不起作用。
-    /// 两条路径现在共用本类。
-    /// </summary>
+    /// <summary>「把保存的调校重新写进 SMU」的唯一实现；开机由 -silent 进程触发。</summary>
     public class TuningApplyService
     {
         private readonly ILogService _log;
@@ -78,15 +70,7 @@ namespace Zentwik.Core.Services
         /// <summary>最近一次执行结果，供调校页在加载后显示。</summary>
         public TuningApplyOutcome? LastOutcome { get; private set; }
 
-        /// <summary>
-        /// 读取 tuning.json 并写回 SMU。全程可抛异常已内部兜住，返回值里带失败明细。
-        /// 调用方决定要不要弹窗（静默模式不弹，GUI 模式弹）。
-        /// </summary>
-        /// <param name="ignoreStartupGate">
-        /// true 表示忽略「启动时自动应用调校」开关。启动流程用默认值 false（尊重用户开关）；
-        /// 用户在调校页点「应用」属于**显式操作**，传 true —— 否则关掉那个开关的用户
-        /// 会发现按钮点了没反应，而界面只显示一句「已关闭，本次未写入」。
-        /// </param>
+        /// <summary>读取 tuning.json 并写回 SMU。调用方决定要不要弹窗（静默模式不弹，GUI 模式弹）。</summary>
         public TuningApplyOutcome ApplyFromStore(bool ignoreStartupGate = false)
         {
             _tuning.Load();

@@ -257,14 +257,7 @@ namespace Zentwik.Worker
             return payload;
         }
 
-        /// <summary>
-        /// 规则指向的掩码，按 Id 输出。
-        ///
-        /// 2.3.x 及以前的规则只有掩码位、没有 MaskId：直接按位反查掩码表补上，
-        /// 让「规则」与「方案快照」投影出同一个值 —— 否则界面按 Id 算指纹、
-        /// 方案按掩码位算指纹，两边永不相等，「调度未保存」会一直亮着且保存不掉。
-        /// 掩码已被删除时退回掩码位，两侧一致。
-        /// </summary>
+        /// <summary>规则指向的掩码，按 Id 输出。2.3.x 及以前的规则只有掩码位、没有 MaskId：直接按位反查掩码表补上， 让「规则」与「方案快照」投影出同一个值 —— 否则界面按 Id 算指纹、 方案按掩码位算指纹，两边永不相等，「调度未保存」会一直亮着且保存不掉。</summary>
         private string MaskTargetValueOf(ScheduleRule rule)
         {
             if (!string.IsNullOrEmpty(rule.MaskId))

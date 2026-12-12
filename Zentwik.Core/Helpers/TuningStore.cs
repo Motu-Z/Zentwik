@@ -5,10 +5,7 @@ using Zentwik.Core.Serialization;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 调校配置（Curve Optimizer 每核负压 + FMax），持久化到 %APPDATA%\Zentwik\tuning.json。
-    /// 仅保存“已成功下发并回读校验通过”的设定，供开机静默自启重新应用。
-    /// </summary>
+    /// <summary>调校配置（Curve Optimizer 每核负压 + FMax），持久化到 %APPDATA%\Zentwik\tuning.json。</summary>
     public sealed class TuningProfile
     {
         /// <summary>每核 CO 值（长度 = 物理核心数，范围 [-50, +50]，0 = 不偏移；负降压 / 正加压）。</summary>
@@ -17,16 +14,10 @@ namespace Zentwik.Core.Helpers
         /// <summary>FMax 上限（MHz）。0 = 未设置。</summary>
         public uint FMaxMHz { get; set; }
 
-        /// <summary>
-        /// FMax 出厂基线（MHz）。首次从 SMU 读到就存盘；读不到回落 5400。
-        /// 全局重置时 FMax 恢复到此基线（或 5400）。
-        /// </summary>
+        /// <summary>FMax 出厂基线（MHz）。</summary>
         public uint FMaxBaselineMHz { get; set; }
 
-        /// <summary>
-        /// 功耗墙（RSMU DPTC）。null 或全空 = 不碰。
-        /// 和 CO / FMax 一样是会话级：固件重启就复位，靠开机重新下发才「还在」。
-        /// </summary>
+        /// <summary>功耗墙（RSMU DPTC）。</summary>
         public PowerLimitRequest? PowerLimit { get; set; }
 
         /// <summary>Intel 调校块；null = 不碰。与 CO / FMax / 功耗墙互斥。</summary>
@@ -83,14 +74,7 @@ namespace Zentwik.Core.Helpers
             }
         }
 
-        /// <summary>
-        /// 全局重置为出厂值：CO 归零（CurveOptimizer 置空）、FMax 恢复出厂基线
-        /// （<see cref="TuningProfile.FMaxBaselineMHz"/>）。返回实际生效的 FMax（供调用方写回 SMU）；
-        /// 返回 0 表示基线未知，调用方应跳过 FMax 写回，而不是拿一个猜来的值去写。
-        ///
-        /// 早先基线未知时回落 5400——那是桌面 Zen5 的值，在移动端或其他 SKU 上
-        /// 要么超出真实上限，要么把频率锁在一个陌生数字上。"不知道"就该说不知道。
-        /// </summary>
+        /// <summary>全局重置为出厂值：CO 归零（CurveOptimizer 置空）、FMax 恢复 TuningProfile.FMaxBaselineMHz。</summary>
         public uint ResetToFactory()
         {
             uint baseline = Profile.FMaxBaselineMHz;

@@ -2,10 +2,7 @@ using System;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 能力状态。五个维度各自独立，不做线性层级：
-    /// 「装了但硬件不支持」与「硬件支持但驱动没起来」必须能被区分开。
-    /// </summary>
+    /// <summary>能力状态。五个维度各自独立，不做线性层级： 「装了但硬件不支持」与「硬件支持但驱动没起来」必须能被区分开。五个维度各自独立，不做线性层级： 「装了但硬件不支持」与「硬件支持但驱动没起来」必须能被区分开。</summary>
     [Flags]
     public enum CapabilityState
     {

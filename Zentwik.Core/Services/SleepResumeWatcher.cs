@@ -4,19 +4,7 @@ using Microsoft.Win32;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 睡眠 / 休眠恢复监听。
-    /// </summary>
-    /// <remarks>
-    /// 进程在睡眠里不会被杀掉，只是被冻结 —— 唤醒后它原地继续跑。
-    /// 真正丢的是 SMU 里的寄存器值：S3 与休眠恢复时主板会把 CO 偏移、
-    /// FMax 这类设置清回出厂默认，于是「进程还活着、参数已经没了」。
-    /// 所以这里只负责报告「刚醒过来」，要不要补写由订阅方决定。
-    ///
-    /// 与 <see cref="PowerStatusWatcher"/> 分开而不是共用：那个只认电源类型翻转
-    /// （插拔电源），刻意忽略 Suspend / Resume —— 合盖再打开供电状态没变，
-    /// 跟着重评一遍场景等于白切一次方案。两者关心的 Mode 完全不同。
-    /// </remarks>
+    /// <summary>睡眠 / 休眠恢复监听。所以这里只负责报告「刚醒过来」，要不要补写由订阅方决定。</summary>
     public sealed class SleepResumeWatcher
     {
         private readonly ILogService _log;

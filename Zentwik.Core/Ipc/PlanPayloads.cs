@@ -5,13 +5,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// 方案类别在 IPC 上的字符串写法。
-    /// </summary>
-    /// <remarks>
-    /// 序号一旦调整（比如以后在中间插一类），老 UI 与新 Worker 之间的 1 会指向另一种方案，
-    /// 用户看到的是「我明明切的是电源方案，进程绑核被改了」。字符串写错就直接失败，不会错位。
-    /// </remarks>
+    /// <summary>方案类别在 IPC 上的字符串写法。序号一旦调整（比如以后在中间插一类），老 UI 与新 Worker 之间的 1 会指向另一种方案， 用户看到的是「我明明切的是电源方案，进程绑核被改了」。</summary>
     public static class PlanKinds
     {
         public const string Tuning = "tuning";
@@ -91,10 +85,7 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("ruleCount")]
         public int RuleCount { get; set; }
 
-        /// <summary>
-        /// 规则集的指纹（见 <see cref="ScheduleRuleDigest"/>）。界面拿当前规则算同一个值，
-        /// 相等就是「这份方案已经跟眼前一致」，不必靠条数猜。
-        /// </summary>
+        /// <summary>规则集的指纹（见 ScheduleRuleDigest）。</summary>
         [JsonPropertyName("ruleDigest")]
         public string RuleDigest { get; set; } = string.Empty;
 
@@ -154,14 +145,7 @@ namespace Zentwik.Core.Ipc
         };
     }
 
-    /// <summary>
-    /// <c>save-plan</c> 的请求体：新建或按 Id 覆盖一份方案。
-    /// </summary>
-    /// <remarks>
-    /// 调校页上的值是用户正在编辑的（可能还没应用），必须由界面送上来；
-    /// 调度页编辑的就是全局规则集本身，Worker 直接抓当前那份即可 ——
-    /// 让 UI 把几十条规则序列化一遍再送回来，只会多一个不同步的机会。
-    /// </remarks>
+    /// <summary>save-plan 的请求体：新建或按 Id 覆盖一份方案。</summary>
     public sealed class SavePlanPayload
     {
         [JsonPropertyName("kind")]
@@ -196,10 +180,7 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("powerSchemeGuid")]
         public string? PowerSchemeGuid { get; set; }
 
-        /// <summary>
-        /// 五项电源策略的参数快照。仅电源方案使用；
-        /// 不传表示沿用原有快照，传了就整份覆盖。
-        /// </summary>
+        /// <summary>五项电源策略的参数快照。</summary>
         [JsonPropertyName("powerPolicy")]
         public ApplyPowerPolicyPayload? PowerPolicy { get; set; }
     }

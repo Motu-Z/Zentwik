@@ -4,12 +4,7 @@ using System.Linq;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 记下每个 PID 当初下发的是哪一组核、用哪种方式下发的。
-    ///
-    /// 读回比对要用它当期望值：进程的绑定可能被它自己、被其他调度工具、
-    /// 或被任务管理器改掉，只有记住原值才知道偏了没有。
-    /// </summary>
+    /// <summary>记下每个 PID 当初下发的是哪一组核、用哪种方式下发的。读回比对要用它当期望值：进程的绑定可能被它自己、被其他调度工具、 或被任务管理器改掉，只有记住原值才知道偏了没有。</summary>
     public sealed class ScheduleDriftTracker
     {
         public readonly record struct Entry(int Pid, string Name, ulong Mask, bool ByAffinityMask);

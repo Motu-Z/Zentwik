@@ -1,9 +1,6 @@
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 核心组宽度提示：每组的物理核数。属于可选能力 —— 拿不到时调度按观测到的
-    /// L3 缓存域分组，再退化为单组，不因缺少厂商信息而失效。
-    /// </summary>
+    /// <summary>核心组宽度提示：每组的物理核数。</summary>
     public interface ICoreGroupHintProvider
     {
         /// <summary>读取每核心组的物理核数；不可用时返回 false（不触发硬件探测）。</summary>

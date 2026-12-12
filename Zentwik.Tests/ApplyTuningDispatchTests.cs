@@ -13,14 +13,7 @@ using Zentwik.Worker;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// apply-tuning 分派的三态映射（applied / skipped / failed）。
-    ///
-    /// 它是具体类、<c>ApplyFromStore</c> 不是 virtual，没有可替换的接口。
-    /// 这里用真实的 TuningApplyService + 四个 Fake 依赖驱动，比 mock 更贴近实际：
-    /// 尤其「PawnIO 未就绪」这条路径，它返回的是**失败**而不是 Skipped ——
-    /// 这个区别正是 UI 要区分显示的东西，也是最容易被写错的地方。
-    /// </summary>
+    /// <summary>apply-tuning 的三态映射（applied / skipped / failed）；用真实 TuningApplyService + Fake 依赖驱动分派层。</summary>
     public sealed class ApplyTuningDispatchTests
     {
         /// <summary>按给定条件装配一个真实的 TuningApplyService。</summary>
@@ -103,10 +96,7 @@ namespace Zentwik.Tests
             Assert.Contains("FMax", response.Message, StringComparison.Ordinal);
         }
 
-        /// <summary>
-        /// 显式「应用」必须绕过「启动时自动应用调校」开关：
-        /// 用户关掉的是开机自动行为，不是调校页的按钮。
-        /// </summary>
+        /// <summary>显式「应用」绕过「开机自动应用」开关：用户关的是自动行为，不是按钮。</summary>
         [Fact]
         public void IgnoreStartupGate_WritesEvenWhenSettingDisabled()
         {
@@ -167,11 +157,7 @@ namespace Zentwik.Tests
             Assert.Null(response.Payload);
         }
 
-        /// <summary>
-        /// apply-tuning 必须先从盘上重读 tuning.json，再交给 TuningApplyService。
-        /// 这里把「分派层持有的 store」与「TuningApplyService 内部的 store」拆成两个实例，
-        /// 断言只有前者被 Load —— 否则测不出重读到底发生在哪一层。
-        /// </summary>
+        /// <summary>apply-tuning 先从盘上重读 tuning.json 再应用；两个 store 实例证明重读发生在分派层。</summary>
         [Fact]
         public async Task ApplyTuning_ReloadsStoreBeforeApplying()
         {
@@ -247,11 +233,7 @@ namespace Zentwik.Tests
                 new SleepResumeWatcher(new FakeLogService()),
                 new BootGuard(new FakeLogService(), new FakeAppPaths()));
 
-        /// <summary>
-        /// apply-tuning 的 id 路径：Worker 调 PlanService.Apply，把方案写进 tuning.json 再写 SMU。
-        /// 这里把「启动时自动应用调校」关掉，用来同时验证门控被绕开 —— 若没绕开，
-        /// 结果会是 skipped 而不是 applied。
-        /// </summary>
+        /// <summary>id 路径：PlanService.Apply 写 tuning.json 再写 SMU；关掉开机自动应用以验证门控被绕开。</summary>
         [Fact]
         public async Task ApplyTuning_ById_AppliesProfileAndBypassesStartupGate()
         {
@@ -394,11 +376,7 @@ namespace Zentwik.Tests
             Assert.Equal(new[] { -5, -6 }, created.CurveOptimizer);
         }
 
-        /// <summary>
-        /// 电源方案不再以「必须先有一份 Windows 计划 GUID」为前提。
-        /// 旧实现在这里会回「电源方案必须指定一个有效的方案 GUID」，
-        /// 逼着界面去派生一份系统计划 —— 用户每建一次方案，控制面板就多一个。
-        /// </summary>
+        /// <summary>方案不再以 Windows 计划 GUID 为前提，旧实现会逼界面派生一份系统计划。</summary>
         [Fact]
         public async Task CreatePowerPlan_WithoutSchemeGuid_StoresPolicy()
         {
@@ -512,10 +490,7 @@ namespace Zentwik.Tests
             Assert.Contains("方案不存在", response.Message, StringComparison.Ordinal);
         }
 
-        /// <summary>
-        /// 删除生效中的方案：ActiveId 被清空，方案本身从列表消失，
-        /// 但**硬件设置不回滚**（这里只断言前两条 —— 回滚与否由 PlanService 的注释定案）。
-        /// </summary>
+        /// <summary>删除生效中的方案：清 ActiveId、方案消失，硬件设置不回滚。</summary>
         [Fact]
         public async Task DeleteActiveProfile_ClearsActiveId()
         {
@@ -629,10 +604,7 @@ namespace Zentwik.Tests
                 },
                 IpcJsonContext.Default.SaveScheduleRulePayload);
 
-        /// <summary>
-        /// CCD 目标：写盘 + 重扫必须成对发生。
-        /// 只写盘不重扫的话，改一条已开着的游戏的规则要等它下次启动才生效。
-        /// </summary>
+        /// <summary>CCD 目标写盘后必须重扫，否则已运行的进程要等下次启动才换核。</summary>
         [Fact]
         public async Task SaveScheduleRule_Ccd_PersistsAndReapplies()
         {
@@ -659,10 +631,7 @@ namespace Zentwik.Tests
             Assert.True(saved.Enabled);
         }
 
-        /// <summary>
-        /// 第 3 组之后也要能存。旧版把 CCD0 / CCD1 做成枚举，组数被锁死在 2 个，
-        /// Threadripper 的第 3 块 CCD 根本录不进规则。
-        /// </summary>
+        /// <summary>第 3 组之后也要能存：旧版把 CCD0/1 做成枚举，组数被锁死。</summary>
         [Fact]
         public async Task SaveScheduleRule_ThirdGroup_PersistsAsMask()
         {
@@ -712,10 +681,7 @@ namespace Zentwik.Tests
                 Assert.Contains(expected, response.Message, StringComparison.Ordinal);
         }
 
-        /// <summary>
-        /// 掩码目标：必须把掩码值一起快照进规则，而不是只存一个 Id。
-        /// 掩码日后被删掉时，快照是这条规则还能下发下去的唯一依据。
-        /// </summary>
+        /// <summary>掩码目标要把掩码值快照进规则，掩码被删后快照是唯一依据。</summary>
         [Fact]
         public async Task SaveScheduleRule_Mask_SnapshotsMaskValue()
         {
@@ -742,10 +708,7 @@ namespace Zentwik.Tests
             Assert.Equal("纯大核", saved.MaskName);
         }
 
-        /// <summary>
-        /// 优先级必须归一化成 ProcessPriority 的英文常量再落盘：
-        /// ClassOf 是大小写敏感的 switch，存 "high" 会让规则在下发时静默失效。
-        /// </summary>
+        /// <summary>优先级归一化成 ProcessPriority 英文常量再落盘，ClassOf 大小写敏感。</summary>
         [Fact]
         public async Task SaveScheduleRule_PriorityNormalizedToCanonical()
         {
@@ -833,12 +796,7 @@ namespace Zentwik.Tests
 
         // ==================== 调度规则查询 ====================
 
-        /// <summary>
-        /// 三种目标形态的编码约定：ccd 给索引数字、mask 给掩码值、none 给空串。
-        ///
-        /// UI 侧按 targetType 决定用 int.Parse 还是 ulong.Parse。编码一变，
-        /// UI 那边是**运行时异常**而不是编译错误 —— 列表页会直接崩在解析上。
-        /// </summary>
+        /// <summary>三种目标形态的编码：ccd 索引数字、mask 掩码值、none 空串；编码一变 UI 会在运行时崩。</summary>
         [Fact]
         public async Task QueryScheduleRules_EncodesThreeTargetShapes()
         {
@@ -934,10 +892,7 @@ namespace Zentwik.Tests
                 },
                 IpcJsonContext.Default.ScenarioRulePayload);
 
-        /// <summary>
-        /// trigger 必须以**名称**上线，不能是 0/1/2。
-        /// 数字形态在协议里不可读，而且往枚举中间插一个值就是一次静默的语义漂移。
-        /// </summary>
+        /// <summary>trigger 以名称上线，不能是数字。</summary>
         [Fact]
         public void QueryScenarioRules_SerializesTriggerAsName()
         {
@@ -970,10 +925,7 @@ namespace Zentwik.Tests
             Assert.True(items[0].Enabled);
         }
 
-        /// <summary>
-        /// Id 为空 = 新建，且 Id 由模型初始化器生成 —— 不能被空串覆盖。
-        /// 覆盖了就会得到一条 Id 为空的规则，下次 Save 又当它是新的，列表里长出一堆空 Id。
-        /// </summary>
+        /// <summary>Id 为空 = 新建，Id 由初始化器生成，不能被空串覆盖。</summary>
         [Fact]
         public async Task SaveScenarioRule_EmptyId_CreatesWithGeneratedId()
         {
@@ -1081,12 +1033,7 @@ namespace Zentwik.Tests
                 },
                 IpcJsonContext.Default.SaveScheduleRulePayload);
 
-        /// <summary>
-        /// 按进程名覆盖时必须保留原 Id。
-        ///
-        /// Id 是「这条记录是谁」。保存一次就换一个 Id，界面刚拿到的 Id 立刻失效，
-        /// 下一次按 Id 删除会 404 —— 表现是「删了没反应，刷新一下规则还在」。
-        /// </summary>
+        /// <summary>按进程名覆盖必须保留原 Id，否则按 Id 删除会失效。</summary>
         [Fact]
         public async Task SaveScheduleRule_ByNameOverwrite_KeepsExistingId()
         {
@@ -1133,10 +1080,7 @@ namespace Zentwik.Tests
             Assert.Equal("new.exe", saved.Name);
         }
 
-        /// <summary>
-        /// enabled 必须能从保存侧传进来：查询侧一直返回它，
-        /// 保存侧没有入参时，「查出来 → 改一个字段 → 存回去」会把已禁用的规则改回启用。
-        /// </summary>
+        /// <summary>enabled 要能从保存侧传进来，否则「查询 → 改 → 存」会把已禁用规则改回启用。</summary>
         [Fact]
         public async Task SaveScheduleRule_EnabledFalse_PersistsDisabled()
         {

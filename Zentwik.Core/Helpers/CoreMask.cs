@@ -6,16 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 逻辑处理器掩码，128 位。位 i = 逻辑处理器 i。
-    ///
-    /// 表达层（存储 / 协议 / 界面 / 文本解析）用这个类型；
-    /// 绑定层（CPU Sets / Affinity 写入）仍是单个 ulong —— 一次写入只覆盖一个处理器组，
-    /// 跨组绑定是另一件事，靠 <see cref="HasHighBits"/> 在调用处显式拒绝，不做静默截断。
-    ///
-    /// 与 ulong 之间只提供**隐式进入**：把窄类型当宽类型用永远安全。
-    /// 反方向必须写 <see cref="Low"/>，强制调用方交代高位怎么处理。
-    /// </summary>
+    /// <summary>逻辑处理器掩码，128 位。与 ulong 只隐式进入；反方向必须写 Low，强制交代高位。</summary>
     [JsonConverter(typeof(CoreMaskJsonConverter))]
     public readonly struct CoreMask : IEquatable<CoreMask>
     {
@@ -116,11 +107,7 @@ namespace Zentwik.Core.Helpers
             return mask;
         }
 
-        /// <summary>
-        /// 处理器组内的相对掩码 → 全局位。Windows 的 GROUP_AFFINITY 每组都从位 0 起，
-        /// 不换算就会让第 65 个处理器与第 1 个撞在同一位上。
-        /// 超出 <see cref="Width"/> 的组返回空掩码，由调用方决定是否告警。
-        /// </summary>
+        /// <summary>处理器组内的相对掩码 → 全局位。</summary>
         public static CoreMask FromGroupMask(int groupNumber, ulong groupMask) => groupNumber switch
         {
             0 => new CoreMask(groupMask, 0),
@@ -156,12 +143,7 @@ namespace Zentwik.Core.Helpers
         public override string ToString() => _high == 0 ? $"0x{_low:X}" : $"0x{_high:X16}{_low:X16}";
     }
 
-    /// <summary>
-    /// 线格式与落盘格式：十六进制字符串（<c>"0x1F"</c>）。
-    ///
-    /// 不用数字：128 位十进制既超出 JSON 常见精度，也让手改配置的人难核对。
-    /// 读的时候同时接受数字，老数据（掩码存的是 ulong）不必迁移。
-    /// </summary>
+    /// <summary>线格式与落盘格式：十六进制字符串（<c>"0x1F"</c>）。</summary>
     public sealed class CoreMaskJsonConverter : JsonConverter<CoreMask>
     {
         public override CoreMask Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

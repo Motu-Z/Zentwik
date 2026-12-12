@@ -8,13 +8,7 @@ using Xunit;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// PlanService.Apply：三类方案各写各的那一块 store，互不覆盖。
-    /// </summary>
-    /// <remarks>
-    /// 旧实现里一份方案同时含调校与调度，切一次就写两份 store —— 用户只想换负压，
-    /// 进程页的绑核被一起换掉。这里逐条断言「应用 A 类方案时 B 类 store 没被动过」。
-    /// </remarks>
+    /// <summary>PlanService.Apply：三类方案各写各的 store，互不覆盖。</summary>
     public sealed class PlanServiceApplyTests : IDisposable
     {
         private readonly FakeAppPaths _paths = new();
@@ -104,13 +98,7 @@ namespace Zentwik.Tests
             Assert.Null(_tuning.LastSaved);
         }
 
-        /// <summary>
-        /// 切换调度方案必须触发一次重扫。
-        ///
-        /// WMI 事件只覆盖「之后启动的进程」。不补这一次重扫，用户看到的会是
-        /// 「规则写了，但游戏还绑在旧核心上」—— 要等下次重启才生效。
-        /// 写盘正确 ≠ 规则生效，这两件事必须分别断言。
-        /// </summary>
+        /// <summary>切调度方案必须补一次重扫：WMI 事件只覆盖之后启动的进程。</summary>
         [Fact]
         public void Apply_scheduling_triggers_reapply_so_running_processes_follow()
         {
@@ -138,10 +126,7 @@ namespace Zentwik.Tests
             Assert.Contains(FakePowerPolicyApi.BalancedScheme, _powerApi.CalledGuids);
         }
 
-        /// <summary>
-        /// 只带参数快照、没有绑定系统计划的方案也要能应用：
-        /// 系统计划是「要不要顺手切过去」的可选项，不是方案的载体。
-        /// </summary>
+        /// <summary>没有绑定系统计划的方案也能应用。</summary>
         [Fact]
         public void Apply_power_without_bound_scheme_still_succeeds()
         {
@@ -203,11 +188,7 @@ namespace Zentwik.Tests
             Assert.Equal(new[] { 1, 2 }, entry.CurveOptimizer);
         }
 
-        /// <summary>
-        /// 用户把方案全删了、或旧迁移写错了 Id，plans.json 里会留下悬空的生效标记。
-        /// 它不会自己消失：删同类方案时按 Id 相等才清，悬空值永远匹配不上，
-        /// 界面上就一直显示「没有生效方案」。读盘必须自愈，并把脏值从盘上抹掉。
-        /// </summary>
+        /// <summary>悬空的 ActiveId 读盘时必须自愈，否则界面一直显示「没有生效方案」。</summary>
         [Fact]
         public void Dangling_active_id_is_pruned_on_load()
         {

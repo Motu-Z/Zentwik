@@ -189,10 +189,7 @@ namespace Zentwik.Worker
                 ? guid
                 : null;
 
-        /// <summary>
-        /// query-power-policy：Payload 可选，是一个方案 GUID。
-        /// 给了就读那一份（不切换系统方案），没给就读当前活动方案。
-        /// </summary>
+        /// <summary>query-power-policy：Payload 可选，是一个方案 GUID。</summary>
         internal static PipeResponse RunQueryPowerPolicy(PowerPolicyService power, string? payload = null)
         {
             Guid? scheme = ParseSchemeId(payload);

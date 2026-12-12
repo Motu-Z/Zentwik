@@ -3,23 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 电源策略的读写服务：范围校验、错误聚合、快照组装。
-    ///
-    /// 这一层要判的是「值合不合法」「这一项本机支不支持」「失败了该怎么措辞」——
-    /// 全是纯逻辑，全部可以用假数据驱动。真正碰系统的只有
-    /// <see cref="IPowerPolicyApi"/> 的五个方法。把两者分开之后，
-    /// 「主板不支持 Boost 4」这种在开发机上不一定复现得出来的分支也能被测试钉住。
-    ///
-    /// 每项设置都有 AC（交流电）与 DC（电池）两份值。本工具面向的是插着电的台式机，
-    /// 界面上的滑块也只表达「现在这一套」；同时读写两份会让「我改了但没生效」
-    /// 变成常态（用户拔了电就换了另一份）。DC 值不在本批范围内。
-    ///
-    /// <c>PowerWriteACValueIndex</c> 只改方案里的存储值，系统不会立刻按新值调度。
-    /// 必须对同一个方案再调一次 <c>PowerSetActiveScheme</c>，让电源管理器重新加载。
-    /// 少了这一步，用户会看到「界面显示已改、实际功耗曲线没变」——
-    /// 而且重启后才生效，看起来像程序没保存。
-    /// </summary>
+    /// <summary>电源策略的读写服务：范围校验、错误聚合、快照组装；碰系统只经 IPowerPolicyApi。</summary>
     public sealed class PowerPolicyService
     {
         // ---------------- 设置项 GUID ----------------
@@ -70,14 +54,7 @@ namespace Zentwik.Core.Services
         /// <summary>读 / 写时取不到活动方案。</summary>
         public const string NoActiveSchemeMessage = "无法读取当前电源方案";
 
-        /// <summary>
-        /// 快照降级时每项携带的原因。
-        ///
-        /// 与 <see cref="NoActiveSchemeMessage"/> 是同一件事的两种说法：
-        /// 一个是「本次操作失败」的结果文案，一个是「这一项为什么读不到」的
-        /// 逐项说明。合成一句会让快照在界面上显示成「读取失败」，
-        /// 而它其实是一次成功的读取 —— 只是这台机器当前没有可用的方案。
-        /// </summary>
+        /// <summary>快照降级时每项携带的原因。</summary>
         public const string NoActiveSchemeForSnapshotMessage = "无法获取当前电源方案";
 
         /// <summary>值已写入但重新激活失败。</summary>
@@ -179,10 +156,7 @@ namespace Zentwik.Core.Services
 
         // ==================== 读 ====================
 
-        /// <summary>
-        /// 读一份完整快照。**永远不返回 null**：取不到活动方案时返回
-        /// <see cref="PowerPolicySnapshot.Unavailable"/> 造的降级实例（见该方法的注释）。
-        /// </summary>
+        /// <summary>读一份完整快照。</summary>
         public PowerPolicySnapshot ReadSnapshot()
         {
             Guid? active = _api.GetActiveScheme();
@@ -192,13 +166,7 @@ namespace Zentwik.Core.Services
             return ReadSnapshot(active.Value);
         }
 
-        /// <summary>
-        /// 读指定方案的完整快照。**不改变系统当前生效的方案** —— 列表选中哪一项就读哪一项。
-        ///
-        /// 快照里的 <see cref="PowerPolicySnapshot.ActiveSchemeGuid"/> 表达的是
-        /// 「这份值属于哪个方案」，不是「哪个方案在生效」；后者由方案列表的
-        /// <c>activeGuid</c> 单独给出。
-        /// </summary>
+        /// <summary>读指定方案的完整快照。</summary>
         public PowerPolicySnapshot ReadSnapshot(Guid scheme)
         {
             if (scheme == Guid.Empty)
@@ -290,13 +258,7 @@ namespace Zentwik.Core.Services
                 : (false, null, DescribeReadFailure(label, result));
         }
 
-        /// <summary>
-        /// C-State 是唯一以布尔表达的设置项，单独走一条。
-        ///
-        /// 系统里存的是 1 = 禁用空闲。非 0 一律当「已禁用」：这一项只有 0 / 1
-        /// 两个合法值，出现别的值说明读到的不是我们要的东西，但把它当「允许空闲」
-        /// 会掩盖问题，当「已禁用」至少与「非 0」字面一致。
-        /// </summary>
+        /// <summary>C-State 是唯一以布尔表达的设置项，单独走一条。非 0 一律当「已禁用」：这一项只有 0 / 1 两个合法值，出现别的值说明读到的不是我们要的东西，但把它当「允许空闲」 会掩盖问题，当「已禁用」至少与「非 0」字面一致。</summary>
         private void ReadIdleDisable(
             Guid scheme, bool dc, out bool supported, out bool? value, out string? error)
         {
@@ -325,13 +287,7 @@ namespace Zentwik.Core.Services
             return WriteCore(SubProcessor, SettingEpp, (uint)value, label, dc, target);
         }
 
-        /// <summary>
-        /// Boost 模式，0-4。
-        ///
-        /// 部分主板只认 0 / 1，写入 2-4 时 <c>PowerWriteACValueIndex</c> 会返回非 0。
-        /// 那个错误码必须原样带出去（见 <see cref="WriteCore"/>），
-        /// 不能在本地提前判死 —— 同型号主板不同 BIOS 版本的支持面就不一样。
-        /// </summary>
+        /// <summary>Boost 模式，0-4；错误码原样带出，不在本地提前判死。</summary>
         public (bool Success, string? Error) WriteBoostMode(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelBoostMode, dc);
@@ -342,13 +298,7 @@ namespace Zentwik.Core.Services
             return WriteCore(SubProcessor, SettingBoostMode, (uint)value, label, dc, target);
         }
 
-        /// <summary>
-        /// 最大处理器状态，50-100。
-        ///
-        /// 系统的合法区间是 0-100，但把它设到 50 以下是「让 CPU 跑在基频的一半」——
-        /// 用户点这个滑块的目的是省电或降温，不是把机器变成上网本。
-        /// 真设到 5% 的后果是整机卡到连界面都拖不动，而恢复要靠另一台机器改电源方案。
-        /// </summary>
+        /// <summary>最大处理器状态，50-100。</summary>
         public (bool Success, string? Error) WriteMaxProcessorState(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelMaxProcessorState, dc);
@@ -381,10 +331,7 @@ namespace Zentwik.Core.Services
             return WriteCore(SubProcessor, SettingCoolingPolicy, (uint)value, label, dc, target);
         }
 
-        /// <summary>
-        /// 核心停泊最小核心数，0-100。100 = 不停泊。
-        /// 低于 100 时被停泊的核不算「可用」，CPU Set 软约束会让线程跑出集合。
-        /// </summary>
+        /// <summary>核心停泊最小核心数，0-100。</summary>
         public (bool Success, string? Error) WriteCoreParkingMin(int value, bool dc = false, Guid? target = null)
         {
             string label = ScopeLabel(LabelCoreParkingMin, dc);
@@ -406,14 +353,7 @@ namespace Zentwik.Core.Services
             return WriteCore(SubPciExpress, SettingAspm, (uint)value, label, dc, target);
         }
 
-        /// <summary>
-        /// C-State 总开关。<b>true（禁用空闲）写 1，false（允许空闲）写 0</b>。
-        ///
-        /// 系统里这一项的名字是「Processor idle disable」，值 1 表示**禁用**。
-        /// 接口照抄系统语义（idleDisable = true 就是禁用），而不是翻成「启用」——
-        /// 一旦翻转，调用方每次读这段代码都要在脑子里做一次取反，
-        /// 而取反错一次就是「想让 CPU 降频却把它锁在了最高频」。
-        /// </summary>
+        /// <summary>C-State 总开关。接口照抄系统语义（idleDisable = true 就是禁用），而不是翻成「启用」—— 一旦翻转，调用方每次读这段代码都要在脑子里做一次取反， 而取反错一次就是「想让 CPU 降频却把它锁在了最高频」。</summary>
         public (bool Success, string? Error) WriteIdleDisable(bool disabled, bool dc = false, Guid? target = null)
             => WriteCore(
                 SubProcessor,
@@ -423,30 +363,13 @@ namespace Zentwik.Core.Services
                 dc,
                 target);
 
-        /// <summary>
-        /// 区分 AC / DC 的错误文案前缀。
-        ///
-        /// 不加前缀时，电池那一套写失败会报「能效偏好（EPP）写入失败」——
-        /// 用户当前停在电池分段上，会以为这是插电那套的值出了问题。
-        /// </summary>
+        /// <summary>区分 AC / DC 的错误文案前缀。</summary>
         private static string ScopeLabel(string label, bool dc)
             => dc ? $"电池{label}" : label;
 
         // ==================== 恢复系统默认 ====================
 
-        /// <summary>
-        /// 把某个方案的八项 × AC/DC 写回系统默认值。
-        /// </summary>
-        /// <param name="scheme">目标方案。必须点名 —— 默认值 per-scheme，落到活动方案会改错对象。</param>
-        /// <remarks>
-        /// 走 <c>PowerReadACDefaultIndex</c> 而不是注册表：默认值只在方案性格上存在，
-        /// 自定义与导入的方案整份没有，读出来是 2。这类项计入 <c>Skipped</c>，
-        /// 不写 0 —— 写 0 等于把 EPP / Boost 关掉。
-        ///
-        /// 写入直接用底层通道、不走 <c>WriteEpp</c> 那批：那些方法带界面防呆范围
-        /// （最大处理器状态最低 50），而系统默认值本身可能在这个范围外。
-        /// 恢复默认的目的是「回到系统原来那份」，不是「回到我允许的那份」。
-        /// </remarks>
+        /// <summary>把某个方案的八项 × AC/DC 写回系统默认值。必须点名 —— 默认值 per-scheme，落到活动方案会改错对象。</summary>
         public (bool Success, int Restored, int Skipped, string? Error) RestoreDefaults(Guid scheme)
         {
             if (scheme == Guid.Empty)
@@ -502,13 +425,7 @@ namespace Zentwik.Core.Services
                 errors.Add($"{ScopeLabel(label, dc)}恢复失败（错误 {writeResult}）");
         }
 
-        /// <summary>
-        /// 重新激活当前方案，让刚写进去的值真正生效。
-        ///
-        /// <c>PowerSetActiveScheme</c> 需要方案 GUID，而本类不缓存它 ——
-        /// 用户可能在这期间用系统设置面板换了方案。读一次再激活，
-        /// 保证激活的永远是「现在生效的那个」，而不是启动时缓存的那个。
-        /// </summary>
+        /// <summary>重新激活当前方案，让刚写进去的值真正生效。</summary>
         public (bool Success, string? Error) RefreshActiveScheme()
         {
             Guid? active = _api.GetActiveScheme();
@@ -541,13 +458,7 @@ namespace Zentwik.Core.Services
             return result;
         }
 
-        /// <summary>
-        /// 切换活动方案。
-        ///
-        /// 先核对方案确实存在：<c>PowerSetActiveScheme</c> 对不存在的 GUID
-        /// 在某些系统上返回 0（成功），方案却没有任何变化 —— 界面会显示
-        /// 「已切换」而实际没动。自己先列一遍能拦住这种静默失败。
-        /// </summary>
+        /// <summary>切换活动方案。先核对方案确实存在：<c>PowerSetActiveScheme</c> 对不存在的 GUID 在某些系统上返回 0（成功），方案却没有任何变化 —— 界面会显示 「已切换」而实际没动。</summary>
         public (bool Success, string? Error) SetActiveScheme(Guid guid)
         {
             if (guid == Guid.Empty)
@@ -561,26 +472,7 @@ namespace Zentwik.Core.Services
                 : (false, ActivateFailedMessage);
         }
 
-        /// <summary>
-        /// 以某个模板派生一份新方案，改名为 <paramref name="name"/>。
-        /// 返回新方案的 GUID；失败时 <c>Success = false</c> 且 <c>Created</c> 为 <see cref="Guid.Empty"/>。
-        /// </summary>
-        /// <remarks>
-        /// 内置预设即使没出现在方案列表里也能派生（模板键一直在注册表里），
-        /// 因此在 <see cref="SchemeExists"/> 之前先判 <see cref="PowerSchemePresets.IsBuiltIn"/>。
-        ///
-        /// 从节能 / 高性能 / 卓越性能派生出来的方案会继承模板的隐藏标记：
-        /// 它不出现在 <c>PowerEnumerate</c> 的结果里，只在被激活的那一刻临时可见，
-        /// 一旦切到别的方案就从界面上消失 —— 用户看到的就是「新建的方案被删了」。
-        /// 微软自家的 <c>powercfg -duplicatescheme</c> 同样如此，不是我们的用法问题，
-        /// 而隐藏标记在注册表里由 SYSTEM 独占写入，管理员也改不了。
-        /// 所以改成「从平衡派生（始终可见）+ 把模板的全部设置项搬过去」。
-        ///
-        /// 复制出来的方案继承模板的名字。改名失败却把它留下，用户会看到两张同名卡片，
-        /// 而且下次再点「新建」只会再多一张。删掉它比留一个分不清是谁的方案干净。
-        ///
-        /// 派生品继承的是「平衡」的说明，不搬就出现「卓越性能 —— 自动平衡功耗与性能」。
-        /// </remarks>
+        /// <summary>以某个模板派生一份新方案，改名为 <paramref name="name"/>。</summary>
         public (bool Success, Guid Created, string? Error) CreateScheme(Guid templateGuid, string name)
         {
             (string? trimmed, string? nameError) = NormalizeSchemeName(name);
@@ -615,14 +507,7 @@ namespace Zentwik.Core.Services
             return (true, created.Value, null);
         }
 
-        /// <summary>
-        /// 把模板的说明文字搬到新方案上。
-        /// </summary>
-        /// <remarks>
-        /// 说明文字随派生走，不搬的话「卓越性能」下面写着「自动平衡功耗与性能」——
-        /// 与名字自相矛盾。失败不阻断：非提权进程写不了 HKLM，
-        /// 那也不该让方案建不出来。
-        /// </remarks>
+        /// <summary>把模板的说明文字搬到新方案上。</summary>
         private void CopyDescription(Guid source, Guid target)
         {
             string? description = _api.ReadSchemeDescription(source);
@@ -630,14 +515,7 @@ namespace Zentwik.Core.Services
                 _api.WriteSchemeDescription(target, description);
         }
 
-        /// <summary>
-        /// 把一个方案的全部设置项取值复制到另一个方案（AC 与 DC 各一套）。
-        /// </summary>
-        /// <remarks>
-        /// 单项失败直接跳过：部分设置项在目标方案上不接受写入（受硬件或驱动限制），
-        /// 为一项失败放弃整次新建，用户会连方案都建不出来。本页能改的五项
-        /// 一定在其中，漏掉的只会是那些本来就改不动的项。
-        /// </remarks>
+        /// <summary>把一个方案的全部设置项取值复制到另一个方案（AC 与 DC 各一套）。</summary>
         private void CopySettings(Guid source, Guid target)
         {
             if (source == target)
@@ -679,16 +557,7 @@ namespace Zentwik.Core.Services
                 : (false, RenameSchemeFailedMessage);
         }
 
-        /// <summary>
-        /// 删除方案。内置的四个预设一律拒绝 —— 它们不是「用户建的东西」，
-        /// 删掉之后系统里就再也派生不出对应模式的模板了。
-        /// </summary>
-        /// <remarks>
-        /// 系统直接拒绝删除当前生效的那一份，<c>PowerDeleteScheme</c> 返回非 0。
-        /// 用户刚新建完一个方案想删掉时，它恰好就是活动的 —— 这条路径必然踩到。
-        /// 这里先把活动切到任意一个别的方案，再删；切不走（只剩它一个）就如实报失败，
-        /// 因为系统也不允许一个方案都不剩。
-        /// </remarks>
+        /// <summary>删除方案。内置的四个预设一律拒绝 —— 它们不是「用户建的东西」， 删掉之后系统里就再也派生不出对应模式的模板了。内置的四个预设一律拒绝 —— 它们不是「用户建的东西」， 删掉之后系统里就再也派生不出对应模式的模板了。</summary>
         public (bool Success, string? Error) DeleteScheme(Guid guid)
         {
             if (guid == Guid.Empty)
@@ -790,23 +659,11 @@ namespace Zentwik.Core.Services
             return (false, $"{label}写入失败（错误 {result}）");
         }
 
-        /// <summary>
-        /// 读取失败的原样文案。
-        ///
-        /// 这一串会作为逐项 Error 进入快照，再由 Worker 拼进 IPC 的 Message。
-        /// 带上「参数错误。」这类本地化文本会让同一条故障在不同语言的系统上
-        /// 长得不一样，测试也就无法用固定字符串断言。错误码本身是跨语言唯一的。
-        /// </summary>
+        /// <summary>读取失败的原样文案。</summary>
         private static string DescribeReadFailure(string label, uint code)
             => $"{label}读取失败（错误 {code}）";
 
-        /// <summary>
-        /// 范围校验失败的文案。
-        ///
-        /// 这类失败根本没有发生过系统调用 —— 是我们在本地拦下来的。
-        /// 写成「（错误 87）」会让排障的人去查 Win32 错误码表，
-        /// 而真实原因只是「用户传了 101」。
-        /// </summary>
+        /// <summary>范围校验失败的文案。</summary>
         private static string DescribeOutOfRange(string label, int min, int max)
             => $"{label}超出允许范围（{min}-{max}）";
     }

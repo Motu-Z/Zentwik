@@ -3,11 +3,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 按效率类把物理核分成 P / E 两组。混合架构的 P / E 边界只有效率类能给。
-    ///
-    /// 档次多于两档的机器（P / E / LP-E）也不留空档：最高一档算 P，其余全归 E。
-    /// </summary>
+    /// <summary>按效率类把物理核分成 P / E 两组。混合架构的 P / E 边界只有效率类能给。</summary>
     public static class MixedCorePlan
     {
         /// <summary>效率类不止一档时返回 true，并给出两组的逻辑处理器掩码。</summary>

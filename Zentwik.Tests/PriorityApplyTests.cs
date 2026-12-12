@@ -5,10 +5,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 优先级下发只在本进程上验：改自己的优先级不需要额外权限，
-    /// 也能同时证明 SetProcessInformation 的声明与结构体尺寸是对的。
-    /// </summary>
+    /// <summary>优先级下发只在本进程上验：改自己不需要额外权限，也顺带证明结构体尺寸正确。</summary>
     public sealed class PriorityApplyTests
     {
         [Fact]
@@ -43,10 +40,7 @@ namespace Zentwik.Tests
             Assert.False(string.IsNullOrEmpty(result.Error));
         }
 
-        /// <summary>
-        /// 原值在改之前读、改之后写回，回读走 System.Diagnostics，与下发用的
-        /// SetPriorityClass 是两条不同的路：只断言返回值等于 1 是自证。
-        /// </summary>
+        /// <summary>回读走 System.Diagnostics，与下发用的 SetPriorityClass 是两条路。</summary>
         [Fact]
         public void Restore_PutsBackTheClassThatWasThereBefore()
         {

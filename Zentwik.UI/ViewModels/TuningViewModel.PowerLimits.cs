@@ -8,10 +8,7 @@ using Zentwik.UI.Services;
 
 namespace Zentwik.UI.ViewModels;
 
-/// <summary>
-/// 功耗墙：RSMU DPTC 的四条上限。与 CO、FMax 同一条路 —— 进方案，应用时下发，
-/// 开机由 <see cref="TuningApplyService"/> 重写（DPTC 会话级，固件重启即复位）。
-/// </summary>
+/// <summary>功耗墙：RSMU DPTC 的四条上限。</summary>
 public partial class TuningViewModel
 {
     private const int PowerFastIndex = 0;

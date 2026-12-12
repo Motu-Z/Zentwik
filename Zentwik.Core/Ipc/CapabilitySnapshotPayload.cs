@@ -5,10 +5,7 @@ using Zentwik.Core.Capabilities;
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// <c>query-capabilities</c> 的 Payload。五个状态维度各自以独立字符串给出，
-    /// 同时附上合并后的 <c>usable</c>：界面不需要自己按位推算可用性。
-    /// </summary>
+    /// <summary><c>query-capabilities</c> 的 Payload。</summary>
     public sealed class CapabilitySnapshotPayload
     {
         [JsonPropertyName("vendor")]

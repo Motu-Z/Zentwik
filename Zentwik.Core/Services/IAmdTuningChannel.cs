@@ -22,10 +22,7 @@ namespace Zentwik.Core.Services
         ProbeFailed = 4
     }
 
-    /// <summary>
-    /// 调校通道的公共状态面。只含状态与等待，不含任何厂商专属读写方法 ——
-    /// 厂商方法留在各自的接口上，避免出现同时带两套数据结构的「统一通道」。
-    /// </summary>
+    /// <summary>调校通道的公共状态面。</summary>
     public interface ITuningChannel : System.IDisposable
     {
         /// <summary>该通道服务的处理器厂商。</summary>
@@ -39,17 +36,11 @@ namespace Zentwik.Core.Services
         /// <summary>不可用原因原文；就绪时为 null。</summary>
         string? LastError { get; }
 
-        /// <summary>
-        /// 等待驱动就绪，期间只重发测试消息、不重建实例。
-        /// 返回 false 表示超时、被取消或该通道本就不适用。
-        /// </summary>
+        /// <summary>等待驱动就绪，期间只重发测试消息、不重建实例。</summary>
         bool WaitForAvailability(int maxSeconds = 60, CancellationToken token = default);
     }
 
-    /// <summary>
-    /// AMD SMU 通道。CO 逐核偏移与 FMax 上限是 SMU 固件消息，
-    /// 与 Intel 的 MSR 通道没有共同数据结构，因此不放进同一个接口。
-    /// </summary>
+    /// <summary>AMD SMU 通道。</summary>
     public interface IAmdTuningChannel : ITuningChannel
     {
         /// <summary>探测到的物理核心数（未探测时为 0）。</summary>
@@ -71,10 +62,7 @@ namespace Zentwik.Core.Services
         PowerLimitResult ApplyPowerLimits(PowerLimitRequest request);
     }
 
-    /// <summary>
-    /// Intel MSR 通道。电压三平面与睿频倍率走 OC Mailbox，
-    /// 不提供 CO 数组或 FMax 概念。
-    /// </summary>
+    /// <summary>Intel MSR 通道。</summary>
     public interface IIntelTuningChannel : ITuningChannel
     {
         /// <summary>读取电压偏移与睿频上限；通道未就绪时返回失败快照。</summary>

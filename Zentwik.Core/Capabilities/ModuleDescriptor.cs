@@ -3,11 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 一个模块声明自己提供哪些能力。<see cref="Mask"/> 与模块状态按位与：
-    /// 模块整体可用、但某项能力依赖的条件不具备时（例如 Intel 模块不提供方案保存），
-    /// 用它把该能力的某一位单独置空。默认 <see cref="All"/> 表示完全跟随模块。
-    /// </summary>
+    /// <summary>一个模块声明自己提供哪些能力。</summary>
     public readonly struct CapabilityContribution
     {
         public CapabilityContribution(string capability, CapabilityState mask = CapabilityStateExtensions.All, string? reason = null)

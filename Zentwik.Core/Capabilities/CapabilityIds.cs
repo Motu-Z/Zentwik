@@ -1,11 +1,6 @@
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 产品能力 ID。点分小写，前缀表示能力所属领域，不含厂商名与模块名。
-    ///
-    /// ID 是界面与自动化的稳定判据：一旦发布不得改名，新增能力只能追加。
-    /// 界面不得据此推断「装了什么模块」，只能用来判断「这个动作能不能做」。
-    /// </summary>
+    /// <summary>产品能力 ID。ID 是界面与自动化的稳定判据：一旦发布不得改名，新增能力只能追加。</summary>
     public static class CapabilityIds
     {
         /// <summary>读取当前调校值（CO / FMax 或电压 / 倍频）。</summary>

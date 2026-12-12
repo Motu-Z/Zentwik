@@ -3,10 +3,7 @@ using Xunit;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// TryParseLogDate：从 {prefix}{yyyyMMdd}.log 切日期段，切分点是最后一个连字符。
-    /// internal 方法，靠 InternalsVisibleTo("Zentwik.Tests") 直接调用。
-    /// </summary>
+    /// <summary>从 {prefix}{yyyyMMdd}.log 切日期段，切分点是最后一个连字符。</summary>
     public sealed class TryParseLogDateTests
     {
         [Theory]

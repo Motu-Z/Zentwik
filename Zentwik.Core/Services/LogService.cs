@@ -9,22 +9,10 @@ using System.Threading.Tasks;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// <see cref="ILogService"/> 的默认实现。
-    ///
-    /// 写入路径分两条：Debug 级只落盘（高频，进内存缓冲会挤掉真正要看的条目）；
-    /// 其余级别先进内存环形缓冲，再由后台线程每 500ms 成批写文件 ——
-    /// 每条日志都 CreateDirectory + AppendAllText 会让磁盘成为高频路径的瓶颈。
-    ///
-    /// 内存缓冲由内部锁保护，<see cref="EntryAdded"/> 在写入线程上同步触发。
-    /// 需要回到界面线程由订阅方自己负责 —— 后台进程里根本不存在那个线程。
-    /// </summary>
+    /// <summary>ILogService 的默认实现。</summary>
     public sealed class LogService : ILogService, IDisposable
     {
-        /// <summary>
-        /// 历史日志文件名前缀。改名前的日志同样要参与留存清理，
-        /// 否则它们会永远留在用户目录里，谁都不删。
-        /// </summary>
+        /// <summary>历史日志文件名前缀。改名前的日志同样要参与留存清理， 否则它们会永远留在用户目录里，谁都不删。</summary>
         private static readonly string[] LegacyLogPrefixes = ["zenforge-"];
 
         private readonly LogOptions _options;
@@ -34,38 +22,20 @@ namespace Zentwik.Core.Services
 
         private readonly TimeProvider _timeProvider;
 
-        /// <summary>
-        /// 内存日志环形缓冲。容量由 <see cref="LogOptions.MaxEntries"/> 决定，
-        /// 超出后按 <see cref="LogOptions.TrimBatch"/> 成批丢弃头部。
-        /// 用 Queue 而不是 List：丢掉的是最早的条目，只在一端进出，没有随机访问需求。
-        /// </summary>
+        /// <summary>内存日志环形缓冲。用 Queue 而不是 List：丢掉的是最早的条目，只在一端进出，没有随机访问需求。</summary>
         private readonly Queue<LogEntry> _entries = new();
 
-        /// <summary>
-        /// 保护 <see cref="_entries"/> 与四个级别计数器。
-        ///
-        /// 采样线程、WMI 回调线程、管道服务线程都会并发写日志，
-        /// 不加锁就是随机的「集合已被修改」异常。
-        /// </summary>
+        /// <summary>保护日志缓冲与四个级别计数器。</summary>
         private readonly object _entriesGate = new();
 
         private readonly object _fileGate = new();
 
         private readonly Queue<LogEntry> _pendingFile = new();
 
-        /// <summary>
-        /// 落盘线程的唤醒信号。必须是 AutoResetEvent：ManualResetEventSlim 的 Set
-        /// 若落在「Wait 已返回、Reset 未执行」的间隙里，信号会被吃掉，那批日志要多等一个周期。
-        /// </summary>
+        /// <summary>落盘线程的唤醒信号。必须是 AutoResetEvent：ManualResetEventSlim 的 Set 若落在「Wait 已返回、Reset 未执行」的间隙里，信号会被吃掉，那批日志要多等一个周期。</summary>
         private readonly AutoResetEvent _fileSignal = new(false);
 
-        /// <summary>
-        /// 保护「把一批条目真正写进文件」这一段。
-        ///
-        /// 没有它，<see cref="Flush"/> 的语义是假的：待写队列被写盘线程抢先取走时，
-        /// Flush 看到的队列是空的，立刻返回，而此时那一批还在另一个线程上没落盘。
-        /// 调用方（退出前、崩溃兜底）拿到的「已刷完」就不再成立。
-        /// </summary>
+        /// <summary>保护「把一批条目真正写进文件」这一段。</summary>
         private readonly object _writeGate = new();
 
         private readonly ManualResetEvent _stopSignal = new(false);
@@ -74,10 +44,7 @@ namespace Zentwik.Core.Services
 
         private bool _directoryReady;
 
-        /// <summary>
-        /// 日志「代号」。每次清空 +1，写盘线程落盘前核对：
-        /// 对不上说明这批已被清掉，直接丢弃，别把旧日志写回刚删掉的文件。
-        /// </summary>
+        /// <summary>日志「代号」。每次清空 +1，写盘线程落盘前核对： 对不上说明这批已被清掉，直接丢弃，别把旧日志写回刚删掉的文件。</summary>
         private int _generation;
 
         private long _countInfo;
@@ -161,11 +128,7 @@ namespace Zentwik.Core.Services
 
         public long TotalCritical => Interlocked.Read(ref _totalCritical);
 
-        /// <summary>
-        /// 最近一条异常：错误优先，没有就退到警告。
-        /// 界面上的「最新异常」要用它 —— 缓冲只留最近若干条，早发生的异常会先被裁掉，
-        /// 只看缓冲就会出现「计数说有错误、卡片却是空的」。
-        /// </summary>
+        /// <summary>最近一条异常：错误优先，没有就退到警告。</summary>
         public LogEntry? LastIssue => Volatile.Read(ref _lastError) ?? Volatile.Read(ref _lastWarn);
 
         public string LogDirectory { get; }
@@ -342,12 +305,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 枚举本目录下所有属于本产品的日志文件：本实例前缀 + 历史前缀。
-        ///
-        /// 白名单而不是通配 <c>*.log</c>：日志目录是用户可见的普通目录，
-        /// 别人放在里面的 .log 与清理无关，不能被留存策略连带删掉。
-        /// </summary>
+        /// <summary>枚举本目录下所有属于本产品的日志文件：本实例前缀 + 历史前缀。白名单而不是通配 <c>*.log</c>：日志目录是用户可见的普通目录， 别人放在里面的 .log 与清理无关，不能被留存策略连带删掉。</summary>
         private IEnumerable<string> EnumerateLogFiles()
         {
             foreach (string file in Directory.EnumerateFiles(LogDirectory, _filePrefix + "*.log"))
@@ -360,13 +318,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 从 <c>{prefix}{yyyyMMdd}.log</c> 里切出日期段。
-        ///
-        /// 用最后一个连字符切分，而不是第一个：前缀本身可能不带连字符
-        /// （<c>worker-</c> 与 <c>zentwik-</c> 都带，但不保证所有调用方都带），
-        /// 日期段里又不可能出现连字符，从右往左找是唯一稳的切法。
-        /// </summary>
+        /// <summary>从 <c>{prefix}{yyyyMMdd}.log</c> 里切出日期段。</summary>
         internal static bool TryParseLogDate(string file, out DateTime date)
         {
             string name = Path.GetFileNameWithoutExtension(file);

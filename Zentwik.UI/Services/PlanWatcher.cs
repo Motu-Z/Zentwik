@@ -8,13 +8,7 @@ using Zentwik.UI.ViewModels;
 
 namespace Zentwik.UI.Services;
 
-/// <summary>
-/// 盯住后台的生效方案。场景规则由 Worker 自己切方案，界面收不到任何事件，
-/// 只靠应用时刷新就会一直停在旧方案上。
-///
-/// 主路径是窗口激活时问一句 —— 用户切回来那一刻看到的必然是最新的；
-/// 另有 30 秒兜底，覆盖「窗口一直摆在旁边不切走」的情形。
-/// </summary>
+/// <summary>盯住后台的生效方案。</summary>
 internal sealed class PlanWatcher
 {
     /// <summary>兜底间隔。主要靠激活事件，这里只防漏。</summary>

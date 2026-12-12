@@ -10,19 +10,7 @@ using Zentwik.Worker;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 电源策略的两条 IPC：读快照与增量写入。
-    ///
-    /// 这些测试会在开发机上跑几十次，而每一条写入路径都会改当前电源方案 ——
-    /// 一个跑失败的测试可能把机器留在「最大处理器状态 50%」的状态里，
-    /// 后续所有构建都跟着变慢，而且没人会想到是测试干的。
-    /// 假实现把「改系统」这一步完全摘掉，同时保留「写进去再读回来」的因果。
-    ///
-    ///   1. 读不到某一项时，快照里是 Supported=false + 原因，而不是一个 0；
-    ///   2. 批量写入只激活一次（CalledGuids.Count == 1），不是每项激活一次；
-    ///   3. 失败文案分得清「没写成」与「写成了但没生效」—— 用户要做的事完全不同
-    ///      （重试 vs 重启）。
-    /// </summary>
+    /// <summary>电源策略两条 IPC：读快照与增量写入；假实现摘掉「改系统」，避免测试把开发机写坏。</summary>
     public sealed class PowerPolicyTests
     {
         /// <summary>造一个五项都读得出来的假 API。</summary>
@@ -539,13 +527,7 @@ namespace Zentwik.Tests
 
         // ==================== ReadFriendlyName 的编码解析 ====================
 
-        /// <summary>
-        /// <see cref="PowerPolicyApi.ParseFriendlyName"/> 的纯逻辑测试。
-        ///
-        /// 【为什么能测】这一步只做「非托管 UTF-16 → string」，不碰 powrprof.dll。
-        /// 抽出来之后，测试可以自己造缓冲区，不必去改真实电源方案的名字
-        /// （那需要管理员权限，而且改完还得改回来）。
-        /// </summary>
+        /// <summary>ParseFriendlyName 纯逻辑：只做非托管 UTF-16 → string，不碰 powrprof.dll。</summary>
         [Theory]
         [InlineData("平衡")]
         [InlineData("High performance")]
@@ -836,10 +818,7 @@ namespace Zentwik.Tests
             Assert.Equal(PowerPolicyService.SchemeNotFoundMessage, error);
         }
 
-        /// <summary>
-        /// 活动方案删不掉：系统直接拒绝。用户刚新建完一个方案想删掉时，
-        /// 它恰好就是活动的 —— 这条路径必然踩到，所以必须先切走再删。
-        /// </summary>
+        /// <summary>活动方案删不掉，必须先切走再删。</summary>
         [Fact]
         public void DeleteScheme_SwitchesAwayWhenTargetIsActive()
         {
@@ -948,15 +927,7 @@ namespace Zentwik.Tests
             Assert.Contains(list.Schemes, s => s.Name == "节能");
         }
 
-        /// <summary>
-        /// 新建的方案必须派生自「平衡」，不论用户选的是哪个模板。
-        ///
-        /// 从节能 / 高性能 / 卓越性能派生出的方案会继承模板的隐藏标记：
-        /// 它不在 <c>PowerEnumerate</c> 里，只在被激活那一刻临时可见，
-        /// 一旦切到别的方案就从列表中消失 —— 用户看到的是「新建的方案被删了」。
-        /// 隐藏标记由 SYSTEM 独占写入，管理员也改不掉，唯一可行的做法是
-        /// 用「平衡」当底、再把模板的设置搬过去。
-        /// </summary>
+        /// <summary>新建方案一律派生自「平衡」：从节能 / 高性能 / 卓越性能派生会继承隐藏标记，从列表消失。</summary>
         [Fact]
         public void CreateScheme_DerivesFromBalanced_SoSchemeStaysListed()
         {
@@ -972,10 +943,7 @@ namespace Zentwik.Tests
             Assert.Contains(api.Schemes, s => s.Guid == guid && s.Name == "卓越");
         }
 
-        /// <summary>
-        /// 模板的设置项要整份搬到新方案上 —— 只改名不搬设置的话，
-        /// 从「高性能」建出来的方案其实是一份换了名字的平衡。
-        /// </summary>
+        /// <summary>模板设置项要整份搬到新方案，只改名不搬设置等于换个名字的平衡。</summary>
         [Fact]
         public void CreateScheme_CopiesTemplateSettings()
         {

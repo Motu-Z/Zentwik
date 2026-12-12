@@ -102,10 +102,7 @@ internal sealed class CpuIdentity
         _ => "Unknown",
     };
 
-    /// <summary>
-    /// 消费级平台每 CCD 核数：8 核及以下单 CCD，12 核为 2×6，16 核及以上为 2×8。
-    /// EPYC 的多 CCX 形态不在支持范围。
-    /// </summary>
+    /// <summary>消费级平台每 CCD 核数：8 核及以下单 CCD，12 核为 2×6，16 核及以上为 2×8。</summary>
     private static int CoresPerCcdFor(int physicalCores) => physicalCores switch
     {
         <= 0 => 0,

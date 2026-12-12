@@ -6,29 +6,12 @@ using System.Text;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 启动期崩溃的最后一根救命稻草。
-    ///
-    /// 崩溃点很可能就在建容器、解析路径、加载原生库这几步 —— 也就是日志服务
-    /// 本身还没活过来的时候。所以这里不碰 ILogService、不碰 AppPaths，
-    /// 只用裸 File IO 与 %AppData% 的字面路径，保证「能在任何时刻写出一个文件」。
-    ///
-    /// 托管封装要求 UI 框架已经加载完毕，而启动期崩溃时正是 UI 尚未可用。
-    /// 直接调 user32 的 MessageBoxW 是唯一在所有阶段都成立的选择，
-    /// 它也顺便避免了把 WPF / WinUI 类型拖进纯后台路径。
-    /// </summary>
+    /// <summary>启动期崩溃的最后一根救命稻草。</summary>
     public static partial class StartupCrashReporter
     {
         private const string LogFileName = "startup_crash.log";
 
-        /// <summary>
-        /// 记录异常并返回落盘路径。
-        /// </summary>
-        /// <param name="exception">捕获到的异常。</param>
-        /// <param name="interactive">
-        /// 是否弹出原生对话框。后台（silent）模式必须传 false ——
-        /// 开机自启时弹一个没人看的框，等于把进程永久挂在桌面上。
-        /// </param>
+        /// <summary>记录异常并返回落盘路径。后台（silent）模式必须传 false —— 开机自启时弹一个没人看的框，等于把进程永久挂在桌面上。</summary>
         public static string Report(Exception exception, bool interactive)
         {
             ArgumentNullException.ThrowIfNull(exception);
@@ -88,10 +71,7 @@ namespace Zentwik.Core.Helpers
             return sb.ToString();
         }
 
-        /// <summary>
-        /// 原生对话框。不用托管封装：启动期崩溃时 UI 框架往往还没加载完，
-        /// 只有 user32 的 MessageBoxW 在所有阶段都成立。
-        /// </summary>
+        /// <summary>原生对话框。不用托管封装：启动期崩溃时 UI 框架往往还没加载完， 只有 user32 的 MessageBoxW 在所有阶段都成立。</summary>
         private static void ShowNativeDialog(string path, Exception exception)
         {
             try

@@ -15,11 +15,7 @@ namespace Zentwik.Core.Capabilities
         public string? Reason { get; init; }
     }
 
-    /// <summary>
-    /// 一次能力查询的完整结果：模块清单 + 每项能力的按提供者分行状态。
-    ///
-    /// 界面拿它决定导航与按钮可用性，不得反过来按厂商名推断功能是否存在。
-    /// </summary>
+    /// <summary>一次能力查询的完整结果：模块清单 + 每项能力的按提供者分行状态。界面拿它决定导航与按钮可用性，不得反过来按厂商名推断功能是否存在。</summary>
     public sealed class CapabilitySnapshot
     {
         public string Vendor { get; init; } = string.Empty;

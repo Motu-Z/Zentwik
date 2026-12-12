@@ -2,10 +2,7 @@ using System;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 模块状态。与 <see cref="CapabilityState"/> 同构但多一个失败位：
-    /// 模块自身的初始化失败必须能被单独看到，而不是笼统地表现为「不可用」。
-    /// </summary>
+    /// <summary>模块状态。与 CapabilityState 同构但多一个失败位： 模块自身的初始化失败必须能被单独看到，而不是笼统地表现为「不可用」。</summary>
     [Flags]
     public enum ModuleState
     {

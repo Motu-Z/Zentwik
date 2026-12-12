@@ -5,10 +5,7 @@ using Microsoft.Win32;
 
 namespace Zentwik.UI.Services;
 
-/// <summary>
-/// 桌面空白处的右键菜单项。写在 HKCU 下，不需要提权，也不归安装包管。
-/// 命令值永远是「当前 exe + --show」：换了目录或便携版换了盘，读回不一致就重写。
-/// </summary>
+/// <summary>桌面空白处的右键菜单项。</summary>
 public static class DesktopContextMenuService
 {
     private const string KeyPath = @"Software\Classes\DesktopBackground\Shell\Zentwik";
@@ -81,10 +78,7 @@ public static class DesktopContextMenuService
         }
     }
 
-    /// <summary>
-    /// 按开关对齐注册表：开着但命令过期（换了目录）就重写，关着但还留着键就删掉。
-    /// 启动时调一次，用户不用管换过几台机器、几个目录。
-    /// </summary>
+    /// <summary>按开关对齐注册表：开着但命令过期（换了目录）就重写，关着但还留着键就删掉。</summary>
     public static void Sync(bool enabled)
     {
         if (enabled)

@@ -5,12 +5,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 模块宿主：按登记顺序执行注册，单个模块失败不影响其他模块。
-    ///
-    /// 只写 <see cref="IServiceCollection"/>，不建容器 —— 容器由宿主进程建一次。
-    /// 模块之间共享单例，重复打开硬件或状态分裂都来自「多建一个容器」，这里从接口上就不给机会。
-    /// </summary>
+    /// <summary>模块宿主：按登记顺序执行注册，单个模块失败不影响其他模块。</summary>
     public sealed class ModuleHost
     {
         private readonly List<IModuleRegistrar> _modules = new();

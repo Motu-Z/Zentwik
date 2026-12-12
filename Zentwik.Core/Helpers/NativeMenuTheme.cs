@@ -2,10 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// Win32 弹出菜单的明暗，走 uxtheme 的未文档化入口，只在 Windows 11 上可靠。
-    /// </summary>
-    /// <remarks>菜单先按旧模式画出来、几百毫秒后才重绘，所以必须在弹菜单之前设好。</remarks>
+    /// <summary>Win32 弹出菜单的明暗，走 uxtheme 的未文档化入口，只在 Windows 11 上可靠。菜单先按旧模式画出来、几百毫秒后才重绘，所以必须在弹菜单之前设好。</summary>
     public static class NativeMenuTheme
     {
         private const int Windows11Build = 22000;

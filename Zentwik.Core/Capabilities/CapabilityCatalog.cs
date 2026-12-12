@@ -4,10 +4,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 能力目录的实现。注册在启动早期完成，之后只更新状态，因此读多写少。
-    /// 所有写入串行化，读操作复制一份数组返回，调用方不会看到半更新的集合。
-    /// </summary>
+    /// <summary>能力目录的实现。</summary>
     public sealed class CapabilityCatalog : ICapabilityCatalog
     {
         private readonly object _sync = new();
@@ -86,10 +83,7 @@ namespace Zentwik.Core.Capabilities
             }
         }
 
-        /// <summary>
-        /// 登记一个模块。同 Id 重复登记视为替换（模块热重配只发生在测试里）。
-        /// 返回 false 表示依赖缺失，模块以「未安装」状态登记，能力不可用。
-        /// </summary>
+        /// <summary>登记一个模块。同 Id 重复登记视为替换（模块热重配只发生在测试里）。</summary>
         public bool Register(ModuleDescriptor descriptor)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
@@ -119,10 +113,7 @@ namespace Zentwik.Core.Capabilities
             }
         }
 
-        /// <summary>
-        /// 模块初始化失败：置失败位并清掉运行与活动位。
-        /// 失败与「尚未启动」必须能区分开，否则界面无法给出正确提示。
-        /// </summary>
+        /// <summary>模块初始化失败：置失败位并清掉运行与活动位。失败与「尚未启动」必须能区分开，否则界面无法给出正确提示。</summary>
         public void MarkFailed(string moduleId, string reason)
         {
             if (string.IsNullOrEmpty(moduleId))

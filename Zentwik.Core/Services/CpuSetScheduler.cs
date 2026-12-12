@@ -13,12 +13,7 @@ namespace Zentwik.Core.Services
         /// <summary>失败原因（Success=true 时为 null）。</summary>
         public string? Error { get; init; }
 
-        /// <summary>
-        /// 失败对应的 Win32 错误码（0 = 不是 API 层失败，例如掩码为 0、拓扑读不到）。
-        ///
-        /// 单独留一个字段而不是让调用方去解析 Error 字符串：日志节流要按
-        /// 「进程名 + 错误码」分桶，从中文文案里正则抠数字是典型的自找麻烦。
-        /// </summary>
+        /// <summary>失败对应的 Win32 错误码（0 = 不是 API 层失败，例如掩码为 0、拓扑读不到）。</summary>
         public int ErrorCode { get; init; }
 
         /// <summary>实际绑定的 CPU Set 个数。</summary>
@@ -28,17 +23,10 @@ namespace Zentwik.Core.Services
         public int CcdIndex { get; init; }
     }
 
-    /// <summary>
-    /// 一次读回的结果。读不到（进程已退出、权限不足）时 <see cref="Readable"/> 为 false，
-    /// 与「读到了但不一致」分开：前者不该记成漂移。
-    /// </summary>
+    /// <summary>一次读回的结果。</summary>
     public readonly record struct BindingProbe(bool Readable, bool Matches, ulong ExpectedMask, ulong ActualMask);
 
-    /// <summary>
-    /// 一个核心组（L3 缓存域）：连续的逻辑核集合。
-    ///
-    /// 命名交给 <see cref="CpuVendorProbe"/>，本类只管「哪几个核是一组」。
-    /// </summary>
+    /// <summary>一个核心组（L3 缓存域）：连续的逻辑核集合。</summary>
     public sealed class CpuCoreGroup
     {
         public CpuCoreGroup(int index, ulong mask)
@@ -54,19 +42,7 @@ namespace Zentwik.Core.Services
         public ulong Mask { get; }
     }
 
-    /// <summary>
-    /// 基于 Windows CPU Sets（SetProcessDefaultCpuSets）的进程调度封装。
-    ///
-    /// 为什么用 CPU Sets 而不是 SetProcessAffinityMask：
-    ///   在 >64 逻辑处理器的系统上 AffinityMask 是 64 位位图，无法覆盖全部核心；
-    ///   CPU Sets 是 Win10 1709+ 引入的现代接口，按 CpuSetId 数组工作，天然支持任意核数，
-    ///   并且允许进程被调度器更智能地放置（不会被硬拴导致线程饥饿）。
-    ///
-    /// 本类只做“把进程的默认 CPU 集合限制到某个 CCD”这一件事：
-    ///   - 只读当前系统 CpuSet 拓扑（GetSystemCpuSetInformation）
-    ///   - 写目标进程的默认 CpuSet（SetProcessDefaultCpuSets）
-    /// 不涉及任何 SMU / 电源 / VBIOS 逻辑；核心组宽度来自可选的提示接口。
-    /// </summary>
+    /// <summary>基于 Windows CPU Sets（SetProcessDefaultCpuSets）的进程调度封装。</summary>
     public partial class CpuSetScheduler : ICpuSetScheduler
     {
         private readonly ILogService _log;
@@ -83,41 +59,14 @@ namespace Zentwik.Core.Services
 
         // ---------------- P/Invoke ----------------
 
-        /// <summary>
-        /// CPU_SET_INFORMATION_TYPE 的真实取值。
-        ///
-        /// winnt.h 中该枚举只有一个成员：
-        ///     typedef enum _CPU_SET_INFORMATION_TYPE { CpuSetInformation } CPU_SET_INFORMATION_TYPE;
-        /// 即恒等于 0，Windows 回填的每一条记录 Type 都是 0。
-        ///
-        /// 【历史 Bug】此处曾错误地按 Processor = 1 / NumaNode = 2 去判断，
-        /// 导致所有条目都被跳过，拓扑恒为空，日志满屏「CPU Sets 枚举返回 0 条」。
-        /// 这是纯解析逻辑错误，与管理员权限无关。
-        /// </summary>
+        /// <summary>CPU_SET_INFORMATION_TYPE 的真实取值。</summary>
         private const ushort CpuSetInformationType = 0;
 
         /// <summary>
-        /// SYSTEM_CPU_SET_INFORMATION（winnt.h）—— 严格按官方字节布局声明：
-        ///   Size                     DWORD   @0
-        ///   Type                     WORD    @4    ← 2 字节，其后有 2 字节填充
-        ///   Id                       DWORD   @8    ← 联合体起点，4 字节对齐
-        ///   Group                    WORD    @12
-        ///   LogicalProcessorIndex    BYTE    @14
-        ///   CoreIndex                BYTE    @15
-        ///   LastLevelCacheIndex      BYTE    @16
-        ///   NumaNodeIndex            BYTE    @17
-        ///   EfficiencyClass          BYTE    @18
-        ///   AllFlags                 BYTE    @19
-        ///   Reserved                 DWORD64 @24   ← 8 字节对齐，20-23 为填充
-        /// 整条记录官方长度为 32 字节。
-        ///
-        /// 注意两点：
-        ///   1. Type 必须是 ushort（2 字节）。若写成 uint，Id/Group/LpIndex 会整体后移，
-        ///      读出的 LogicalProcessorIndex 是垃圾值，CCD 分组随之全错。
-        ///   2. Reserved 必须是 ulong（DWORD64）。写成 uint 虽不影响前 20 字节的读取，
-        ///      但会让 Marshal.SizeOf 与实际条目长度不符，容易在别处埋坑。
-        ///
-        /// 条目推进统一使用 Windows 回填的 entry.Size（真实长度），不依赖 SizeOf。
+        /// SYSTEM_CPU_SET_INFORMATION（winnt.h）字节布局：Size @0、Type @4(WORD)、Id @8、Group @12(WORD)、
+        /// LpIndex @14、CoreIndex @15、LLC @16、Numa @17、Efficiency @18、Flags @19、Reserved @24(ulong)。
+        /// Type 必须是 ushort，写成 uint 会让其后字段整体后移；Reserved 必须是 ulong，否则 SizeOf 与条目长度不符。
+        /// 条目推进用回填的 entry.Size，不用 SizeOf。
         /// </summary>
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         private struct SYSTEM_CPU_SET_INFORMATION
@@ -178,10 +127,7 @@ namespace Zentwik.Core.Services
             [MarshalUsing(CountElementName = nameof(CpuSetIdCount))] uint[] CpuSetIds,
             uint CpuSetIdCount);
 
-        /// <summary>
-        /// 写入目标进程的关联掩码（传统亲和性）。
-        /// 掩码宽度固定 64 位，只覆盖处理器组 0。
-        /// </summary>
+        /// <summary>写入目标进程的关联掩码（传统亲和性）。</summary>
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static partial bool SetProcessAffinityMask(IntPtr hProcess, nuint dwProcessAffinityMask);
@@ -205,13 +151,7 @@ namespace Zentwik.Core.Services
         /// <summary><c>STILL_ACTIVE</c>：进程仍在运行时的退出码。</summary>
         private const uint StillActive = 259;
 
-        /// <summary>
-        /// 进程是否仍在运行。
-        ///
-        /// 进程退出后，只要还有别的句柄持有，OpenProcess 依然会成功，读到的亲和性与
-        /// 默认 CPU 集是退出前那一刻的值。不先问这一句，就会把「进程已退出」当成
-        /// 「绑定被改掉」或「被别的程序限制」。
-        /// </summary>
+        /// <summary>进程是否仍在运行。</summary>
         private static bool IsAlive(IntPtr handle) =>
             GetExitCodeProcess(handle, out uint code) && code == StillActive;
 
@@ -220,11 +160,7 @@ namespace Zentwik.Core.Services
         private static partial bool GetProcessTimes(
             IntPtr hProcess, out long creation, out long exit, out long kernel, out long user);
 
-        /// <summary>
-        /// 进程创建时间（FILETIME ticks）。同一个 PID 换了进程时这个值必然不同，
-        /// 是判断「PID 复用」唯一可靠的标记：进程名、路径都可能重复。
-        /// 读不到返回 0，调用方一律当「不知道」，不做判断。
-        /// </summary>
+        /// <summary>进程创建时间（FILETIME ticks）。读不到返回 0，调用方一律当「不知道」，不做判断。</summary>
         public long GetInstanceTicks(int processId)
         {
             IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
@@ -260,10 +196,7 @@ namespace Zentwik.Core.Services
 
         private const uint PROCESS_SET_INFORMATION = 0x0200;
 
-        /// <summary>
-        /// SetProcessDefaultCpuSets 官方要求 PROCESS_SET_LIMITED_INFORMATION。
-        /// Win10 1607 及更早版本没有这个位，届时回退到 PROCESS_SET_INFORMATION。
-        /// </summary>
+        /// <summary>SetProcessDefaultCpuSets 官方要求 PROCESS_SET_LIMITED_INFORMATION。</summary>
         private const uint PROCESS_SET_LIMITED_INFORMATION = 0x2000;
 
         /// <summary>读回校验用。只查不写，避免为了验证去要写权限。</summary>
@@ -316,12 +249,7 @@ namespace Zentwik.Core.Services
             PerformanceMask = 0;
         }
 
-        /// <summary>
-        /// 核心组数。拓扑读不到时按 1 组。
-        ///
-        /// 不再用「物理核 / 8」退化推算：那条只对 Zen 的 8 核 CCD 成立，
-        /// 套到 Intel 上会把 24 核 32 线程判成 3 组。
-        /// </summary>
+        /// <summary>核心组数。拓扑读不到时按 1 组。</summary>
         public int CcdCount
         {
             get
@@ -341,15 +269,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 当前系统的逻辑处理器总数（无法读取时返回 0）。
-        /// 供「自定义掩码」对话框决定要画多少个勾选框。
-        ///
-        /// 不依赖 CpuSet 枚举：GetSystemCpuSetInformation 在部分系统上
-        /// 会因组/权限/驱动策略失败，但「有多少个逻辑处理器」这件事
-        /// Environment.ProcessorCount 始终可靠。
-        /// 勾选界面只需要核数，不需要 CpuSetId，所以这里优先用运行时值。
-        /// </summary>
+        /// <summary>当前系统的逻辑处理器总数（无法读取时返回 0）。</summary>
         public int LogicalProcessorCount
         {
             get
@@ -368,10 +288,7 @@ namespace Zentwik.Core.Services
 
         // ---------------- 对外接口 ----------------
 
-        /// <summary>
-        /// OpenProcess 失败原因。错误 87 是 PID 无效（进程已经不在了），
-        /// 和权限不足（5）是两回事，混在一句提示里会把排查方向带偏。
-        /// </summary>
+        /// <summary>OpenProcess 失败原因。</summary>
         private static string DescribeOpenFailure(int error) => error switch
         {
             5 => "权限不足，目标进程可能受保护或需要管理员权限",
@@ -398,15 +315,7 @@ namespace Zentwik.Core.Services
             AppliedCount = ids.Length
         };
 
-        /// <summary>
-        /// 按逻辑核掩码把进程的默认 CPU 集合限制到指定核集合。
-        ///
-        /// 与 <see cref="ScheduleToCcd"/> 的关系：CCD 绑定是掩码绑定的一种特例
-        /// （CCD0 = 低 16 位全 1）。这里直接按位索引，支持任意组合，
-        /// 例如 0x00FF00FF（0-7 与 16-23）、0x0000000F（仅前 4 核）。
-        /// </summary>
-        /// <param name="processId">目标进程 ID。</param>
-        /// <param name="mask">逻辑核掩码，位 i = 1 表示包含逻辑处理器 i。</param>
+        /// <summary>按逻辑核掩码把进程的默认 CPU 集合限制到指定核集合。</summary>
         public CpuSetScheduleResult ScheduleToMask(int processId, ulong mask)
         {
             // 拓扑引用要在锁内一次取到局部变量：ResetTopology 会把字段置 null，
@@ -448,12 +357,7 @@ namespace Zentwik.Core.Services
             return ids;
         }
 
-        /// <summary>
-        /// 读回进程当前绑定，与期望值比对。只读，不动进程。
-        ///
-        /// 关联掩码按「写入时实际生效的值」比：写下去的是掩码与系统掩码的交集，
-        /// 拿原始掩码去比会在大核数机器上误报。
-        /// </summary>
+        /// <summary>读回进程当前绑定，与期望值比对。</summary>
         public BindingProbe ProbeBinding(int processId, ulong mask, bool byAffinityMask)
         {
             if (mask == 0)
@@ -568,27 +472,10 @@ namespace Zentwik.Core.Services
             return mask;
         }
 
-        /// <summary>
-        /// 本机能否用关联掩码表达全部逻辑处理器。
-        ///
-        /// 关联掩码是 64 位，且只作用于处理器组 0：多组机器上它覆盖不到后面的组，
-        /// 绑上去只会生效一部分。所以多组时不提供这一项，而不是马上下发再报错。
-        /// </summary>
+        /// <summary>本机能否用关联掩码表达全部逻辑处理器。</summary>
         public bool IsAffinityMaskSupported => GetActiveProcessorGroupCount() <= 1;
 
-        /// <summary>
-        /// 按逻辑核掩码写进程的关联掩码（<c>SetProcessAffinityMask</c>）。
-        ///
-        /// 与 <see cref="ScheduleToMask"/> 的关系：对进程的最终约束相同，机制是两套 ——
-        /// CPU 集按 CpuSetId 下发，不受 64 位宽度与处理器组限制；
-        /// 关联掩码是传统亲和性，位 i 直接对应逻辑处理器 i。
-        ///
-        /// 注意两者会叠加：进程实际可跑的核 = 关联掩码 ∩ 默认 CPU 集。
-        /// 所以「先用 CPU 集绑过、再换成关联掩码」时旧限制仍在，表现为「换了掩码却没变化」。
-        /// 由下发方（<c>ProcessWatcher</c>）在切换类型时清掉另一侧的旧限制。
-        /// </summary>
-        /// <param name="processId">目标进程 ID。</param>
-        /// <param name="mask">逻辑核掩码，位 i = 1 表示包含逻辑处理器 i。</param>
+        /// <summary>按逻辑核掩码写进程的关联掩码（<c>SetProcessAffinityMask</c>）。注意两者会叠加：进程实际可跑的核 = 关联掩码 ∩ 默认 CPU 集。</summary>
         public CpuSetScheduleResult ScheduleToAffinityMask(int processId, ulong mask)
         {
             ushort groups = GetActiveProcessorGroupCount();
@@ -648,12 +535,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 把进程的关联掩码还原成系统掩码（本处理器组内全部逻辑处理器）。
-        ///
-        /// 只对被本工具用关联掩码绑过的进程调用：别处设的亲和性不该被我们覆盖，
-        /// 而本工具用 CPU 集绑过的进程更不该被顺手改掉亲和性。
-        /// </summary>
+        /// <summary>把进程的关联掩码还原成系统掩码（本处理器组内全部逻辑处理器）。</summary>
         public bool ClearAffinityMask(int processId, out string? error)
         {
             error = null;
@@ -785,14 +667,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 一次读清进程的关联掩码与存活状态。
-        ///
-        /// <paramref name="Opened"/> 为 false 表示句柄没打开（不存在或权限不足），
-        /// 这种情况不在这里下结论，交给写入路径报真实错误；
-        /// <paramref name="Alive"/> 为 false 则是「打开成功但进程已经退出」，
-        /// 此时 SetProcessDefaultCpuSets 仍会返回成功，必须先挡下来，否则会记一条假的「已绑定」。
-        /// </summary>
+        /// <summary>一次读清进程的关联掩码与存活状态。<paramref name="Alive"/> 为 false 则是「打开成功但进程已经退出」， 此时 SetProcessDefaultCpuSets 仍会返回成功，必须先挡下来，否则会记一条假的「已绑定」。</summary>
         private static (bool Opened, bool Alive, ulong ProcessMask, bool Foreign) ReadAffinity(int processId)
         {
             IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
@@ -820,10 +695,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 写入后回读：系统可能拒绝写入，也可能写进去后被进程改回去。
-        /// 读不到（权限不足、进程已退出）不算写失败，只有读到了且不一致才判失败。
-        /// </summary>
+        /// <summary>写入后回读：系统可能拒绝写入，也可能写进去后被进程改回去。读不到（权限不足、进程已退出）不算写失败，只有读到了且不一致才判失败。</summary>
         private bool VerifyCpuSets(int processId, uint[] expected, out string? detail)
         {
             detail = null;
@@ -933,17 +805,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 清除进程的默认 CPU Set 限制，让进程回到「系统默认调度」。
-        ///
-        /// 这是 <see cref="SetProcessDefaultCpuSets"/> 的逆操作用法：
-        /// 传空集（count = 0）不是「绑到 0 个核」，而是「删掉这条限制」。
-        /// 语义容易搞混，所以在 API 名上写明白。
-        ///
-        /// 用于恢复出厂：只解绑我们自己设过的那些限制，不去动用户
-        /// 用任务管理器 / 其他工具设的亲和性 —— 这里清的是 CPU Set，
-        /// 别处设的 Affinity Mask 不在这一条上，各清各的。
-        /// </summary>
+        /// <summary>清除进程的默认 CPU Set 限制，让进程回到「系统默认调度」。</summary>
         public bool ClearDefaultCpuSets(int processId, out string? error)
         {
             error = null;
@@ -1086,10 +948,7 @@ namespace Zentwik.Core.Services
         /// <summary>混合架构下 P-Core 的掩码；同构机器为 0。</summary>
         public ulong PerformanceMask { get; private set; }
 
-        /// <summary>
-        /// 按 EfficiencyClass 分档：最高的一档是 P-Core，其余归 E-Core。
-        /// 档次再多的机器（P / E / LP-E）也不会留出两边都不属于的空档。
-        /// </summary>
+        /// <summary>按 EfficiencyClass 分档：最高的一档是 P-Core，其余归 E-Core。</summary>
         internal static (ulong Efficient, ulong Performance) SplitByEfficiency(
             IReadOnlyList<CpuSetEntry> processors, uint[] table)
         {
@@ -1143,12 +1002,7 @@ namespace Zentwik.Core.Services
             return result;
         }
 
-        /// <summary>
-        /// 按 LastLevelCacheIndex 分组，缓存索引不可信时返回 null 由调用方回退推断。
-        ///
-        /// 只拒绝「每核一个索引」——那是把核心编号错塞进了缓存字段，按它分等于每核一组。
-        /// 组大小不齐、只有一个组都合法（单 L3 域、混合架构），照收。
-        /// </summary>
+        /// <summary>按 LastLevelCacheIndex 分组，缓存索引不可信时返回 null 由调用方回退推断。组大小不齐、只有一个组都合法（单 L3 域、混合架构），照收。</summary>
         internal static List<uint>[]? TryGroupByLastLevelCache(List<CpuSetEntry> processors)
         {
             int total = processors.Count;
@@ -1174,12 +1028,7 @@ namespace Zentwik.Core.Services
                 .ToArray();
         }
 
-        /// <summary>
-        /// 推断核心组数，只在缓存索引不可信时用。
-        ///
-        /// 提示接口给出的每组核数与写入掩码同源，是唯一可靠依据；拿不到就按 1 组——
-        /// 按「物理核 / 8」猜在非 AMD 上必然算错（24 核 32 线程的 i9 会被判成 3 组）。
-        /// </summary>
+        /// <summary>推断核心组数，只在缓存索引不可信时用。</summary>
         private int InferGroupCount(int logicalProcessors)
         {
             int physical = logicalProcessors / 2 > 0 ? logicalProcessors / 2 : logicalProcessors;

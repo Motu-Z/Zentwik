@@ -260,12 +260,7 @@ public partial class PowerViewModel : ObservableObject
             ? scheme.Guid
             : null;
 
-    /// <summary>
-    /// 换查看对象：只重读这一份的值，**不切换系统当前方案**。
-    /// 写值同理，走 <see cref="ApplyPowerPolicyPayload.SchemeId"/> 点名，
-    /// 不再落到「此刻活动的那一份」上。
-    /// </summary>
-    /// <summary>读一份方案的值套到面板上。<paramref name="scheme"/> 为 null 时读活动方案。</summary>
+    /// <summary>换查看对象：只重读这一份的值，**不切换系统当前方案**。</summary>
     private async Task LoadPolicyAsync(Guid? scheme, bool notifyOnFailure)
     {
         IpcOutcome<PowerPolicySnapshot> policy = await WorkerBridge.Instance
@@ -539,14 +534,7 @@ public partial class PowerViewModel : ObservableObject
     [ObservableProperty]
     private string _unavailableText = "本机不支持";
 
-    /// <summary>
-    /// 「保存并应用」是否可点。没有方案时不看改动：此时点下去是把当前参数存成一份新方案，
-    /// 系统本来就是这些值，语义成立。
-    /// </summary>
-    /// <summary>
-    /// 「保存并应用」是否可点。没有方案时不看改动：此时点下去是把当前参数存成一份新方案。
-    /// 「与系统不一致」时也要能点 —— 那一按是用机器当前值更新方案，不去动机器。
-    /// </summary>
+    /// <summary>「保存并应用」是否可点。</summary>
     public bool CanApply =>
         (IsDirty || DiffersFromSystem || (PlanHub.Power.Current is null && !PlanHub.SuppressWorkerInit))
         && !IsBusy
@@ -1704,12 +1692,7 @@ public partial class PowerViewModel : ObservableObject
         RefreshDirty();
     }
 
-    /// <summary>把方案条的状态同步给面板；整体换值、换方案后都要调。</summary>
-    /// <remarks>
-    /// 三件事分开说，混成一句用户会以为自己改坏了：
-    /// <c>IsDirty</c> 是「改了没保存」，<c>NotApplied</c> 是「这份方案绑的 Windows 计划不是当前活动的」，
-    /// <c>DiffersFromSystem</c> 是「方案在生效，但机器上的值与方案不同」。
-    /// </remarks>
+    /// <summary>把方案条的状态同步给面板；</summary>
     private void SyncPlanDirty()
     {
         bool edited = IsDirty;
@@ -1744,11 +1727,7 @@ public partial class PowerViewModel : ObservableObject
         return !string.Equals(bound, ActiveSchemeGuid.ToString("D"), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>方案里存的值与机器上读回来的值对不上；方案缺该字段视为「不关心」。</summary>
-    /// <remarks>
-    /// 比的是上一次回读留下的系统值，不是页面上的值：页面随时会被方案值覆盖，
-    /// 拿它比方案永远相等，「与系统不一致」就再也不会亮。
-    /// </remarks>
+    /// <summary>方案里存的值与机器上读回来的值对不上；</summary>
     private bool DiffersFromSnapshot(PlanItem current)
     {
         ApplyPowerPolicyPayload? plan = current.PowerPolicy;

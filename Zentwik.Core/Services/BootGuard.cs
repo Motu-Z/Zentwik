@@ -9,10 +9,7 @@ namespace Zentwik.Core.Services
     /// </summary>
     public sealed class BootGuardState
     {
-        /// <summary>
-        /// 上次启动在「开始写 SMU」之后没有走到「写完了」。
-        /// 只有真正挂死（蓝屏 / 硬断电 / 卡在写入）才会留下这个标记。
-        /// </summary>
+        /// <summary>上次启动在「开始写 SMU」之后没有走到「写完了」。只有真正挂死（蓝屏 / 硬断电 / 卡在写入）才会留下这个标记。</summary>
         public bool Pending { get; set; }
 
         /// <summary>连续多少次启动留了未清的 <see cref="Pending"/>。</summary>
@@ -34,20 +31,7 @@ namespace Zentwik.Core.Services
     /// <summary>当前护栏状态（只读视图，供界面查询）。</summary>
     public readonly record struct BootGuardStatus(int Failures, bool Blocked, string? LastAttemptAt, string? BlockedAt);
 
-    /// <summary>
-    /// 防砖护栏。开机静默应用调校是唯一会在用户看不见的时候写硬件的动作 ——
-    /// 如果那套参数本身让机器起不来，用户就会被锁在一个「每次开机都更砖」的循环里。
-    /// </summary>
-    /// <remarks>
-    /// 导致起不来的可能是蓝屏、可能是硬断电，也可能卡在 SMU 写入里永远不返回。
-    /// 这三种情况下进程都没有机会写任何「我失败了」的记录。
-    /// 所以只能反着记：**进危险窗口前先落标记，活着出来才擦掉**。
-    /// 下次启动看到标记还在，就说明上次没能活着出来。
-    ///
-    /// 单次可能是用户自己按了电源键、或者系统更新重启。开到 3 次说明这不是巧合。
-    /// 拦下来只是**本次不写**，调校数据一条都不删 —— 用户手动在界面上再点一次
-    /// 「应用参数」即可恢复（<see cref="MarkHealthy"/> 会把计数清零）。
-    /// </remarks>
+    /// <summary>防砖护栏。开机静默应用调校是唯一会在用户看不见的时候写硬件的动作 —— 如果那套参数本身让机器起不来，用户就会被锁在一个「每次开机都更砖」的循环里。</summary>
     public interface IBootGuard
     {
         /// <summary>启动时调用一次，必须早于任何 SMU 写入。</summary>

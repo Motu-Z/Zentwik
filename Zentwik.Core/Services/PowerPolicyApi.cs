@@ -6,34 +6,12 @@ using Microsoft.Win32;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// <see cref="IPowerPolicyApi"/> 的实装：<c>powrprof.dll</c> 的薄封装，
-    /// 外加方案说明文字这一项只能走注册表的读写。
-    ///
-    /// 调 API、处理非托管内存、把错误码原样返回。任何「这个值合不合法」
-    /// 「失败该显示什么」的判断都不在这里 —— 那些属于 <see cref="PowerPolicyService"/>，
-    /// 因为它们要能被假数据驱动着测。
-    ///
-    /// 五个 API 的原型都是 <c>const GUID*</c>，不是按值传结构体。C# 的 <c>Guid</c> 是
-    /// 托管结构，取地址要 <c>fixed</c>（需要 unsafe）或 <c>GCHandle</c>（要 Pin 且容易漏 Free）。
-    /// 这里统一走 <c>Marshal.AllocHGlobal</c> + <c>StructureToPtr</c>：代价是 16 字节的
-    /// 堆分配，收益是每条路径的释放点都能写在同一处 <c>finally</c> 里 ——
-    /// 电源 API 一秒钟最多被调几次，这点分配不值得为它引入指针生命周期管理。
-    ///
-    /// 那个指针是 API 内部用 <c>LocalAlloc</c> 分配的，不是我们分配的。
-    /// 用 FreeHGlobal 释放 LocalAlloc 的内存是未定义行为（在启用了堆校验的环境下直接崩），
-    /// 两者底层是不同的堆实现，必须配对。
-    /// </summary>
+    /// <summary>IPowerPolicyApi 的实装：powrprof.dll 薄封装 + 方案说明走注册表；LocalAlloc 的内存必须 LocalFree。</summary>
     public sealed partial class PowerPolicyApi : IPowerPolicyApi
     {
         private const uint ERROR_SUCCESS = 0;
 
-        /// <summary>
-        /// 「缓冲区不够」——<c>PowerReadFriendlyName</c> 用来告知所需长度的返回值。
-        ///
-        /// 它不是失败：第一次调用故意传空缓冲区，就是为了拿到这个码与长度。
-        /// 把它当失败会让 <see cref="ReadFriendlyName"/> 永远返回 null。
-        /// </summary>
+        /// <summary>「缓冲区不够」——<c>PowerReadFriendlyName</c> 用来告知所需长度的返回值。</summary>
         private const uint ERROR_MORE_DATA = 234;
 
         /// <summary>全部电源方案在注册表里的父键。</summary>
@@ -206,12 +184,7 @@ namespace Zentwik.Core.Services
         public IReadOnlyList<Guid> EnumerateSettings(Guid schemeGuid, Guid subgroup)
             => EnumerateGuids(schemeGuid, subgroup, AccessIndividualSetting);
 
-        /// <summary>
-        /// 枚举某个方案下的一层 GUID（子组或设置项）。
-        ///
-        /// 16 枚举方案本身、17 枚举方案下的子组、18 枚举子组下的设置项。
-        /// 传错常量不会报错，只会返回空集合 —— 表现为「这个方案一项设置都没有」。
-        /// </summary>
+        /// <summary>枚举某个方案下的一层 GUID（子组或设置项）。</summary>
         private static IReadOnlyList<Guid> EnumerateGuids(Guid schemeGuid, Guid? subgroup, uint accessFlags)
         {
             List<Guid> result = new();
@@ -376,12 +349,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <inheritdoc />
-        /// <remarks>
-        /// 走 <c>PowerWriteDescription</c> 而不是直接写注册表：这些键的 ACL 只给了
-        /// Administrators 读权限（全权在 SYSTEM 手上），提权进程直接 SetValue 会静默失败；
-        /// 与改名同样走 API，行为才和系统自带工具一致。
-        /// </remarks>
+        /// <summary><inheritdoc /> 走 <c>PowerWriteDescription</c> 而不是直接写注册表：这些键的 ACL 只给了 Administrators 读权限（全权在 SYSTEM 手上），提权进程直接 SetValue 会静默失败；</summary>
         public bool WriteSchemeDescription(Guid schemeGuid, string description)
         {
             ArgumentNullException.ThrowIfNull(description);
@@ -429,22 +397,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 把 <c>PowerReadFriendlyName</c> 写出的 UTF-16 缓冲区解析成字符串。
-        ///
-        /// 这是整条读取路径里唯一「可能悄悄出错但不抛异常」的一步：编码猜错会得到
-        /// 一串乱码，长度算错会读到相邻内存。它又完全不需要 powrprof.dll ——
-        /// 抽成静态方法之后，测试可以自己造一个 UTF-16 缓冲区把它钉住，
-        /// 而不必去改真实电源方案的名字（那需要管理员权限，而且改完还得改回来）。
-        ///
-        /// 不传长度的重载会一直读到第一个 <c>\0</c>。缓冲区是我们按
-        /// <paramref name="byteCount"/> 分配的，一旦 API 没写结尾符（或写少了），
-        /// 那个重载就会越过缓冲区继续读 —— 读到的是相邻堆块的内容，
-        /// 表现为「方案名后面挂了一串随机汉字」。限长读最多读满自己这块内存。
-        ///
-        /// <paramref name="byteCount"/> 是**字节**数（API 的 DWORD 口径），
-        /// 字符数是它的一半；不足一个字符时视为没有内容。
-        /// </summary>
+        /// <summary>把 <c>PowerReadFriendlyName</c> 写出的 UTF-16 缓冲区解析成字符串。</summary>
         internal static string? ParseFriendlyName(IntPtr buffer, uint byteCount)
         {
             if (buffer == IntPtr.Zero || byteCount < sizeof(char))
@@ -541,15 +494,14 @@ namespace Zentwik.Core.Services
             public uint BatteryFullLifeTime;
         }
 
-        /// <summary>
+        /// <summary>释放 <see cref="AllocGuid"/> 分配的非托管 GUID 缓冲。</summary>
         private static void FreeGuid(IntPtr value)
         {
             if (value != IntPtr.Zero)
                 Marshal.FreeHGlobal(value);
         }
 
-        /// 把 <see cref="Guid"/> 复制到非托管堆，返回其地址。调用方负责释放。
-        /// </summary>
+        /// <summary>把 <see cref="Guid"/> 复制到非托管堆，返回其地址；调用方负责释放。</summary>
         private static IntPtr AllocGuid(Guid value)
         {
             IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf<Guid>());
@@ -640,10 +592,7 @@ namespace Zentwik.Core.Services
             IntPtr powerSettingGuid,
             out uint dcDefaultIndex);
 
-        /// <summary>
-        /// 按索引枚举电源数据。三个 GUID 均传 null 且 <c>AccessFlags = 16</c> 时枚举方案。
-        /// 索引耗尽返回 259（<c>ERROR_NO_MORE_ITEMS</c>）。
-        /// </summary>
+        /// <summary>按索引枚举电源数据。</summary>
         [LibraryImport("powrprof.dll")]
         private static partial uint PowerEnumerate(
             IntPtr rootPowerKey,
@@ -663,10 +612,7 @@ namespace Zentwik.Core.Services
             IntPtr sourceSchemeGuid,
             out IntPtr destinationSchemeGuid);
 
-        /// <summary>
-        /// 写方案 / 设置项的显示名。缓冲区是 UTF-16 字节流，长度按字节计（含结尾符）。
-        /// 子组与设置项都传 null 时改的是方案名。
-        /// </summary>
+        /// <summary>写方案 / 设置项的显示名。</summary>
         [LibraryImport("powrprof.dll")]
         private static partial uint PowerWriteFriendlyName(
             IntPtr rootPowerKey,

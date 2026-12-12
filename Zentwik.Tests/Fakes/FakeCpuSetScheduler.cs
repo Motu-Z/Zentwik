@@ -2,13 +2,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Tests.Fakes
 {
-    /// <summary>
-    /// CPU Sets 调度的测试替身：只记录调用，不做任何系统写入。
-    ///
-    /// <c>query-cpu-topology</c> 的逻辑分支依赖「逻辑核数 / CCD 数」，
-    /// 而真实拓扑随开发机变化（16 核 / 32 线程只是本机形状）。
-    /// 可配之后才能在同一套断言里同时覆盖「有 SMU 探测值」与「没有」两条路径。
-    /// </summary>
+    /// <summary>CPU Sets 调度替身：只记调用不写系统；拓扑可配，避免绑死开发机形状。</summary>
     public sealed class FakeCpuSetScheduler : ICpuSetScheduler
     {
         public FakeCpuSetScheduler(int logicalProcessorCount = 32, int ccdCount = 2)

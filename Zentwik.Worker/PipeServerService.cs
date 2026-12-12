@@ -260,10 +260,7 @@ namespace Zentwik.Worker
             }
         }
 
-        /// <summary>
-        /// 连接已被客户端关掉。错误 109 管道断开、232 无数据、233 未连接 ——
-        /// 三种都是对端走了，和命令本身出错不是一回事，混在一起会把日志刷成红色。
-        /// </summary>
+        /// <summary>连接已被客户端关掉。</summary>
         private static bool IsPipeClosed(IOException ex)
         {
             int code = ex.HResult & 0xFFFF;

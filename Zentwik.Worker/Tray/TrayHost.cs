@@ -8,14 +8,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Worker.Tray
 {
-    /// <summary>
-    /// 后台服务自绘的托盘：1×1 隐藏顶层窗口 + Shell_NotifyIcon + 原生菜单。
-    /// </summary>
-    /// <remarks>
-    /// 用顶层窗口而不是 message-only：TaskbarCreated 与主题变化都是广播，只送到顶层窗口。
-    /// 窗口过程必须用委托 + GetFunctionPointerForDelegate —— UnmanagedCallersOnly 方法里不能调托管代码，
-    /// 而这里要回落到 DefWindowProcW 并驱动菜单。
-    /// </remarks>
+    /// <summary>后台服务自绘的托盘：1×1 隐藏顶层窗口 + Shell_NotifyIcon + 原生菜单。</summary>
     internal sealed class TrayHost : IDisposable
     {
         private const string WindowClassName = "ZentwikWorkerTray";

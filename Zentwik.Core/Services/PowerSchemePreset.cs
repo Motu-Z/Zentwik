@@ -3,14 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 一个内置电源方案模板。
-    /// </summary>
-    /// <remarks>
-    /// 这四个 GUID 是 Windows 自带的方案标识，几十年没变过，OEM 也不会去改。
-    /// 从注册表反查名字会在中英文系统上得到不同串（「Balanced」/「平衡」），
-    /// 而这里给的是**模板名**，用于复制出来的新方案默认叫什么 —— 与系统语言无关。
-    /// </remarks>
+    /// <summary>一个内置电源方案模板。</summary>
     public sealed class PowerSchemePreset
     {
         public PowerSchemePreset(Guid guid, string name)
@@ -26,19 +19,7 @@ namespace Zentwik.Core.Services
         public string Name { get; }
     }
 
-    /// <summary>
-    /// Windows 自带的四个电源方案模板。
-    /// </summary>
-    /// <remarks>
-    /// 方案被删掉、或从未在界面出现过（卓越性能默认隐藏、节能与高性能在高版本
-    /// Windows 里被移除入口），它们在 <c>PowerSchemes</c> 键下的模板仍然保留。
-    /// 实测四个 GUID 都能作为 <c>PowerDuplicateScheme</c> 的源成功派生，
-    /// 所以界面上不需要「先开启再新建」这一套。
-    ///
-    /// 一个电源方案有几十项设置（硬盘超时、睡眠、USB 选择性暂停、显示亮度……），
-    /// 我们只管其中五项。「自己造一个」等于把剩下几十项留成默认值 ——
-    /// 派生微软的模板则能完整继承那份调好的配置，两边的差别只在我们改的那五项。
-    /// </remarks>
+    /// <summary>Windows 自带的四个电源方案模板。「自己造一个」等于把剩下几十项留成默认值 —— 派生微软的模板则能完整继承那份调好的配置，两边的差别只在我们改的那五项。</summary>
     public static class PowerSchemePresets
     {
         /// <summary>平衡（<c>381b4222-f694-41f0-9685-ff5bb260df2e</c>）。</summary>
@@ -66,14 +47,7 @@ namespace Zentwik.Core.Services
             UltimatePerformance
         };
 
-        /// <summary>
-        /// 这个 GUID 是不是四个内置模板之一。
-        /// </summary>
-        /// <remarks>
-        /// 内置方案的 GUID 是固定的、全局唯一的，因此「是不是内置」只看 GUID，
-        /// 不看名字 —— 用户把「平衡」改成「我的方案」，它仍然是内置的那一份，
-        /// 删掉之后系统会失去平衡模式的模板。
-        /// </remarks>
+        /// <summary>这个 GUID 是不是四个内置模板之一。</summary>
         public static bool IsBuiltIn(Guid guid)
         {
             foreach (PowerSchemePreset preset in All)

@@ -5,16 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 配置类文件的读写。
-    ///
-    /// 所有调用都必须传入 <see cref="JsonTypeInfo{T}"/>（来自源生成上下文），
-    /// 不允许使用 <c>JsonSerializer.Deserialize&lt;T&gt;(string)</c> 这类反射重载：
-    /// 那些重载在 Native AOT 下没有实现，运行时抛异常而不是编译报错。
-    ///
-    /// 写入一律「先写 .tmp 再原子替换」：直接覆盖时，写到一半崩溃或被强杀
-    /// 会留下半截 JSON，下次启动就读不出来。
-    /// </summary>
+    /// <summary>配置类文件的读写。写入一律「先写 .tmp 再原子替换」：直接覆盖时，写到一半崩溃或被强杀 会留下半截 JSON，下次启动就读不出来。</summary>
     internal static class JsonFile
     {
         /// <summary>文件不存在时返回 null，交给调用方决定怎么处理。</summary>

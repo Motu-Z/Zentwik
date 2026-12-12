@@ -7,12 +7,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Worker
 {
-    /// <summary>
-    /// Worker 的后端宿主服务：按固定顺序拉起 Core 的服务，退出时按相反顺序停掉。
-    ///
-    /// 每一步都以模块为单位隔离：某一模块初始化失败只把它标记为失败，
-    /// 其余模块继续启动 —— 没装 PawnIO 的机器上，调度、电源、场景必须照常可用。
-    /// </summary>
+    /// <summary>Worker 的后端宿主服务：按固定顺序拉起 Core 的服务，退出时按相反顺序停掉。每一步都以模块为单位隔离：某一模块初始化失败只把它标记为失败， 其余模块继续启动 —— 没装 PawnIO 的机器上，调度、电源、场景必须照常可用。</summary>
     internal sealed class BackendHostService : IWorkerService
     {
         private const string ModuleCore = "core.runtime";
@@ -192,12 +187,7 @@ namespace Zentwik.Worker
             return Task.CompletedTask;
         }
 
-        /// <summary>
-        /// 启动护栏判定 + 按开关应用调校。
-        /// 护栏必须在这里判定：它决定这次到底要不要写 SMU。
-        /// 连续多次「写入后没走完」意味着那套参数很可能让机器起不来，
-        /// 这一次一条都不写，让机器以出厂参数起来。
-        /// </summary>
+        /// <summary>启动护栏判定 + 按开关应用调校。护栏必须在这里判定：它决定这次到底要不要写 SMU。</summary>
         private void ApplyStartupTuning()
         {
             BootGuardSnapshot guard = _bootGuard.Enter();

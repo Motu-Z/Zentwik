@@ -141,11 +141,7 @@ public sealed class LogsViewModel : ViewModelBase
     private int _warnCount;
     private int _errorCount;
 
-    /// <summary>
-    /// 最近一条异常：优先 ERROR / FATAL，没有就退到 WARN。
-    /// 取自统计行（Worker 在缓冲外另记一份），缓冲裁掉的早期异常照样能显示；
-    /// 统计行没带时才退回扫列表。
-    /// </summary>
+    /// <summary>最近一条异常：优先 ERROR / FATAL，没有就退到 WARN。</summary>
     public LogEntryItem? LatestIssue =>
         _latestIssue ?? Entries.LastOrDefault(e => e.Level is "ERROR" or "FATAL")
         ?? Entries.LastOrDefault(e => e.Level == "WARN");

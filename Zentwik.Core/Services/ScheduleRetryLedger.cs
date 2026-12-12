@@ -3,10 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 绑定失败后的重试计划：按 PID 记次数与下次到期时刻，退避按 2 的幂增长。
-    /// 失败不再占住「已处理」位，否则进程整个生命周期都不再重试。
-    /// </summary>
+    /// <summary>绑定失败后的重试计划：按 PID 记次数与下次到期时刻，退避按 2 的幂增长。失败不再占住「已处理」位，否则进程整个生命周期都不再重试。</summary>
     public sealed class ScheduleRetryLedger
     {
         private sealed class Entry

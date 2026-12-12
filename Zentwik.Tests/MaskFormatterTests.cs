@@ -6,28 +6,21 @@ namespace Zentwik.Tests
     /// <summary>掩码文本解析的边界：128 位上限、区间、混排。</summary>
     public sealed class MaskFormatterTests
     {
-        [Fact]
-        public void Single_bit_63_lands_in_low_word()
+        [Theory]
+        [InlineData("63", 0x8000_0000_0000_0000UL, 0UL)]
+        [InlineData("64", 0UL, 1UL)]
+        [InlineData("127", 0UL, 0x8000_0000_0000_0000UL)]
+        public void Single_bit_lands_in_expected_word(string text, ulong low, ulong high)
         {
-            Assert.True(MaskFormatter.TryParse("63", out CoreMask mask, out _));
-            Assert.Equal(1UL << 63, mask.Low);
-            Assert.Equal(0UL, mask.High);
+            Assert.True(MaskFormatter.TryParse(text, out CoreMask mask, out _));
+            Assert.Equal(low, mask.Low);
+            Assert.Equal(high, mask.High);
+            Assert.Equal(high != 0, mask.HasHighBits);
         }
 
         [Fact]
-        public void Single_bit_64_lands_in_high_word()
+        public void Bit_beyond_127_is_rejected()
         {
-            Assert.True(MaskFormatter.TryParse("64", out CoreMask mask, out _));
-            Assert.Equal(1UL, mask.High);
-            Assert.True(mask.HasHighBits);
-        }
-
-        [Fact]
-        public void Single_bit_127_is_accepted_and_128_is_rejected()
-        {
-            Assert.True(MaskFormatter.TryParse("127", out CoreMask mask, out _));
-            Assert.Equal(1UL << 63, mask.High);
-
             Assert.False(MaskFormatter.TryParse("128", out _, out string? error));
             Assert.False(string.IsNullOrEmpty(error));
         }
@@ -56,19 +49,15 @@ namespace Zentwik.Tests
 
         /// <summary>十六进制与区间混排不被接受：「0xFFFF」走不到列表解析，会按非法单值拒掉。</summary>
         [Fact]
-        public void Hex_and_range_mixed_is_rejected()
-        {
-            Assert.False(MaskFormatter.TryParse("0xFFFF,16-23", out _, out _));
-        }
-
-        [Fact]
-        public void Hex_and_range_are_each_accepted_alone()
+        public void Hex_and_range_do_not_mix()
         {
             Assert.True(MaskFormatter.TryParse("0xFFFF", out CoreMask hex, out _));
             Assert.Equal(0xFFFFUL, hex.Low);
 
             Assert.True(MaskFormatter.TryParse("16-23", out CoreMask range, out _));
             Assert.Equal(0xFF0000UL, range.Low);
+
+            Assert.False(MaskFormatter.TryParse("0xFFFF,16-23", out _, out _));
         }
 
         [Fact]

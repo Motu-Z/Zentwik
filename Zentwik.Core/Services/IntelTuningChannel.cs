@@ -6,12 +6,7 @@ using System.Threading;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// Intel MSR 通道：电压三平面（核心 / 核显 / 缓存）与八档睿频上限。
-    ///
-    /// 与 AMD 通道完全独立：不打开 SMU 模块、不产生 CO 数组、也不使用 FMax 概念。
-    /// 首次访问才打开设备；驱动缺失时以 <see cref="TuningChannelStatus.DriverUnavailable"/> 返回。
-    /// </summary>
+    /// <summary>Intel MSR 通道：电压三平面（核心 / 核显 / 缓存）与八档睿频上限。</summary>
     public sealed class IntelTuningChannel : IIntelTuningChannel
     {
         private readonly ILogService _log;

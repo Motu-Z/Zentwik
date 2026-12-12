@@ -1014,11 +1014,7 @@ public class ProcessViewModel : ViewModelBase
     private static string RuleMaskValue(ScheduleRulePayload rule)
         => rule.TargetType == "none" ? string.Empty : rule.TargetValue;
 
-    /// <summary>
-    /// 2.4.0 之前，规则里的 <c>targetValue</c> 存的是掩码位；掩码表现在按掩码 Id 识别。
-    /// 两者对不上，下拉的 SelectedValue 就找不到选项、整列显示空白 —— 这里把旧值换算成掩码 Id。
-    /// 换算只在内存里发生，用户下次保存规则时写回的就是 Id。
-    /// </summary>
+    /// <summary>2.4.0 之前，规则里的 <c>targetValue</c> 存的是掩码位；换算只在内存里发生，用户下次保存规则时写回的就是 Id。</summary>
     private string NormalizeMaskValue(string targetType, string targetValue)
     {
         if (!string.Equals(targetType, "mask", StringComparison.Ordinal)
@@ -1256,10 +1252,7 @@ public class ProcessViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 解析规则里的掩码文本。新格式是十六进制串；老数据存的是十进制掩码位。
-    /// 纯数字按十进制理解 —— 十六进制一律带 0x，否则与老数据无法区分。
-    /// </summary>
+    /// <summary>解析规则里的掩码文本。纯数字按十进制理解 —— 十六进制一律带 0x，否则与老数据无法区分。</summary>
     private static CoreMask ParseMask(string value)
     {
         string text = value.Trim();
@@ -1560,13 +1553,7 @@ public class ProcessViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 按钮可点条件：有没存进方案的规则改动，或者一份方案都没有（此时点下去先新建）。
-    /// 与调校、电源两页同一条规则 —— 只按「有没有东西要提交」判，不按「有没有台账」判。
-    ///
-    /// 没有方案时不看「未保存」：调度规则改完即落盘并生效，方案只是存档，
-    /// 没有方案就没有可比的基准。这一点与调校、电源两页不同，不做统一。
-    /// </summary>
+    /// <summary>按钮可点条件：有没存进方案的规则改动，或者一份方案都没有（此时点下去先新建）。</summary>
     public bool CanApplyRules =>
         !IsBusy
         && (!UseWorker
@@ -1679,10 +1666,7 @@ public class ProcessViewModel : ViewModelBase
     private string? ResolveMaskId(AffinityTarget target)
         => MaskResolver.ResolveMaskId(MaskOptions, target.MaskKey, target.TargetValue);
 
-    /// <summary>
-    /// 中文档位 → 后台常量。选「默认」下发空串（不管理优先级），
-    /// 认不出的文案仍按「正常」处理 —— 那是界面数据坏了，不能顺势变成「不管」。
-    /// </summary>
+    /// <summary>中文档位 → 后台常量。选「默认」下发空串（不管理优先级）， 认不出的文案仍按「正常」处理 —— 那是界面数据坏了，不能顺势变成「不管」。</summary>
     private static string PriorityConstantOf(string label)
     {
         if (string.Equals(label, ProcessPriority.DisplayOf(string.Empty), StringComparison.Ordinal))
@@ -2203,10 +2187,7 @@ public sealed class MaskOption : ViewModelBase, IMaskEntry
     /// <summary>自定义掩码的掩码位；全 0 表示这一项不是自定义掩码（默认）。</summary>
     public CoreMask MaskBits { get; private set; }
 
-    /// <summary>
-    /// 下拉项的唯一标识。自定义掩码用 Id，其余用值。
-    /// 两套掩码可以有相同的位（同一个核集合换个绑定方式），按值做键会让它们互相覆盖。
-    /// </summary>
+    /// <summary>下拉项的唯一标识。</summary>
     public string Key => MaskResolver.MakeKey(TargetType, MaskId ?? TargetValue);
 
     /// <summary>自定义掩码的 Id，只有 TargetType = mask 且来自后台时才有值</summary>

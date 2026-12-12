@@ -6,14 +6,8 @@ using System.Windows.Media.Imaging;
 
 namespace Zentwik.UI.Services
 {
-    /// <summary>
-    /// 托盘图标的位图包与离屏渲染。后台服务是 Native AOT，没有 WPF 渲染路径，
-    /// 两档灰阶在这里按物理像素渲染好，随程序集内嵌给 Worker。
-    /// </summary>
-    /// <remarks>
-    /// 包格式：magic "ZWT1" | int32 档数 | 每档 [int32 宽][int32 高][BGRA 直通 alpha 像素]。
-    /// 直接塞预乘 alpha 会让 CreateDIBSection 合成后边缘发暗。
-    /// </remarks>
+    /// <summary>托盘图标的位图包与离屏渲染；后台是 Native AOT，无 WPF 渲染路径，按物理像素渲染好内嵌给 Worker。
+    /// 包格式：magic "ZWT1" | 档数 | 每档 [宽][高][BGRA 像素]；预乘 alpha 会在合成后让边缘发暗。</summary>
     internal static class TrayIconAssets
     {
         private const uint Magic = 0x3154575A;

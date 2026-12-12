@@ -110,12 +110,7 @@ public sealed class WorkerStatus : ViewModelBase
         OnPropertyChanged(nameof(IsTuningPlanSupported));
     }
 
-    /// <summary>
-    /// 调校方案是否可用。以 Worker 的能力快照为准：Intel 模块不提供该能力。
-    ///
-    /// 只看「安装 / 启用 / 硬件支持」三项，不看运行可用性：驱动晚就绪时方案页不该闪一下再出现，
-    /// 通道是否就绪由页面内的遮罩单独表达。
-    /// </summary>
+    /// <summary>调校方案是否可用。</summary>
     public bool IsTuningPlanSupported
     {
         get

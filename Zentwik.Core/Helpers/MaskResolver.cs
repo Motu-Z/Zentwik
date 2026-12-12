@@ -40,10 +40,7 @@ namespace Zentwik.Core.Helpers
             return null;
         }
 
-        /// <summary>
-        /// 规则目标换算成掩码 Id：先认界面选中的键，再按值命中，最后把值当成 Id（旧规则）。
-        /// 三者都不中返回 null。
-        /// </summary>
+        /// <summary>规则目标换算成掩码 Id：先认界面选中的键，再按值命中，最后把值当成 Id（旧规则）。</summary>
         public static string? ResolveMaskId<T>(IEnumerable<T> options, string? key, string? targetValue)
             where T : class, IMaskEntry
         {

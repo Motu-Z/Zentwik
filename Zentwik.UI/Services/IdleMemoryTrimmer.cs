@@ -17,10 +17,7 @@ public enum IdleTrimMode
     Full = 2,
 }
 
-/// <summary>
-/// 档位的持久化。只属于 UI 进程，不走 Worker 的 ui.json —— 这是纯本地行为，
-/// 塞进同步链路要为一条协议命令加字段，收益不成比例。
-/// </summary>
+/// <summary>档位的持久化。只属于 UI 进程，不走 Worker 的 ui.json —— 这是纯本地行为， 塞进同步链路要为一条协议命令加字段，收益不成比例。</summary>
 public static class IdleTrimSettings
 {
     private static readonly string FilePath = Path.Combine(
@@ -75,14 +72,7 @@ public static class IdleTrimSettings
     }
 }
 
-/// <summary>
-/// 后台效率模式：窗口不可见时把进程压到「不抢资源」的状态，回来时还原。
-///
-/// 三件事各管一段 —— EcoQoS 让调度器把线程往小核 / 低效核上放，
-/// BelowNormal 让 CPU 时间排在别人后面，EmptyWorkingSet 把物理页交还系统。
-/// 工作集那一步是内存数字降得最明显的：隐藏后 160MB 通常落到 30MB 上下，
-/// 切回来按需换入，视觉上无感。
-/// </summary>
+/// <summary>后台效率模式：窗口不可见时把进程压到「不抢资源」的状态，回来时还原。</summary>
 public static class IdleMemoryTrimmer
 {
     private const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;

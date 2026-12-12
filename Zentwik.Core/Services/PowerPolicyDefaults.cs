@@ -1,15 +1,6 @@
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 设置页「恢复默认电源策略」写入的一组折中值。
-    ///
-    /// 不是系统默认：真正的那份只能按方案性格 GUID 读（<c>PowerReadACDefaultIndex</c>），
-    /// 见 <see cref="PowerPolicyService.RestoreDefaults"/>。这里给的是一组「哪儿都不极端」
-    /// 的值，用来在自定义方案上快速回到可用状态。
-    ///
-    /// UI 与 Worker 各写一份的话，两边一旦不一致，界面会显示一组值、
-    /// 写进系统的却是另一组 —— 而且两边都是「0 警告 0 错误」。
-    /// </summary>
+    /// <summary>设置页「恢复默认电源策略」写入的一组折中值。UI 与 Worker 各写一份的话，两边一旦不一致，界面会显示一组值、 写进系统的却是另一组 —— 而且两边都是「0 警告 0 错误」。</summary>
     public readonly record struct PowerPolicyDefaults(
         int Epp,
         int BoostMode,

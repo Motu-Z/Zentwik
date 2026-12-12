@@ -2,12 +2,7 @@ using System;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 进程调度监听。负责按 <c>schedules.json</c> 的规则给新出现的进程自动绑定。
-    ///
-    /// 实现方保证 <see cref="Start"/> / <see cref="Stop"/> 可重复调用：
-    /// 已启动时再次 Start 不产生第二个监听循环。
-    /// </summary>
+    /// <summary>进程调度监听。负责按 <c>schedules.json</c> 的规则给新出现的进程自动绑定。</summary>
     public interface IProcessWatcher
     {
         /// <summary>本实例是否持有全局互斥体（即是否为真正执行绑定的那一个）。</summary>
@@ -32,10 +27,7 @@ namespace Zentwik.Core.Services
         /// <summary>本工具**成功**绑过、且尚未解绑的 PID 快照。</summary>
         int[] GetBoundProcessIds();
 
-        /// <summary>
-        /// 解绑全部本工具绑过的进程，返回真正清掉 CPU Set 的数量。
-        /// 只遍历已绑集合，不扫全系统。
-        /// </summary>
+        /// <summary>解绑全部本工具绑过的进程，返回真正清掉 CPU Set 的数量。</summary>
         int ClearAllSchedules();
 
         /// <summary>解绑单个 PID。返回是否真的清掉了 CPU Set。</summary>

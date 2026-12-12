@@ -2,10 +2,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 场景下发的绑定账本：PID → 规则 Id。
-    /// 场景走的是另一条路径，不记在这里的话，解绑与清空都看不见它。
-    /// </summary>
+    /// <summary>场景下发的绑定账本：PID → 规则 Id。</summary>
     public sealed class ScenarioBindingLedger
     {
         private readonly Dictionary<int, string> _entries = new();

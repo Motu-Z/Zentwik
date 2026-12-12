@@ -3,12 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 自定义核心掩码的持久化与访问。
-    ///
-    /// 实现方保证 <see cref="Masks"/> 返回的是内部列表本身（不拷贝），
-    /// 因此调用方只应读取，不要自行修改返回的集合。
-    /// </summary>
+    /// <summary>自定义核心掩码的持久化与访问；返回的是内部列表本身，调用方只读。</summary>
     public interface IMaskStore
     {
         /// <summary>当前全部自定义掩码。</summary>

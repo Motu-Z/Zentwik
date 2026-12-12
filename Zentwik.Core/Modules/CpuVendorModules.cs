@@ -6,10 +6,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Modules
 {
-    /// <summary>
-    /// AMD CPU 调校：SMU 会话、CO 掩码、FMax、CCD 宽度提示。
-    /// 平台不匹配时模块仍登记，但状态缺少硬件支持位，能力全部不可执行。
-    /// </summary>
+    /// <summary>AMD CPU 调校：SMU 会话、CO 掩码、FMax、CCD 宽度提示。</summary>
     internal sealed class AmdCpuModule : IModuleRegistrar
     {
         private readonly CpuVendor _vendor;
@@ -61,10 +58,7 @@ namespace Zentwik.Core.Modules
         }
     }
 
-    /// <summary>
-    /// Intel CPU 调校：MSR 电压三平面与睿频倍率。
-    /// 不提供方案保存：Intel 调校值目前不进 plans.json，能力清单如实反映这一点。
-    /// </summary>
+    /// <summary>Intel CPU 调校：MSR 电压三平面与睿频倍率。</summary>
     internal sealed class IntelCpuModule : IModuleRegistrar
     {
         private readonly CpuVendor _vendor;

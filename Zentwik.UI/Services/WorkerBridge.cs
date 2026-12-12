@@ -318,11 +318,7 @@ public sealed class WorkerBridge
         return ToOutcome(response, IpcJsonContext.Default.PlanListPayload);
     }
 
-    /// <summary>三类方案各自当前生效的 Id。轮询用，只取 Id 不带参数。</summary>
-    /// <remarks>
-    /// 不走自动拉起：用户手动关掉的 Worker 不该被一次轮询悄悄叫回来，
-    /// 那会让人以为「杀了也还在」。
-    /// </remarks>
+    /// <summary>三类方案各自当前生效的 Id。</summary>
     public async Task<IpcOutcome<ActivePlansPayload>> QueryActivePlansAsync(
         int timeoutMs = 1_500,
         CancellationToken cancellationToken = default)

@@ -3,23 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 一次电源策略读取的完整结果。
-    ///
-    /// 这五项分属两个不同的系统子组（处理器 / PCI Express），而且**不是每台机器都有**：
-    /// 台式机常常没有 ASPM 项，部分主板 BIOS 不暴露 Boost 档位，虚拟机里可能一项都没有。
-    /// 只回一个 <c>int?</c> 的话，「读到 0」与「读不到」在界面上长得一模一样 ——
-    /// 用户会看到一个 EPP = 0 的滑块，拖一下才发现根本写不进去。
-    /// 所以每项都自带 <see cref="EppSupported"/>：界面据此决定画滑块还是画「本机不支持」。
-    ///
-    /// 两者不是反义关系：读取成功时 <c>Supported = true</c> 且 Error 为 null；
-    /// 读取失败时 <c>Supported = false</c> 且 Error 有值。合成一个字段会让
-    /// 「支持但值为空」这种状态无处安放（将来若出现「支持但暂不可读」就会踩到）。
-    ///
-    /// 取不到活动方案时返回的是 <see cref="Unavailable"/> 造出来的实例，
-    /// 不是 null。调用方永远不必写 <c>snapshot?</c> 判空 —— 一条「未知方案 +
-    /// 五项全不支持」的快照本身就是有效信息，它明确告诉界面「现在读不到任何东西」。
-    /// </summary>
+    /// <summary>一次电源策略读取的完整结果。</summary>
     public sealed class PowerPolicySnapshot
     {
         /// <summary>取不到方案名时的占位文案。</summary>
@@ -93,10 +77,7 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("coolingPolicyError")]
         public string? CoolingPolicyError { get; set; }
 
-        /// <summary>
-        /// 核心停泊最小核心数，0-100（百分比）。100 = 所有核都不停泊。
-        /// 低于 100 时 Windows 会停泊空闲核，CPU Set 是软约束，线程会被调度到集合外。
-        /// </summary>
+        /// <summary>核心停泊最小核心数，0-100（百分比）。</summary>
         [JsonPropertyName("coreParkingMin")]
         public int? CoreParkingMin { get; set; }
 
@@ -120,11 +101,7 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("aspmError")]
         public string? AspmError { get; set; }
 
-        /// <summary>
-        /// 处理器空闲是否被禁用（C-State 总开关）。<b>true 表示禁用空闲</b>，
-        /// 与注册表里的 1 对应 —— 这个字段名沿用的是系统设置项自己的叫法
-        /// （Processor idle disable），不是「空闲已启用」。
-        /// </summary>
+        /// <summary>处理器空闲是否被禁用（C-State 总开关）。</summary>
         [JsonPropertyName("idleDisable")]
         public bool? IdleDisable { get; set; }
 
@@ -146,13 +123,7 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("hasBattery")]
         public bool HasBattery { get; set; }
 
-        /// <summary>
-        /// 此刻是否在用交流电。null = 读不到供电状态。
-        /// </summary>
-        /// <remarks>
-        /// 「读不到」与「在用电池」是两件事：前者界面上什么都不该显示，
-        /// 后者要显示「电池供电」。折成一个 false 会让台式机也写着「电池供电」。
-        /// </remarks>
+        /// <summary>此刻是否在用交流电。</summary>
         [JsonPropertyName("onAcPower")]
         public bool? OnAcPower { get; set; }
 
@@ -252,13 +223,7 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("dcIdleDisableError")]
         public string? DcIdleDisableError { get; set; }
 
-        /// <summary>
-        /// 造一份「什么都读不到」的快照。
-        ///
-        /// 五项共用同一条 <paramref name="error"/>：这个状态下原因只有一个 ——
-        /// 拿不到活动方案，于是没有任何一项有可读的对象。给五项各编一句不同的话
-        /// 只会让界面显示五种说法，实际是同一个故障。
-        /// </summary>
+        /// <summary>造一份「什么都读不到」的快照。五项共用同一条 <paramref name="error"/>：这个状态下原因只有一个 —— 拿不到活动方案，于是没有任何一项有可读的对象。</summary>
         public static PowerPolicySnapshot Unavailable(string error) => new()
         {
             ActiveSchemeGuid = Guid.Empty,

@@ -8,12 +8,7 @@ using Zentwik.Core.Smu;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// AMD SMU 通道：只读探测 + 受控写入。
-    /// 写入后立即回读校验；SMU 未就绪时所有读写短路返回，不抛异常。
-    ///
-    /// 只服务 AMD。Intel 走 <see cref="IIntelTuningChannel"/>，两者不共用会话、不共用数据结构。
-    /// </summary>
+    /// <summary>AMD SMU 通道：只读探测 + 受控写入。</summary>
     public sealed class SmuReader : IAmdTuningChannel
     {
         private readonly ILogService _log;
@@ -67,16 +62,10 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 只读取已探测到的每 CCD 核心数，不触发探测。
-        /// 供拓扑推断这类「拿不到也能自己兜底」的场景使用。
-        /// </summary>
+        /// <summary>只读取已探测到的每 CCD 核心数，不触发探测。</summary>
         public uint PeekCoresPerCcdRaw() => _coresPerCcd;
 
-        /// <summary>
-        /// 创建实例。构造不碰硬件：PawnIO 驱动缺失或未提权时，
-        /// 首次访问 <see cref="IsAvailable"/> 以 false 返回，原因在 <see cref="LastError"/>。
-        /// </summary>
+        /// <summary>创建实例。构造不碰硬件：PawnIO 驱动缺失或未提权时， 首次访问 IsAvailable 以 false 返回，原因在 LastError。</summary>
         public SmuReader(ILogService log)
         {
             ArgumentNullException.ThrowIfNull(log);
@@ -187,10 +176,7 @@ namespace Zentwik.Core.Services
             return false;
         }
 
-        /// <summary>
-        /// 重新探测可用性。若之前连 Cpu 都没建起来（驱动未就绪），这次补建；
-        /// 若已经有 Cpu 对象，只补发一次测试消息。
-        /// </summary>
+        /// <summary>重新探测可用性。</summary>
         private void RetryAvailabilityProbe()
         {
             if (_session is null)
@@ -310,11 +296,7 @@ namespace Zentwik.Core.Services
 
         // 受控写入
 
-        /// <summary>
-        /// CO 允许范围：[-50, +50]。
-        /// 负值 = 降压（undervolt），正值 = 加压（overvolt）。
-        /// 该范围仅为“输入合法性”边界，不再作为安全拦截：用户对其硬件负全责。
-        /// </summary>
+        /// <summary>CO 允许范围：[-50, +50]。</summary>
         public const int CoMin = -50;
         public const int CoMax = 50;
 
@@ -322,17 +304,10 @@ namespace Zentwik.Core.Services
         public const uint FMaxMin = 4450;
         public const uint FMaxMax = 5650;
 
-        /// <summary>
-        /// FMax 回读容差（MHz）。SMU 按硬件步进量化写入值，回读与请求未必严格相等，
-        /// 故允许 ≤10 MHz 的偏差（严格按硬件步进放宽，防止实际没写进去却误判成功）。
-        /// </summary>
+        /// <summary>FMax 回读容差（MHz）。</summary>
         public const int FMaxReadTolerance = 10;
 
-        /// <summary>
-        /// 写入每核 Curve Optimizer（负压偏移）。
-        /// 调用方应已通过 <see cref="TuningStore"/> 的范围钳制，这里对越界值再做二次拒绝。
-        /// 每个核心写入后立即回读校验。
-        /// </summary>
+        /// <summary>写入每核 Curve Optimizer（负压偏移）。</summary>
         public SmuWriteResult WriteCurveOptimizer(IReadOnlyList<int> margins)
         {
             SmuWriteResult result = new();
@@ -676,15 +651,7 @@ namespace Zentwik.Core.Services
         private static int? ToUserUnit(int? raw)
             => raw is int value && value >= PowerLimits.WireScale ? value / PowerLimits.WireScale : null;
 
-        /// <summary>
-        /// 把「线性核序号」拆成库要求的 (core, ccd, ccx) 三元组。
-        ///
-        /// 核地址编码必须交给库的 MakeCoreAddress —— 它按 SMU 型号区分 APU / 桌面 /
-        /// EPYC 的分支，自己按「标准公式」手搓会漏掉这些分支，导致 SMU 直接拒收。
-        ///
-        /// ccx 取 0：Zen 3 之后消费级平台是 CCD 内含单个 CCX，
-        /// corners 全部落在 ccd 维度；EPYC 那种一 CCD 多 CCX 的形态不在本工具范围。
-        /// </summary>
+        /// <summary>把「线性核序号」拆成库要求的 (core, ccd, ccx) 三元组。核地址编码必须交给库的 MakeCoreAddress —— 它按 SMU 型号区分 APU / 桌面 / EPYC 的分支，自己按「标准公式」手搓会漏掉这些分支，导致 SMU 直接拒收。</summary>
         private (uint Core, uint Ccd, uint Ccx) SplitCore(int coreIndex)
         {
             int perCcd = CoresPerCcd > 0 ? (int)CoresPerCcd : 8;

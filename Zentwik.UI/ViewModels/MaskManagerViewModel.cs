@@ -165,10 +165,7 @@ public sealed class MaskManagerViewModel : ViewModelBase
 
     private bool _affinityMaskSupported = true;
 
-    /// <summary>
-    /// 本机能否用关联掩码。多处理器组时为 false —— 关联掩码只有 64 位，
-    /// 只能覆盖处理器组 0，那种机器上让用户选等于给他一个绑不干净的选项。
-    /// </summary>
+    /// <summary>本机能否用关联掩码。多处理器组时为 false —— 关联掩码只有 64 位， 只能覆盖处理器组 0，那种机器上让用户选等于给他一个绑不干净的选项。</summary>
     public bool AffinityMaskSupported
     {
         get => _affinityMaskSupported;

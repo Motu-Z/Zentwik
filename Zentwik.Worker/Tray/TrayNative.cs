@@ -90,10 +90,7 @@ namespace Zentwik.Worker.Tray
             public IntPtr hIconSm;
         }
 
-        /// <summary>
-        /// NOTIFYICONDATAW。szTip / szInfo / szInfoTitle 用定长内联缓冲区：
-        /// 源生成的 P/Invoke 不支持字符串字段按值封送。
-        /// </summary>
+        /// <summary>NOTIFYICONDATAW。</summary>
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal unsafe struct NOTIFYICONDATAW
         {

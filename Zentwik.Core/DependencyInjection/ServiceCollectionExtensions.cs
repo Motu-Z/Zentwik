@@ -8,16 +8,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.DependencyInjection
 {
-    /// <summary>
-    /// Core 的模块注册入口。
-    ///
-    /// Core 只引用 <c>Microsoft.Extensions.DependencyInjection.Abstractions</c>，
-    /// 不引用 Hosting：容器由宿主（UI 进程 / Worker 进程 / 自检工具）创建，
-    /// Core 只负责「把哪些服务按什么生命周期登记进去」。
-    ///
-    /// 内置模块按固定顺序注册。单个模块注册失败只影响它自己：
-    /// 失败信息进 <see cref="CapabilityCatalog"/>，Worker 用其余模块继续启动。
-    /// </summary>
+    /// <summary>Core 的模块注册入口。</summary>
     public static class ServiceCollectionExtensions
     {
         /// <summary>

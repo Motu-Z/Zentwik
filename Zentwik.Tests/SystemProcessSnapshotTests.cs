@@ -5,10 +5,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 全表进程快照的真机验证：结构体布局错了、ImageName 偏移错了，
-    /// 都不可能正好在本进程上读出正确的 PID 与映像名。
-    /// </summary>
+    /// <summary>全表进程快照的真机验证：布局或 ImageName 偏移错了，本进程就读不对。</summary>
     public sealed class SystemProcessSnapshotTests
     {
         [Fact]

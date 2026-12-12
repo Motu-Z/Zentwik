@@ -4,24 +4,7 @@ using System.Threading;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 场景自动切换的事件源编排（v1.1.x 实装）。
-    ///
-    /// ScenarioService 是纯判定：给它「此刻哪些场景成立」，它回答「该切哪套方案」。
-    /// 本类负责回答前半句 —— 谁在跑、插没插电、什么时候该重新问一次。
-    /// 两层分开的原因和别处一样：判定逻辑要能被单独验证（甚至被界面拿去做预览），
-    /// 而「怎么知道世界变了」牵扯线程、防抖、启停，混在一起就没法单独测了。
-    ///
-    ///   1. **不启用就零占用**：场景总闸关着、或一条规则都没配时，不订阅任何事件、
-    ///      不持有任何活动定时器。这不是洁癖 —— 本工程对后台的要求是
-    ///      「没人看的时候占用必须归零」，而这个功能天然是常驻的。
-    ///   2. **按需订阅**：只有进程类规则才挂进程事件，只有电源类规则才挂电源监听。
-    ///      用户只配了一条「插电」规则时，为一个用不上的输入付采集代价没有道理。
-    ///   3. **防抖在调用侧**：游戏启动会瞬间拉起十几个子进程，逐个通知就是十几次
-    ///      全量评估（每次都要采一遍进程名单）。这里合并成一个窗口内的最后一次。
-    ///      按 ScenarioService.Notify 的约定，防抖不放进服务内部 ——
-    ///      延时取多长只有调用方知道，服务里拍一个数字没有依据。
-    /// </summary>
+    /// <summary>场景自动切换的事件源编排（v1.1.x 实装）。这不是洁癖 —— 本工程对后台的要求是 「没人看的时候占用必须归零」，而这个功能天然是常驻的。</summary>
     public class ScenarioMonitor
     {
         private readonly ILogService _log;
@@ -47,13 +30,7 @@ namespace Zentwik.Core.Services
             _power = power;
         }
 
-        /// <summary>
-        /// 合并窗口。
-        ///
-        /// 800ms 的依据是「游戏启动拉起子进程的典型跨度」：主进程起来后，反作弊、
-        /// 启动器、浏览器内核等子进程在几百毫秒内陆续出现。短于这个窗口会拆成
-        /// 好几次评估（每次都白采一遍名单），长于它则用户能感觉到方案切晚了。
-        /// </summary>
+        /// <summary>合并窗口。800ms 的依据是「游戏启动拉起子进程的典型跨度」：主进程起来后，反作弊、 启动器、浏览器内核等子进程在几百毫秒内陆续出现。</summary>
         private const int DebounceMs = 800;
 
         /// <summary>采一次进程名单最多等这么久（采样线程忙时不能无限等）。</summary>
@@ -65,22 +42,12 @@ namespace Zentwik.Core.Services
         private bool _powerHooked;
         private bool _active;
 
-        /// <summary>
-        /// 上一拍还活着、且被退出规则盯着的进程名。
-        ///
-        /// 其余触发都是「此刻成立不成立」的纯状态，进程退出是**差集**：
-        /// 不知道上一拍的名单，就无法区分「刚退出」和「一直没起来」。
-        /// 只记规则里写到的名字，不是全机器几百个进程 —— 差集的范围由规则决定。
-        /// 由 <see cref="Gate"/> 保护：写入在评估线程，清理在 <see cref="Sync"/> 调用方线程。
-        /// </summary>
+        /// <summary>上一拍还活着、且被退出规则盯着的进程名。</summary>
         private readonly HashSet<string> _lastSeen = new(StringComparer.OrdinalIgnoreCase);
 
 
 
-        /// <summary>
-        /// 按当前规则内容对齐监听范围。幂等，任何时刻调用都安全。
-        /// 启动时、规则变更后都要调一次。
-        /// </summary>
+        /// <summary>按当前规则内容对齐监听范围。</summary>
         public void Sync()
         {
             bool enabled = _scenarios.Enabled;
@@ -191,12 +158,7 @@ namespace Zentwik.Core.Services
             timer?.Dispose();
         }
 
-        /// <summary>
-        /// 采一次当前状态，交给 ScenarioService 判定。
-        ///
-        /// ScenarioService.Notify 的契约就是要「此刻全部成立的触发」：
-        /// 只报「游戏退出了」会被读成「没有进程命中了」，而浏览器可能还在跑。
-        /// </summary>
+        /// <summary>采一次当前状态，交给 ScenarioService 判定。</summary>
         private void Evaluate()
         {
             if (!_scenarios.Enabled)
@@ -243,13 +205,7 @@ namespace Zentwik.Core.Services
             _scenarios.Notify(active);
         }
 
-        /// <summary>
-        /// 把「这一拍退出的进程」补进触发集合。
-        ///
-        /// 只对规则里写到的名字做差集：全量进程留一份上一拍名单，
-        /// 代价远大于它带来的收益。名单为空时顺手清掉基准，
-        /// 用户删掉最后一条退出规则后不该继续留着状态。
-        /// </summary>
+        /// <summary>把「这一拍退出的进程」补进触发集合。</summary>
         private void AppendExits(List<(ScenarioTrigger Trigger, string Argument)> active, HashSet<string>? seen)
         {
             IReadOnlyList<string> watched = _scenarios.ProcessExitArguments;

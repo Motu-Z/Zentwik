@@ -8,10 +8,7 @@ namespace Zentwik.Core.Ipc
     /// </summary>
     public sealed class CreatePowerSchemePayload
     {
-        /// <summary>
-        /// 模板方案 GUID。可以是内置预设（平衡 / 节能 / 高性能 / 卓越性能），
-        /// 也可以是本机已有的任意方案。
-        /// </summary>
+        /// <summary>模板方案 GUID。</summary>
         [JsonPropertyName("templateGuid")]
         public Guid TemplateGuid { get; set; }
 

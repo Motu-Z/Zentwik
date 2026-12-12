@@ -2,33 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// <c>query-scheduling-rules</c> 的返回元素形状：一条调度规则的**只读投影**。
-    ///
-    /// 它是落盘模型：有 <c>MaskId</c> / <c>MaskName</c> 这类只在 Worker 内部有意义的字段，
-    /// 还有 <c>Label</c> 这种派生属性。直接把落盘模型当协议模型用，等于把
-    /// schedules.json 的字段演进绑死到 IPC 上 —— 改一个存储字段就破坏一次协议。
-    ///
-    ///   · <c>"ccd"</c>  → targetValue 是核心组序号的十进制字符串（"0" / "1" / …），旧版协议，只在迁移前出现；
-    ///   · <c>"mask"</c> → targetValue 是掩码的十六进制串（如 <c>"0xFF00"</c>），UI 用 MaskFormatter 解析；
-    ///   · <c>"none"</c> → targetValue 为空串。
-    ///
-    /// 保存时 <c>targetValue</c> 取核心组序号或**掩码 Id**；
-    /// 查询时给的是索引数字与掩码**值**。两者不对称是有意的：
-    ///   · 查询要的是「这条规则现在绑到哪」，用值最直观，UI 不必再反查 masks.json；
-    ///   · 保存要的是「绑到哪」，用 Id 才能让 Worker 把掩码名称一起快照进规则。
-    /// 因此「查出来 → 原样存回去」对 mask 类规则**不成立**，UI 改掩码规则必须重新选一次掩码。
-    /// </summary>
+    /// <summary>query-scheduling-rules 的返回元素：一条调度规则的只读投影。</summary>
     public sealed class ScheduleRulePayload
     {
-        /// <summary>
-        /// 规则 Id（32 位无横线 GUID）。<c>delete-scheduling-rule</c> 与
-        /// <c>save-scheduling-rule</c> 的 <c>id</c> 字段都用它。
-        ///
-        /// 放在数组第一个位置是有意的：它是「这条记录是谁」，
-        /// 后面四个字段才是「它绑到哪」。UI 建列表时按 Id 做行标识，
-        /// 用户改完进程名再删，删的仍然是同一行。
-        /// </summary>
+        /// <summary>规则 Id（32 位无横线 GUID）。</summary>
         [JsonPropertyName("id")]
         public string Id { get; set; } = string.Empty;
 
@@ -52,10 +29,7 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("enabled")]
         public bool Enabled { get; set; } = true;
 
-        /// <summary>
-        /// 旧版按路径存储时留下的路径。新版按进程名匹配，此字段仅用于迁移与排障；
-        /// 空串表示没有记录（绝大多数规则都是空串）。
-        /// </summary>
+        /// <summary>旧版按路径存储时留下的路径。</summary>
         [JsonPropertyName("path")]
         public string Path { get; set; } = string.Empty;
     }

@@ -246,10 +246,7 @@ public partial class ScenariosView : UserControl
         e.Handled = true;
     }
 
-    /// <summary>
-    /// 行尾的上移 / 下移已经去掉，键盘用 Alt+↑ / Alt+↓ 代替。
-    /// 焦点落在某一行内的任意控件上都算选中该行，不必额外做一个「当前行」状态。
-    /// </summary>
+    /// <summary>行尾的上移 / 下移已经去掉，键盘用 Alt+↑ / Alt+↓ 代替。</summary>
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0)

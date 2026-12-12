@@ -9,24 +9,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 进程快照服务（低占用版）。
-    ///
-    /// 关键点：
-    ///   1. 用 <c>NtQuerySystemInformation(SystemProcessInformation)</c> 一次拿全系统
-    ///      进程名、PID、创建时间、累计 CPU 时间、基础优先级，见 <see cref="SystemProcessSnapshot"/>。
-    ///      不再逐个 <c>Process.GetProcesses()</c> 打开 <c>MainModule</c>，
-    ///      也不必为算占用率逐进程 <c>OpenProcess + GetProcessTimes</c>。
-    ///   2. 可执行文件路径用 <c>OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)</c> +
-    ///      <c>QueryFullProcessImageName</c> 取，权限要求比 MainModule 低得多；
-    ///      并按 PID 缓存。<b>解析失败会退避重试</b>，见 <see cref="ResolvePath"/>。
-    ///   3. CPU 占用率取全表里的 Kernel+User 累计值做<b>滑动窗口平均</b>，见 <see cref="ComputeCpu"/>。
-    ///
-    /// 采样跑在独立后台线程上（旧实现把整轮遍历与对每个进程的
-    /// OpenProcess 都压在主线程，是消费方列表掉帧的直接原因）。
-    ///
-    /// 生命周期：应用启动即开始周期采样，调度页打开后直接消费最新快照。
-    /// </summary>
+    /// <summary>进程快照服务（低占用版）。</summary>
     public partial class ProcessRefresher
     {
         private readonly ILogService _log;
@@ -84,14 +67,7 @@ namespace Zentwik.Core.Services
             public string Path { get; init; } = string.Empty;
             public double Cpu { get; init; }
 
-            /// <summary>
-            /// 进程基础优先级类（来自 PROCESSENTRY32.pcPriClassBase），只读展示用。
-            ///
-            /// 只取不设：SetPriorityClass 提到 RealTime / High 可能让一个忙循环的进程
-            /// 独占 CPU，把输入响应一起锁死（整机看起来像卡死）。而 pcPriClassBase
-            /// 是 Toolhelp 快照自带字段，不需要 OpenProcess 额外权限，
-            /// 对受保护进程也能拿到值，成本为零。
-            /// </summary>
+            /// <summary>进程基础优先级类（来自 PROCESSENTRY32.pcPriClassBase），只读展示用。</summary>
             public int PriorityClass { get; init; }
         }
 
@@ -137,12 +113,7 @@ namespace Zentwik.Core.Services
             get { lock (_gate) return _latest.ToArray(); }
         }
 
-        /// <summary>
-        /// 取一帧不超过 <paramref name="maxAge"/> 的快照，过期或无数据返回 null。
-        ///
-        /// 给「查询即现采」的调用方用：列表每 3 秒查一次，若每次都强制重采，
-        /// 就等于每 3 秒做一轮全量 OpenProcess。2 秒内的数据对列表没有区别。
-        /// </summary>
+        /// <summary>取一帧不超过 <paramref name="maxAge"/> 的快照，过期或无数据返回 null。</summary>
         public IReadOnlyList<Entry>? TryGetSnapshot(TimeSpan maxAge)
         {
             long now = Stopwatch.GetTimestamp();
@@ -157,10 +128,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>启动后台采样线程（幂等）。应用启动时调用一次即可。
-        ///
-        /// 线程启动后挂在信号量上等待，只有 <see cref="RequestSample"/> 才会让它采一帧。
-        /// </summary>
+        /// <summary>启动后台采样线程（幂等）。线程启动后挂在信号量上等待，只有 RequestSample 才会让它采一帧。</summary>
         public void Start()
         {
             if (Interlocked.Exchange(ref _loopRunning, 1) == 1)
@@ -184,12 +152,7 @@ namespace Zentwik.Core.Services
             thread.Start();
         }
 
-        /// <summary>
-        /// 请求「现在立刻采一帧」，用于刚打开列表时不要干等一个完整周期。
-        ///
-        /// 排队而不是直接同步执行：采样必须在采样线程上跑（MTA + 串行），
-        /// 在 UI 线程上同步 Collect 会把几百次 OpenProcess 压到界面上。
-        /// </summary>
+        /// <summary>请求「现在立刻采一帧」，用于刚打开列表时不要干等一个完整周期。排队而不是直接同步执行：采样必须在采样线程上跑（MTA + 串行）， 在 UI 线程上同步 Collect 会把几百次 OpenProcess 压到界面上。</summary>
         public void RequestSample()
         {
             try
@@ -293,12 +256,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 执行一次采样并写入快照。
-        ///
-        /// 需要「同步拿到结果」的调用方（启动补扫、查询）走
-        /// <see cref="SampleOnSamplerThread"/>，不要直调本方法。
-        /// </summary>
+        /// <summary>执行一次采样并写入快照。需要「同步拿到结果」的调用方（启动补扫、查询）走 该项，不要直调本方法。</summary>
         public void Sample()
         {
             List<Entry> collected;
@@ -320,12 +278,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 在采样线程上同步跑一次采样，并等它完成。
-        ///
-        /// 给「启动补扫 / 查询」这类需要结果立刻可用的调用方用：它不该在调用
-        /// 线程上直接跑（几百次 OpenProcess 会压到界面线程上）。
-        /// </summary>
+        /// <summary>在采样线程上同步跑一次采样，并等它完成。</summary>
         public IReadOnlyList<Entry> SampleOnSamplerThread(TimeSpan timeout)
         {
             using ManualResetEventSlim done = new(false);
@@ -393,16 +346,7 @@ namespace Zentwik.Core.Services
             return result;
         }
 
-        /// <summary>
-        /// 用滑动窗口算平均 CPU 占用（0-100）。
-        ///
-        /// 旧实现拿「本轮累计 - 上轮累计」除以「本轮时刻 - 上轮时刻」做两点差分：
-        /// 采样间隔只要抖一下（GC、系统忙、定时器不准），算出来的百分比就会大幅跳动，
-        /// 而列表默认按占用降序排，于是整张表每 2 秒重排一次，行不停跳位。
-        ///
-        /// 改成维护一个 30 秒窗口，每次用窗口里<b>最老的那一点</b>与当前比，
-        /// 得到的是这整段时间的平均值，短时抖动被摊平，排序才站得住。
-        /// </summary>
+        /// <summary>用滑动窗口算平均 CPU 占用（0-100）。</summary>
         private double ComputeCpu(ProcSample sample, long total, long now)
         {
             sample.CpuWindow.Enqueue((now, total));
@@ -436,17 +380,7 @@ namespace Zentwik.Core.Services
             return pct < 0 ? 0 : (pct > 100 ? 100 : pct);
         }
 
-        /// <summary>
-        /// 解析路径，失败后按 <see cref="PathRetrySeconds"/> 退避重试。
-        ///
-        /// 旧写法把 PathResolved 无条件置 true，查回来是空串也算「已解析」，
-        /// 于是进程刚被创建的那一瞬间取不到路径，这条记录就永久留空 ——
-        /// 界面上表现为大片「路径未记录」，而且重启软件前救不回来。
-        ///
-        /// 绝大多数失败是时序问题（进程刚创建、句柄还没准备好），不是权限问题，
-        /// 所以失败后延迟重试通常第二次就成功；受保护进程（反作弊、PPL）属于真失败，
-        /// 会按同样节奏重试但不纠缠到耗尽 CPU。
-        /// </summary>
+        /// <summary>解析路径，失败后按 PathRetrySeconds 退避重试。</summary>
         private void ResolvePath(int pid, ProcSample sample, long now)
         {
             if (sample.PathResolved)
@@ -468,12 +402,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 清掉已退出进程的采样记录。
-        ///
-        /// 顺带解决 PID 复用：每个新 PID 都会拿到全新的 ProcSample，
-        /// 不会继承上一个同 PID 进程的路径、失败状态或 CPU 窗口。
-        /// </summary>
+        /// <summary>清掉已退出进程的采样记录。</summary>
         private void PruneDeadSamples(List<Entry> result)
         {
             lock (_sampleGate)
@@ -509,10 +438,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 取该 PID 的采样记录。PID 相同但创建时间不同，说明这个号已被系统回收给新进程，
-        /// 旧记录里的路径、失败状态、CPU 窗口全部作废。
-        /// </summary>
+        /// <summary>取该 PID 的采样记录。</summary>
         private ProcSample GetOrCreateSample(int pid, long createTime)
         {
             if (_samples.TryGetValue(pid, out ProcSample? s) && s.CreateTime == createTime)

@@ -8,15 +8,7 @@ namespace Zentwik.UI.Services;
 /// <summary>视觉树查询。</summary>
 public static class VisualTreeAssist
 {
-    /// <summary>
-    /// 取父级。视觉元素走视觉树，其余走逻辑树。
-    ///
-    /// <c>VisualTreeHelper.GetParent</c> 只接受 Visual / Visual3D，碰到
-    /// <c>Run</c>、<c>Hyperlink</c> 这类 <see cref="System.Windows.Documents.ContentElement"/>
-    /// 会直接抛「不是 Visual 或 Visual3D」。
-    /// 而点在内联文本上是常规操作 —— 掩码卡片上的「CORE 0,2,4…」就是一串 Run，
-    /// 进程页的空白点击处理一路向上找 TextBox 时就会撞上它。
-    /// </summary>
+    /// <summary>取父级。视觉元素走视觉树，其余走逻辑树。</summary>
     public static DependencyObject? ParentOf(DependencyObject node)
         => node is Visual or System.Windows.Media.Media3D.Visual3D
             ? VisualTreeHelper.GetParent(node)

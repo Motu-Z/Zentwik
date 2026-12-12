@@ -4,19 +4,7 @@ using System.Linq;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 逻辑核掩码与可读文本的双向转换。
-    ///
-    /// 设计目标：让用户能像 CPU Sets 那样直接给一个掩码，而不是只能从预置项里挑。
-    /// 支持三种输入写法（解析时自动识别）：
-    ///   1. 十六进制：0x0000FFFF / FFFF
-    ///   2. 区间列表：0-7,16-23     （逗号分隔，区间用连字符）
-    ///   3. 枚举列表：0,1,2,3
-    ///
-    /// 输出统一为「区间列表」（0-7,16-23），比纯十六进制更易读；
-    /// 同时提供十六进制形式用于悬停提示。
-    /// 上限是 <see cref="CoreMask.Width"/>，不再假定 64 位。
-    /// </summary>
+    /// <summary>逻辑核掩码与可读文本的双向转换。</summary>
     public static class MaskFormatter
     {
         private static readonly char[] Separators = { ',', '，', ' ', ';', '；' };
@@ -50,10 +38,7 @@ namespace Zentwik.Core.Helpers
             return string.Join(",", parts);
         }
 
-        /// <summary>
-        /// 解析用户输入的掩码文本。
-        /// 返回 true 表示解析成功，mask 为结果，error 为失败原因。
-        /// </summary>
+        /// <summary>解析用户输入的掩码文本。</summary>
         public static bool TryParse(string? text, out CoreMask mask, out string? error)
         {
             mask = CoreMask.Zero;
@@ -121,10 +106,7 @@ namespace Zentwik.Core.Helpers
         public static CoreMask ParseOrZero(string? text)
             => TryParse(text, out CoreMask mask, out _) ? mask : CoreMask.Zero;
 
-        /// <summary>
-        /// 十六进制的判定要收紧：纯数字（如 "16"）必须留给枚举列表，
-        /// 否则用户想表达 0-16 区间之外的单个核时会被误读成十六进制。
-        /// </summary>
+        /// <summary>十六进制的判定要收紧：纯数字（如 "16"）必须留给枚举列表， 否则用户想表达 0-16 区间之外的单个核时会被误读成十六进制。</summary>
         private static bool LooksLikeHex(string input) =>
             input.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ||
             (input.Length > 0 &&

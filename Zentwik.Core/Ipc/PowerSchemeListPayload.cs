@@ -24,10 +24,7 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("guid")]
         public Guid Guid { get; set; }
 
-        /// <summary>
-        /// 显示名。读不到名字时为「未知」，不是 null ——
-        /// 界面上总要显示点什么，null 会让卡片变成空白。
-        /// </summary>
+        /// <summary>显示名。读不到名字时为「未知」，不是 null —— 界面上总要显示点什么，null 会让卡片变成空白。</summary>
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
     }

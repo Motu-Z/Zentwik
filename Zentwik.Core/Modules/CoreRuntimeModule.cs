@@ -7,10 +7,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Modules
 {
-    /// <summary>
-    /// 核心运行时：路径、日志、四类持久化、启动护栏、采样与电源状态轮询。
-    /// 不依赖任何厂商通道。
-    /// </summary>
+    /// <summary>核心运行时：路径、日志、四类持久化、启动护栏、采样与电源状态轮询。</summary>
     internal sealed class CoreRuntimeModule : IModuleRegistrar
     {
         public ModuleDescriptor Descriptor { get; } = new()

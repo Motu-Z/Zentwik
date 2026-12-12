@@ -27,10 +27,7 @@ namespace Zentwik.Core.Helpers
         MigrationOutcome Migration { get; }
     }
 
-    /// <summary>
-    /// 旧版本目录搬迁的结果。没搬成也要能把原因写进日志，
-    /// 否则用户只会看到「我的方案没了」。
-    /// </summary>
+    /// <summary>旧版本目录搬迁的结果。没搬成也要能把原因写进日志， 否则用户只会看到「我的方案没了」。</summary>
     public readonly record struct MigrationOutcome(
         bool Attempted,
         bool Succeeded,
@@ -44,18 +41,7 @@ namespace Zentwik.Core.Helpers
         public static MigrationOutcome Failed(string source, string error) => new(true, false, source, error);
     }
 
-    /// <summary>
-    /// 产品级路径的唯一出口。
-    ///
-    /// 目录名的字面量只允许出现在本文件：改名时漏掉任何一处，用户都会得到
-    /// 「设置能存、方案读不出来」这种一半新一半旧的状态，且不会报错。
-    ///
-    /// 迁移链：ZenForge → Zenwik → Zentwik。
-    /// 新目录有内容就不搬（用户已经在用新版）；新目录不存在或为空才搬，
-    /// 因此对已迁移过的用户零开销（两次目录探测）。
-    /// 搬迁失败不抛异常：退化为「用新目录、旧数据原地不动」，宁可让用户手动找，
-    /// 也不能因为一次改名把他的调校值删掉。
-    /// </summary>
+    /// <summary>产品级路径的唯一出口。搬迁失败不抛异常：退化为「用新目录、旧数据原地不动」，宁可让用户手动找， 也不能因为一次改名把他的调校值删掉。</summary>
     public sealed class AppPaths : IAppPaths
     {
         public const string ProductName = "Zentwik";

@@ -4,13 +4,7 @@ using Xunit;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 启动护栏：连续「写 SMU 后没走完」累计到阈值就拦下一次自动调校。
-    /// </summary>
-    /// <remarks>
-    /// 这些用例把「蓝屏 / 断电」建模成「BeginWrite 之后不再 MarkHealthy，直接新建一个新实例」——
-    /// 进程崩掉之后，下一次启动看到的正是这个状态。
-    /// </remarks>
+    /// <summary>启动护栏：BeginWrite 后没走完累计到阈值就拦下一次自动调校；用例把蓝屏建模成不再 MarkHealthy。</summary>
     public sealed class BootGuardTests
     {
         [Fact]

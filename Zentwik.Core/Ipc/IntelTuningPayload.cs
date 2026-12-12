@@ -2,10 +2,7 @@
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// <c>query-intel-tuning</c> / <c>apply-intel-tuning</c> 的返回形状。
-    /// 电压为毫伏，负值为降压；<c>null</c> 表示该平面读不到。
-    /// </summary>
+    /// <summary><c>query-intel-tuning</c> / <c>apply-intel-tuning</c> 的返回形状。</summary>
     public sealed class IntelTuningPayload
     {
         [JsonPropertyName("available")]
@@ -37,10 +34,7 @@ namespace Zentwik.Core.Ipc
         public int? TauSeconds { get; set; }
     }
 
-    /// <summary>
-    /// <c>apply-intel-tuning</c> 的请求。为 null 的字段不动；
-    /// <c>restore</c> 为真时回到本次运行首次读到的值。
-    /// </summary>
+    /// <summary><c>apply-intel-tuning</c> 的请求。</summary>
     public sealed class ApplyIntelTuningPayload
     {
         [JsonPropertyName("core")]

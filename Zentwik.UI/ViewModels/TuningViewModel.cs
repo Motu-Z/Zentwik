@@ -264,10 +264,6 @@ public partial class TuningViewModel : ObservableObject
     public PlanScope Plans => PlanHub.Tuning;
 
     /// <summary>「保存并应用」是否可点：有改动、SMU 可写、且当前没有正在跑的通信。</summary>
-    /// <summary>
-    /// 「保存并应用」是否可点。没有方案时不看改动：此时点下去是把当前值存成一份新方案，
-    /// 硬件本来就是这些值，语义成立，按钮也不该灰着。
-    /// </summary>
     public bool CanSave =>
         !IsBusy
         && SmuAvailable
@@ -996,11 +992,7 @@ public partial class TuningViewModel : ObservableObject
         SyncPlanDirty();
     }
 
-    /// <summary>
-    /// 页面上这套值跟当前方案里存的对不对得上。
-    /// 回读之后页面是硬件真值、方案还是旧的，这种「对不上」也要算未保存 ——
-    /// 光看脏标记会漏掉，因为回读会把脏标记归零。
-    /// </summary>
+    /// <summary>页面上这套值跟当前方案里存的对不对得上。</summary>
     private void SyncPlanDirty()
     {
         // Intel 走 MSR 直写，不经过方案，脏标没有承载对象。

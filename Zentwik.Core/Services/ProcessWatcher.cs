@@ -8,16 +8,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 进程调度后台监听：按 schedules.json 的规则给新出现的进程自动绑定。
-    ///
-    /// 进程变化来自两帧全表进程快照的差集（<see cref="SystemProcessSnapshot"/>），
-    /// 可见时 1 秒一轮、隐藏时 3 秒一轮。
-    ///
-    /// 早先订阅 WMI 的 <c>__InstanceCreationEvent</c>，那是轮询型事件 ——
-    /// WMI 每 2 秒把 Win32_Process 全表枚举一遍做 diff，创建与删除两个订阅叠起来
-    /// 后 WmiPrvSE 常驻吃 8% 单核，并拖慢同样依赖 WMI 的任务管理器。现在不碰 WMI。
-    /// </summary>
+    /// <summary>进程调度后台监听：按 schedules.json 的规则给新出现的进程自动绑定。</summary>
     public class ProcessWatcher : IProcessWatcher
     {
         public ProcessWatcher(
@@ -54,10 +45,7 @@ namespace Zentwik.Core.Services
         private CancellationTokenSource? _cts;
         private Task? _loop;
 
-        /// <summary>
-        /// 扫描周期。1 秒对「进程启动后多久被绑定」几乎无感，而一次 Toolhelp32
-        /// 快照在 400 进程下约 1ms，常驻占用不到 0.1%。
-        /// </summary>
+        /// <summary>扫描周期。1 秒对「进程启动后多久被绑定」几乎无感，而一次 Toolhelp32 快照在 400 进程下约 1ms，常驻占用不到 0.1%。</summary>
         private const int ScanIntervalMs = 1000;
 
         /// <summary>全局互斥体：同一台机器只让一个 Zentwik 实例执行绑定。</summary>
@@ -78,20 +66,13 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 正在处理或已成功绑定的 PID。失败会移除，交给重试账本排队。
-        /// 用带锁容器：扫描线程与 UI 线程（ResetCache）都会碰它。
-        /// </summary>
+        /// <summary>正在处理或已成功绑定的 PID。</summary>
         private readonly PidSet _handledPids = new();
 
         /// <summary>本工具**成功**绑过的 PID。解绑只碰这个集合里的进程。</summary>
         private readonly PidSet _boundPids = new();
 
-        /// <summary>
-        /// 其中用关联掩码绑过的那部分。
-        /// 解绑要按当初的方式各清各的：CPU 集用空集合清除，关联掩码要还原成系统掩码，
-        /// 混着清会动到用户自己设的亲和性。
-        /// </summary>
+        /// <summary>其中用关联掩码绑过的那部分。</summary>
         private readonly PidSet _affinityPids = new();
 
         /// <summary>场景下发的绑定。与规则路径分开记，解绑时才分得清谁该放掉。</summary>
@@ -294,10 +275,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 采一帧、处理新进程、清理退出 PID。
-        /// 稳态下只做一次快照和一次整数集合比较；只有集合真的变了才重扫并广播。
-        /// </summary>
+        /// <summary>采一帧、处理新进程、清理退出 PID。只有集合真的变了才重扫并广播。</summary>
         private void ScanOnce()
         {
             if (!_running)
@@ -397,12 +375,7 @@ namespace Zentwik.Core.Services
                 TryHandle(pid, name);
         }
 
-        /// <summary>
-        /// 全量轮清理 PID 复用：同一个 PID 换了进程，旧账本必须作废，
-        /// 否则新进程被「已处理」挡住永远不会绑，漂移日志也会拿旧期望值对着它报。
-        ///
-        /// 只查已记账的 PID（规则命中的那几个），每分钟一次，不在每轮扫描里做。
-        /// </summary>
+        /// <summary>全量轮清理 PID 复用：同一个 PID 换了进程，旧账本必须作废， 否则新进程被「已处理」挡住永远不会绑，漂移日志也会拿旧期望值对着它报。</summary>
         private void PurgeReusedInstances()
         {
             foreach (int pid in _instances.TakeReused(_cpuSets.GetInstanceTicks))
@@ -440,11 +413,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 读回已绑定进程的实际状态，与下发值比对，不一致只记日志。
-        ///
-        /// 先看清漂移从哪来、量级多大，再决定要不要重写：现在这一步不动任何进程。
-        /// </summary>
+        /// <summary>读回已绑定进程的实际状态，与下发值比对，不一致只记日志。</summary>
         private void ProbeDrift(HashSet<int> alive)
         {
             foreach (ScheduleDriftTracker.Entry entry in _drift.Snapshot())
@@ -516,12 +485,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 进程集合发生变化（有新进程创建，或有进程退出）。
-        ///
-        /// 订阅方（场景自动切换）要的是「此刻有哪些进程在跑」这个全量事实，
-        /// 而不是一条一条的事件。防抖放在订阅侧（见 ScenarioMonitor）。
-        /// </summary>
+        /// <summary>进程集合发生变化（有新进程创建，或有进程退出）。</summary>
         public event Action? ProcessSetChanged;
 
         private void RaiseProcessSetChanged()
@@ -534,10 +498,7 @@ namespace Zentwik.Core.Services
             catch (Exception ex) { _log.Warn($"进程变化订阅者处理失败：{ex.Message}"); }
         }
 
-        /// <summary>
-        /// 按当前规则对已经在跑的进程重扫一遍。切换方案 / 编辑规则后调用 ——
-        /// 正在运行的游戏不会自己再触发一次，不重扫就得等它下次启动才生效。
-        /// </summary>
+        /// <summary>按当前规则对已经在跑的进程重扫一遍。</summary>
         public void ReapplyNow()
         {
             bool running;
@@ -625,12 +586,7 @@ namespace Zentwik.Core.Services
             return all.ToArray();
         }
 
-        /// <summary>
-        /// 解绑全部「本工具绑过」的进程，返回真正清掉 CPU Set 的数量。
-        /// 只遍历已绑集合，不扫全系统 —— 碰用户别处绑的进程不是本工具的职责。
-        /// 本工具设过的优先级一并还回默认：解绑的语义是「停止干预这个进程」，
-        /// 留着旧档位等于只还了一半。
-        /// </summary>
+        /// <summary>解绑全部「本工具绑过」的进程，返回真正清掉 CPU Set 的数量。</summary>
         public int ClearAllSchedules()
         {
             HashSet<int> all = new(_boundPids.ToArray());
@@ -702,10 +658,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 切换绑定方式前清掉本工具用另一种方式留下的限制。
-        /// 只清自己设过的：别处设的亲和性不归我们管。
-        /// </summary>
+        /// <summary>切换绑定方式前清掉本工具用另一种方式留下的限制。</summary>
         public void ClearOwnAffinity(int pid)
         {
             if (!_affinityPids.Contains(pid))
@@ -768,10 +721,7 @@ namespace Zentwik.Core.Services
             return _cpuSets.ClearDefaultCpuSets(pid, out error);
         }
 
-        /// <summary>
-        /// 按 CPU 集绑定。同一 PID 之前若用关联掩码绑过，先把亲和性放回系统值 ——
-        /// 两者是求交集的关系，留着旧掩码会让新的核集合看上去没生效。
-        /// </summary>
+        /// <summary>按 CPU 集绑定。</summary>
         private CpuSetScheduleResult BindCpuSets(int pid, ulong mask)
         {
             if (_affinityPids.Contains(pid))
@@ -785,10 +735,7 @@ namespace Zentwik.Core.Services
             return _cpuSets.ScheduleToMask(pid, mask);
         }
 
-        /// <summary>
-        /// 按关联掩码绑定。默认 CPU 集还留着时，进程实际可跑的核是两者交集，
-        /// 所以先清掉旧的那条限制，再写亲和性。
-        /// </summary>
+        /// <summary>按关联掩码绑定。</summary>
         private CpuSetScheduleResult BindAffinity(int pid, ulong mask)
         {
             if (!_cpuSets.IsAffinityMaskSupported)
@@ -813,10 +760,7 @@ namespace Zentwik.Core.Services
             return result;
         }
 
-        /// <summary>
-        /// 这条规则该按关联掩码下发还是按 CPU Sets 下发。
-        /// 掩码还在就以它的当前方式为准；掩码被删了才退回规则里的快照。
-        /// </summary>
+        /// <summary>这条规则该按关联掩码下发还是按 CPU Sets 下发。</summary>
         internal static bool UseAffinityMask(ScheduleRule rule, CustomMask? found) =>
             !rule.IsLegacyCcd && (found?.Type ?? rule.BindType) == MaskType.AffinityMask;
 
@@ -1117,20 +1061,14 @@ namespace Zentwik.Core.Services
             return index;
         }
 
-        /// <summary>
-        /// 规则是否命中给定进程名。
-        /// public static：Worker 的 query-processes 要用同一份匹配逻辑算 matchedRuleName。
-        /// </summary>
+        /// <summary>规则是否命中给定进程名。</summary>
         public static bool Matches(ScheduleRule rule, string name) =>
             rule.Enabled &&
             rule.Target != SchedulingTarget.None &&
             !string.IsNullOrWhiteSpace(rule.Name) &&
             string.Equals(rule.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>
-        /// 规则去抖窗口。稳态下每秒只有新进程才走到这里，窗口放大不影响「保存后立即生效」——
-        /// 保存时 ResetCache 会直接让缓存失效。
-        /// </summary>
+        /// <summary>规则去抖窗口。稳态下每秒只有新进程才走到这里，窗口放大不影响「保存后立即生效」—— 保存时 ResetCache 会直接让缓存失效。</summary>
         private const int RuleReloadWindowMs = 3000;
 
         private long _lastRuleReloadTick = long.MinValue / 2;
@@ -1156,10 +1094,7 @@ namespace Zentwik.Core.Services
             _ruleIndex = null;
         }
 
-        /// <summary>
-        /// 线程安全的 PID 集合。组合操作必须自己带锁：
-        /// 拆成 Contains + Add 两步会在两步之间被其他线程插入。
-        /// </summary>
+        /// <summary>线程安全的 PID 集合。组合操作必须自己带锁： 拆成 Contains + Add 两步会在两步之间被其他线程插入。</summary>
         private sealed class PidSet
         {
             private readonly HashSet<int> _set = new();

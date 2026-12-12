@@ -4,10 +4,7 @@ using Zentwik.Core.Services;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 模块注册入口。实现方只负责把服务登记进宿主的容器，
-    /// 不得自行 <c>BuildServiceProvider</c>：整个进程只有一个容器。
-    /// </summary>
+    /// <summary>模块注册入口。实现方只负责把服务登记进宿主的容器， 不得自行 <c>BuildServiceProvider</c>：整个进程只有一个容器。</summary>
     public interface IModuleRegistrar
     {
         /// <summary>模块描述。状态与能力在构造时按当前平台确定。</summary>

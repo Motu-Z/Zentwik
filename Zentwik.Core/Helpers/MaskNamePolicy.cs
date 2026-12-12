@@ -3,20 +3,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Helpers
 {
-    /// <summary>
-    /// 掩码名称的校验策略（长度 + 重名）。名称上限此前散落在三处且互不同步：
-    /// XAML 的 MaxLength、保存时的 Length 判断、<see cref="MaskStore.Upsert"/> 里的
-    /// Substring 截断。这里把它们收敛成唯一来源，所有入口统一引用本类。
-    /// </summary>
-    /// <remarks>
-    /// 字符数上限在中英文下表现完全不同：16 个英文约 112px，16 个中文约 208px，
-    /// 而左栏列表留给名称的宽度约 188px。同一个 16 的阈值，英文绰绰有余、中文必然溢出。
-    /// 所以改成按显示宽度计权重：全角字符计 2，半角字符计 1。
-    ///
-    /// 用户确定的口径：上限 = 6 个中日韩文字或全角符号，或 12 个拉丁字母 / 数字 / 半角符号。
-    /// 带变音符的拉丁字母（é、ü、ß 等）按半角计 1，不做特殊处理 —— 它们的宽度与
-    /// 普通拉丁字母一致，单独加权会让规则难以解释。
-    /// </remarks>
+    /// <summary>掩码名称的校验策略（长度 + 重名）。</summary>
     internal static class MaskNamePolicy
     {
         /// <summary>总权重上限。12 = 6 个全角字符，或 12 个半角字符。</summary>

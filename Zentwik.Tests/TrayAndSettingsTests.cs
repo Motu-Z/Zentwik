@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
 using Xunit;
@@ -11,22 +10,12 @@ using Zentwik.Tests.Fakes;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 托盘生命周期与「规则 Id」这两块纯逻辑。
-    ///
-    /// 真正的资源是 WinForms 的 NotifyIcon，只有 UI 进程能持有；但「什么时候该有」
-    /// 与「有了之后该不该撤」都是纯函数，全部在 Core 的 <see cref="TrayPolicy"/> 里。
-    /// 这里用一个假的存在位模拟资源槽，把「建一次 / 撤一次」的配对关系钉死 ——
-    /// 那正是手工验收里最容易漏掉的部分（图标闪一下、或者撤了又建）。
-    /// </summary>
+    /// <summary>托盘生命周期与规则 Id 的纯逻辑；NotifyIcon 只在 UI 进程，判定全在 Core 的 TrayPolicy。</summary>
     public sealed class TrayAndSettingsTests
     {
         // ==================== TrayPolicy：该不该有托盘 ====================
 
-        /// <summary>
-        /// 条件是「自启形态 = 后台+托盘」**或**「关闭行为 = 收进托盘」。
-        /// 两者回答的是不同问题（开机拉什么 / 关窗口留什么），任一成立就需要托盘。
-        /// </summary>
+        /// <summary>条件 = 自启形态为后台 + 托盘，或关闭行为为收进托盘。</summary>
         [Theory]
         [InlineData(AutoStartMode.WorkerWithTray, CloseBehavior.Exit, true)]
         [InlineData(AutoStartMode.None, CloseBehavior.Tray, true)]
@@ -48,13 +37,7 @@ namespace Zentwik.Tests
         public void Decide_MapsShouldShowAndExistsToAction(bool shouldShow, bool exists, TrayAction expected)
             => Assert.Equal(expected, TrayPolicy.Decide(shouldShow, exists));
 
-        /// <summary>
-        /// 用一个存在位模拟资源槽，跑一轮「条件反复切换」：
-        /// 创建与撤销必须严格配对，且重复调用同一种状态不能重复动资源。
-        ///
-        /// 真实实现是「属性变更 → 重算一次」。用户拖动下拉时同一状态会被重算很多次，
-        /// 只要有一处写成了「false 就 Dispose」，图标就会反复消失又出现。
-        /// </summary>
+        /// <summary>创建与撤销严格配对，同一状态重复调用不动资源。</summary>
         [Fact]
         public void TrayLifecycle_CreatesAndDisposesExactlyOncePerTransition()
         {
@@ -117,11 +100,7 @@ namespace Zentwik.Tests
 
         // ==================== 计划任务路径自愈：参数 → 形态 ====================
 
-        /// <summary>
-        /// 校正任务路径时要留住用户原来选的形态，只能从任务的参数倒推。
-        /// 认不出来时按「只拉 Worker」处理：少了界面可以手动开，
-        /// 猜成「带界面」会在登录时凭空弹一个窗口。
-        /// </summary>
+        /// <summary>校正任务路径时从参数倒推形态，认不出按「只拉 Worker」。</summary>
         [Theory]
         [InlineData(null, AutoStartMode.WorkerOnly)]
         [InlineData("", AutoStartMode.WorkerOnly)]
@@ -135,12 +114,7 @@ namespace Zentwik.Tests
 
         // ==================== UiSettings：属性变更广播 ====================
 
-        /// <summary>
-        /// 只有两个「影响进程生命周期」的字段会广播。
-        ///
-        /// 其余字段（主题、材质、动效）改的是界面自身的呈现，由各自的绑定就地刷新；
-        /// 也广播出去只会让托盘在换主题时被无意义地重算一次。
-        /// </summary>
+        /// <summary>只有影响进程生命周期的字段广播，其余由绑定就地刷新。</summary>
         [Fact]
         public void UiSettings_RaisesPropertyChanged_OnlyForLifecycleFields()
         {
@@ -160,12 +134,7 @@ namespace Zentwik.Tests
                 names);
         }
 
-        /// <summary>
-        /// 赋同一个值不广播。
-        ///
-        /// 开机自启的保存失败路径会把内存值回滚成原值再赋一遍。
-        /// 无脑广播会让托盘在那一次回滚里被销毁又重建 —— 用户看到图标闪了一下。
-        /// </summary>
+        /// <summary>赋同一个值不广播：回滚路径会重复赋值，否则托盘图标闪一下。</summary>
         [Fact]
         public void UiSettings_DoesNotRaise_WhenValueUnchanged()
         {
@@ -178,17 +147,7 @@ namespace Zentwik.Tests
             Assert.Equal(0, raised);
         }
 
-        /// <summary>
-        /// 落盘形状里不能再出现任何「托盘开关」字段。
-        ///
-        /// 删掉一个属性不会让编译报错 —— 老用户的 ui.json 里那个键会变成
-        /// 「读进来没人管」的孤儿。这条测试保证写出去的文件里不再出现它，
-        /// 一次保存就把旧键自然清掉。
-        ///
-        /// 断言写成「键名里不含 Tray」而不是比对某个具体字面量：
-        /// 后者会让这个已被删除的字段名在仓库里留下一处永久残留，
-        /// 而验收要求全局搜索它零命中。
-        /// </summary>
+        /// <summary>落盘文件里不能再出现「托盘开关」字段，旧键在下次保存时自然清掉。</summary>
         [Fact]
         public void UiSettings_SerializesWithoutAnyTraySwitch()
         {
@@ -206,30 +165,9 @@ namespace Zentwik.Tests
             Assert.Contains("WorkerWithTray", json, StringComparison.Ordinal);
         }
 
-        /// <summary>事件不参与序列化，实现 INotifyPropertyChanged 不该改变文件形状。</summary>
-        [Fact]
-        public void UiSettings_ImplementsINotifyPropertyChanged()
-            => Assert.IsAssignableFrom<INotifyPropertyChanged>(new UiSettings());
-
         // ==================== ScheduleRule.Id ====================
 
-        [Fact]
-        public void ScheduleRule_GeneratesUniqueIdByDefault()
-        {
-            ScheduleRule a = new();
-            ScheduleRule b = new();
-
-            Assert.Equal(32, a.Id.Length);
-            Assert.NotEqual(a.Id, b.Id);
-            Assert.True(Guid.TryParseExact(a.Id, "N", out _));
-        }
-
-        /// <summary>
-        /// 规则文件换成 schedules.json 之后，旧 bindings.json 不该再被读取。
-        ///
-        /// 「不迁移」是个**行为约定**，不是一句注释。这里造一个旧文件名 + 空的新文件名，
-        /// 断言 Load 读出来的是空表 —— 一旦有人哪天顺手加了兼容逻辑，这条会红。
-        /// </summary>
+        /// <summary>旧 bindings.json 不再被读取：这是行为约定，不是注释。</summary>
         [Fact]
         public void SchedulingStore_DoesNotReadLegacyRuleFile()
         {

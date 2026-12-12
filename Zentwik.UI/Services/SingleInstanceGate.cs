@@ -8,10 +8,7 @@ using Zentwik.Core.Ipc;
 
 namespace Zentwik.UI.Services;
 
-/// <summary>
-/// 单实例闸门：第二个进程把「显示窗口」转给第一个进程后立刻退出。
-/// 桌面右键与快捷方式都可能被连点，没有它就会开出两个托盘图标抢同一个后台服务。
-/// </summary>
+/// <summary>单实例闸门：第二个进程把「显示窗口」转给第一个进程后立刻退出。</summary>
 public static class SingleInstanceGate
 {
     /// <summary>按会话隔离：远程桌面另开会话时，两边各留一个界面是合理的。</summary>

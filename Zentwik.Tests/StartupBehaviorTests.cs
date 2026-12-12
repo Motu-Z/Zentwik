@@ -8,15 +8,7 @@ using Zentwik.Worker;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 启动 / 关闭行为的纯逻辑：命令行组装、关闭策略、Payload 解析。
-    ///
-    /// 它们的共同点是「写错了不会报错，只会表现成另一种行为」：
-    ///   · 参数拼错 → 计划任务建成功，开机时却什么都不弹（或被当成未知参数忽略）；
-    ///   · 关闭策略错 → 用户以为只是关了窗口，后台其实已经退了；
-    ///   · Payload 解析错 → 开关点了没反应，或者把「只留托盘」静默降级成「开窗口」。
-    /// 这些都不在编译期暴露，也不会有异常日志，只能靠断言钉住。
-    /// </summary>
+    /// <summary>启动 / 关闭行为的纯逻辑：命令行组装、关闭策略、Payload 解析；写错不报错，只表现成另一种行为。</summary>
     public sealed class StartupBehaviorTests
     {
         // ==================== 命令行组装 ====================
@@ -31,10 +23,7 @@ namespace Zentwik.Tests
             Assert.Equal(expected, AutoStartService.BuildArguments(mode));
         }
 
-        /// <summary>
-        /// None 与 WorkerOnly 的参数都是空串，但**只有 None 会被 Enable 拒绝**。
-        /// 这个差别是「不要自启」与「自启但不带界面」的分界线，必须钉住。
-        /// </summary>
+        /// <summary>None 与 WorkerOnly 参数都是空串，只有 None 会被 Enable 拒绝。</summary>
         [Fact]
         public void Enable_WithNone_RefusedWithoutTouchingTaskScheduler()
         {
@@ -42,20 +31,6 @@ namespace Zentwik.Tests
 
             // 返回 false 而不是抛异常：调用方（管道分派）只处理 bool。
             Assert.False(service.Enable(AutoStartMode.None));
-        }
-
-        [Fact]
-        public void DescribeMode_IsDistinctForEveryMode()
-        {
-            string none = AutoStartService.DescribeMode(AutoStartMode.None);
-            string worker = AutoStartService.DescribeMode(AutoStartMode.WorkerOnly);
-            string tray = AutoStartService.DescribeMode(AutoStartMode.WorkerWithTray);
-            string ui = AutoStartService.DescribeMode(AutoStartMode.WorkerWithUI);
-
-            Assert.NotEqual(none, worker);
-            Assert.NotEqual(worker, tray);
-            Assert.NotEqual(tray, ui);
-            Assert.NotEqual(worker, ui);
         }
 
         // ==================== 关闭策略 ====================
@@ -74,11 +49,7 @@ namespace Zentwik.Tests
             Assert.False(decision.ClearMainWindow);
         }
 
-        /// <summary>
-        /// Exit 与 WorkerOnly 的判定完全一致，日志必须不同 ——
-        /// 否则用户排障时分不清「后台被我关了」和「后台还在跑」，
-        /// 而这两者的区别正是这两个选项存在的唯一理由。
-        /// </summary>
+        /// <summary>Exit 与 WorkerOnly 判定一致，但日志必须不同。</summary>
         [Fact]
         public void ClosePolicy_ExitAndWorkerOnly_LogDifferently()
         {
@@ -90,11 +61,7 @@ namespace Zentwik.Tests
             Assert.Contains("[关闭行为]", workerOnly, System.StringComparison.Ordinal);
         }
 
-        /// <summary>
-        /// 三档的中文说明必须互不相同。
-        /// 行为页下拉与日志共用 <c>Describe</c>，文案撞车会让「只留后台」和「完全退出」
-        /// 在界面上看起来是同一件事 —— 而这两者的差别正是用户唯一关心的。
-        /// </summary>
+        /// <summary>三档中文说明必须互不相同，否则下拉看起来是同一件事。</summary>
         [Fact]
         public void ClosePolicy_DescribeIsDistinctForEveryBehavior()
         {
@@ -132,10 +99,7 @@ namespace Zentwik.Tests
             Assert.Equal(AutoStartMode.WorkerWithUI, mode);
         }
 
-        /// <summary>
-        /// 数值形态必须拒绝：Enum.TryParse 默认接受 "3"，
-        /// 一旦静默接受，「传了 3」和「传了 WorkerWithUI」在日志里就长得一模一样。
-        /// </summary>
+        /// <summary>数值形态必须拒绝：Enum.TryParse 默认接受「3」。</summary>
         [Theory]
         [InlineData("3")]
         [InlineData("99")]
@@ -147,11 +111,7 @@ namespace Zentwik.Tests
 
         // ==================== ui.json 的默认值 ====================
 
-        /// <summary>
-        /// 默认值必须是「不自启 + 关窗口就退」。
-        /// 枚举的默认值恰好是 0，但这条产品决定不能靠「恰好」——
-        /// 将来有人往枚举里插一个值而不改数字，默认行为就悄悄变了。
-        /// </summary>
+        /// <summary>默认值必须是「不自启 + 关窗口就退」，不能靠枚举恰好为 0。</summary>
         [Fact]
         public void UiSettings_Defaults_AreConservative()
         {

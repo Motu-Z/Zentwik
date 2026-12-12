@@ -5,10 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Zentwik.UI.Services;
 
-/// <summary>
-/// 入口开关：桌面右键菜单、托盘方案切换。
-/// 纯界面行为，不进 ui-settings.json 的同步链路 —— 后台服务不需要知道这些。
-/// </summary>
+/// <summary>入口开关：桌面右键菜单、托盘方案切换。</summary>
 public static class UiEntrySettings
 {
     private static readonly string FilePath = Path.Combine(

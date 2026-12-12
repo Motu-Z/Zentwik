@@ -8,20 +8,7 @@ using Zentwik.Core.Serialization;
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// 管道客户端：UI 进程用它连上 Worker 并下发命令。
-    ///
-    /// 服务端在 Worker 进程内实现。两端共享的只有 <see cref="WorkerPipeContract"/> 与
-    /// 三个消息类型，任何一端都没有对方的实现引用 —— 这是两个独立 exe 之间唯一正确的耦合方式。
-    ///
-    /// 管道是字节流，没有请求 ID 可以配对响应。并发发送会让两个响应的字节交错，
-    /// 解析出的是两段各自都不合法的 JSON。因此用一个信号量把发送串行化：
-    /// 同一时刻只允许一个请求在飞。控制类命令的频率本就极低，串行没有性能问题。
-    ///
-    /// 连不上 / 超时 / 对端关闭 / 版本不符 / 超限 一律抛 <see cref="IpcTransportException"/>，
-    /// 绝不返回 null 让调用方去猜。任何一次传输失败之后本实例的连接都不可信，
-    /// 内部会立即丢弃流状态，调用方必须重新 <see cref="ConnectAsync"/>。
-    /// </summary>
+    /// <summary>管道客户端：UI 用它连 Worker 下发命令；两端只共享契约类型，不引用对方实现。</summary>
     public sealed class WorkerPipeClient : IAsyncDisposable
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
@@ -115,12 +102,7 @@ namespace Zentwik.Core.Ipc
             }
         }
 
-        /// <summary>
-        /// 发送一条请求并等待对应响应。
-        /// </summary>
-        /// <param name="request">请求体。<see cref="PipeRequest.Version"/> 会被原样发出。</param>
-        /// <param name="timeout">从写入到读完整条响应的总超时。</param>
-        /// <param name="cancellationToken">外部取消。</param>
+        /// <summary>发送一条请求并等待对应响应。</summary>
         public async Task<PipeResponse> SendAsync(PipeRequest request, TimeSpan timeout, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -231,26 +213,7 @@ namespace Zentwik.Core.Ipc
             _gate.Dispose();
         }
 
-        /// <summary>
-        /// 归还发送信号量 —— <b>所有</b>获取路径的唯一归还点。
-        ///
-        /// <see cref="DisposeAsync"/> 结束时会把信号量释放掉，而另一个调用方可能已通过
-        /// <c>_disposed</c> 检查、正停在 finally 里等待归还。裸 <c>Release()</c> 在已释放的
-        /// 信号量上抛 <see cref="ObjectDisposedException"/>，而且是从 finally 抛出 ——
-        /// 它会顶掉原始异常，让调用方拿到一个与被放弃对象无关的崩溃。
-        ///
-        /// <see cref="ConnectAsync"/>、<see cref="SendAsync"/>、<see cref="DisposeAsync"/>
-        /// 三个方法的 finally 全部走这里：超时、对端关闭、JSON 非法、外部取消、
-        /// 对象已释放，任意一条异常路径都不会漏掉归还，也就不会把后续请求永久卡在
-        /// <c>WaitAsync</c> 上（UI 侧表现为「Ping 一次超时之后再也不响应」）。
-        ///
-        /// 这条分支意味着「<see cref="DisposeAsync"/> 在本方法持有者仍在飞的时候就走完了」，
-        /// 属于生命周期顺序问题 —— 吞掉它就等于把这类 bug 永久藏起来。
-        /// 但本类不持有日志服务（Core 的 Ipc 层刻意不依赖 Services 层），
-        /// 因此只能落到 <see cref="System.Diagnostics.Debug"/>：Debug 构建可见、
-        /// Release 构建被 <c>[Conditional("DEBUG")]</c> 整体移除，不产生任何运行时开销。
-        /// 若将来需要生产可见性，应由宿主注入日志回调，而不是在这里 new 一个日志器。
-        /// </summary>
+        /// <summary>归还发送信号量 —— <b>所有</b>获取路径的唯一归还点。</summary>
         private void ReleaseGate()
         {
             try
@@ -265,10 +228,7 @@ namespace Zentwik.Core.Ipc
             }
         }
 
-        /// <summary>
-        /// 丢弃当前连接。写侧先尽量冲刷一次 —— 半条消息留在管道里会让对端的
-        /// 下一行解析永远错位，而那已经是另一个连接的事了，冲刷只是减少对端的噪音。
-        /// </summary>
+        /// <summary>丢弃当前连接。写侧先尽量冲刷一次 —— 半条消息留在管道里会让对端的 下一行解析永远错位，而那已经是另一个连接的事了，冲刷只是减少对端的噪音。</summary>
         private async ValueTask DisposeStreamAsync()
         {
             StreamReader? reader = _reader;

@@ -25,10 +25,7 @@ namespace Zentwik.Worker
         /// <summary>快照正文的字节预算。单条消息上限 512 KB，留一半给统计行与转义峰值。</summary>
         internal const int SnapshotLogBudgetBytes = 224 * 1024;
 
-        /// <summary>
-        /// 取最近 200 条日志（受 <see cref="SnapshotLogBudgetBytes"/> 约束），
-        /// 首行附本次运行的累计条数与最近一条异常。
-        /// </summary>
+        /// <summary>取最近 200 条日志（受 SnapshotLogBudgetBytes 约束）， 首行附本次运行的累计条数与最近一条异常。</summary>
         internal PipeResponse RunSnapshotLogs()
         {
             IReadOnlyList<LogEntry> entries = _log.Snapshot();
@@ -48,10 +45,7 @@ namespace Zentwik.Worker
             };
         }
 
-        /// <summary>
-        /// 从最新往回取，撞条数上限或字节预算就停：一场长消息风暴不该把整条响应顶过 MaxMessageBytes。
-        /// 返回起始下标。
-        /// </summary>
+        /// <summary>从最新往回取，撞条数上限或字节预算就停：一场长消息风暴不该把整条响应顶过 MaxMessageBytes。</summary>
         internal static int SelectSnapshotStart(IReadOnlyList<LogEntry> entries, int limit, int budgetBytes)
         {
             int start = entries.Count;

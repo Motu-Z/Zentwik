@@ -5,13 +5,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Tests.Fakes
 {
-    /// <summary>
-    /// 内存版 IMaskStore。
-    ///
-    /// 只实现 <c>FindById</c> 与 <c>Upsert</c> 的真实语义：分派层测 save-scheduling-rule 时，
-    /// 要验证的是「掩码 Id 能不能解析成掩码值」，不是 MaskStore 自己的落盘逻辑
-    /// （那部分由它自己的测试与 AotProbe 覆盖）。
-    /// </summary>
+    /// <summary>内存版 IMaskStore：只实现 FindById / Upsert，落盘逻辑由 MaskStore 自己的测试覆盖。</summary>
     public sealed class FakeMaskStore : IMaskStore
     {
         private readonly List<CustomMask> _masks = new();

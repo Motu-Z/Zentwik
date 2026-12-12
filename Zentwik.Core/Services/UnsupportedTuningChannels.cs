@@ -4,10 +4,7 @@ using System.Threading;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 平台不匹配时的 AMD 通道占位。状态如实报告「不适用」，
-    /// 写入返回明确原因，而不是让上层以为「驱动没装」。
-    /// </summary>
+    /// <summary>平台不匹配时的 AMD 通道占位。</summary>
     public sealed class UnsupportedAmdTuningChannel : IAmdTuningChannel
     {
         public UnsupportedAmdTuningChannel(string? reason = null)
@@ -69,10 +66,7 @@ namespace Zentwik.Core.Services
         }
     }
 
-    /// <summary>
-    /// AMD CCD 宽度提示。只在 SMU 已探测到值之后才给出 ——
-    /// 未探测时返回 false，调度按 L3 缓存域分组，不拿兜底值冒充事实。
-    /// </summary>
+    /// <summary>AMD CCD 宽度提示。只在 SMU 已探测到值之后才给出 —— 未探测时返回 false，调度按 L3 缓存域分组，不拿兜底值冒充事实。</summary>
     public sealed class AmdCoreGroupHintProvider : ICoreGroupHintProvider
     {
         private readonly SmuReader _smu;

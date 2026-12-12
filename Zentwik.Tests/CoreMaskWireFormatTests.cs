@@ -7,11 +7,7 @@ using Zentwik.Core.Serialization;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 128 位掩码在真实序列化上下文里的形状。
-    /// 走源生成的 AppJsonContext / IpcJsonContext，而不是默认 options ——
-    /// 线格式与落盘格式的兼容性只在这两个上下文里成立。
-    /// </summary>
+    /// <summary>128 位掩码在源生成上下文（AppJsonContext / IpcJsonContext）里的线格式与落盘格式。</summary>
     public sealed class CoreMaskWireFormatTests
     {
         [Fact]

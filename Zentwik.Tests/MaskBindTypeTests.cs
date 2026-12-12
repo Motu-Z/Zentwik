@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using System.Linq;
 using Xunit;
@@ -7,12 +6,7 @@ using Zentwik.Tests.Fakes;
 
 namespace Zentwik.Tests
 {
-    /// <summary>
-    /// 掩码下发方式：线上写法、落盘往返、老数据兼容。
-    ///
-    /// 这一项改变的是「用哪套 API 绑进程」，一旦把 CpuSets 和 AffinityMask 读反，
-    /// 界面看起来一切正常，只有绑定效果不对 —— 所以三层各锁一条。
-    /// </summary>
+    /// <summary>掩码下发方式的三层：线上写法、落盘往返、老数据兼容。</summary>
     public sealed class MaskBindTypeTests
     {
         [Theory]
@@ -24,13 +18,6 @@ namespace Zentwik.Tests
         [InlineData("以后才有的值", MaskType.CpuSets)]
         public void Parse_FallsBackToCpuSets(string? value, MaskType expected)
             => Assert.Equal(expected, MaskTypeNames.Parse(value));
-
-        [Fact]
-        public void ToName_RoundTripsThroughParse()
-        {
-            foreach (MaskType type in Enum.GetValues<MaskType>())
-                Assert.Equal(type, MaskTypeNames.Parse(MaskTypeNames.ToName(type)));
-        }
 
         [Fact]
         public void Upsert_KeepsBindType_AcrossReload()

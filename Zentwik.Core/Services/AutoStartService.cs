@@ -13,29 +13,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Core.Services
 {
-    /// <summary>
-    /// 开机静默自启：通过 Windows 计划任务实现「登录后延时 15 秒、最高权限、无窗口启动」。
-    ///
-    /// 为什么用 schtasks.exe 而不是 COM（TaskScheduler / ITaskService）：
-    ///   1. 零依赖：schtasks 是 Windows 内置命令行，不需要注册 COM 互操作程序集，
-    ///      也不受 .NET 与 Windows 版本兼容性影响。
-    ///   2. 需要的能力它都覆盖：登录触发器、延时、RunLevel=Highest。
-    ///   3. 便于排错：命令行输出可直接进日志，用户也能自己在任务计划程序里核对。
-    ///
-    /// 为什么用 /XML 而不是 /Create /SC ONLOGON /RL HIGHEST：
-    ///   · /XML 能把触发器、主体、设置一次写全，不受 schtasks 参数缺省值影响；
-    ///   · 路径带空格时 XML 的 &lt;Command&gt; 是独立元素，不用跟 /TR 的引号规则搏斗。
-    ///
-    ///   必须是 UserId + LogonType=InteractiveToken + RunLevel=HighestAvailable：
-    ///     · UserId 用当前用户的 SID —— 登录触发器和主体都指向同一个人，
-    ///       计划任务服务才能把「该用户登录」这个事件落到这个任务上；
-    ///     · InteractiveToken 表示直接用登录会话的令牌，不存密码、不需要 /RP；
-    ///     · HighestAvailable 让它以管理员令牌启动，且**不经过 UAC**。
-    ///
-    ///   绝对不要写成 &lt;GroupId&gt;S-1-5-32-544&lt;/GroupId&gt;（Administrators 组）+ 不指定
-    ///   UserId 的 LogonTrigger。组主体代表「一组人」，登录事件无法映射到具体主体，
-    ///   表现就是这个任务创建成功、状态正常、但每次开机都不触发，且没有任何报错。
-    /// </summary>
+    /// <summary>开机静默自启：通过 Windows 计划任务实现「登录后延时 15 秒、最高权限、无窗口启动」。</summary>
     public partial class AutoStartService
     {
         private readonly ILogService _log;
@@ -52,41 +30,13 @@ namespace Zentwik.Core.Services
         /// <summary>登录后延时秒数。</summary>
         private const int DelaySeconds = 15;
 
-        /// <summary>
-        /// 登录自启的启动参数：拉起 Worker 后由 Worker 再把 UI 叫起来。
-        ///
-        /// 双进程架构下任务只负责拉起 Worker（常驻 + 写 SMU），「要不要显示界面」是
-        /// Worker 启动后按配置决定的事，不再是启动参数能表达的语义。旧常量
-        /// <c>SilentArgument = "-silent"</c> 在 Worker 侧没有任何解析点（`Program.Main`
-        /// 只把 args 交给 `Host.CreateApplicationBuilder`），属于死代码。
-        /// 批次五实测 `Zentwik.Worker.exe -silent` **不会崩**（进程存活、管道 ping 通、
-        /// `startup_crash.log` 无新增），所以删除理由是「语义无效」而不是「会崩」。
-        ///
-        /// 这里是**命令行开关**，不是管道命令。管道命令 `WorkerPipeContract.CommandOpenUi`
-        /// 的值是 `"open-ui"`（无横线），两者不可混用：一个是进程启动参数，一个是协议字段。
-        /// </summary>
+        /// <summary>登录自启的启动参数：拉起 Worker 后由 Worker 再把 UI 叫起来。双进程架构下任务只负责拉起 Worker（常驻 + 写 SMU），「要不要显示界面」是 Worker 启动后按配置决定的事，不再是启动参数能表达的语义。</summary>
         public const string OpenUiArgument = "--open-ui";
 
-        /// <summary>
-        /// 登录自启的启动参数：只拉起 UI 的托盘，不开主窗口。
-        ///
-        /// 与 <see cref="OpenUiArgument"/> 同理：这是**进程启动参数**，决定 UI 进程
-        /// 一起来是建窗口还是只建托盘。托盘图标由 UI 进程持有（事实卡 §7.2：
-        /// Worker 不持有任何托盘），所以 Worker 只能把「别开窗口」这件事作为参数传下去。
-        ///
-        /// 两者同时出现时以 <see cref="OpenUiArgument"/> 为准（见 Worker 的参数解析），
-        /// 因为「打开窗口」是更明确、用户感知更强的意图。
-        /// </summary>
+        /// <summary>登录自启的启动参数：只拉起 UI 的托盘，不开主窗口。</summary>
         public const string TrayArgument = "--tray";
 
-        /// <summary>
-        /// 把形态翻译成 Worker 的命令行参数。纯函数，便于单元测试逐个钉住四种形态。
-        ///
-        /// None 根本不该创建计划任务（<see cref="Enable(AutoStartMode)"/> 会直接拒绝）；
-        /// WorkerOnly 则**要**创建任务，只是不带任何参数 —— 计划任务只拉 Worker，
-        /// Worker 起来后因为没收到开关而不去拉 UI。两者在命令行层面无法区分，
-        /// 区分点在调用方：一个不该走到这里，一个走到这里是正确结果。
-        /// </summary>
+        /// <summary>把形态翻译成 Worker 的命令行参数。</summary>
         public static string BuildArguments(AutoStartMode mode) => mode switch
         {
             AutoStartMode.WorkerWithTray => TrayArgument,
@@ -105,15 +55,7 @@ namespace Zentwik.Core.Services
         };
 
 
-        /// <summary>
-        /// 读取 schtasks 输出用的编码。
-        ///
-        /// schtasks 是控制台程序，往管道写的是**系统 OEM 代码页**（中文系统 936），
-        /// 用 UTF-8 去读会得到一屏乱码，后面按「状态 / 上次结果」这些标签做的匹配全部落空，
-        /// 诊断日志等于白写。这里按 GetOEMCP 取真实代码页。
-        /// 注意：.NET Core 起 GBK 等传统代码页必须显式注册 CodePagesEncodingProvider，
-        /// 该类库随 Microsoft.NETCore.App 一起发布，不需要额外引用包。
-        /// </summary>
+        /// <summary>读取 schtasks 输出用的编码。注意：.NET Core 起 GBK 等传统代码页必须显式注册 CodePagesEncodingProvider， 该类库随 Microsoft.NETCore.App 一起发布，不需要额外引用包。</summary>
         private static readonly Encoding ConsoleEncoding = ResolveConsoleEncoding();
 
         private static Encoding ResolveConsoleEncoding()
@@ -152,23 +94,10 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 创建（或覆盖）计划任务。默认形态是「拉起 Worker 后打开主界面」，
-        /// 与旧版 <c>bool AutoStart = true</c> 的行为一致，保留这个无参重载是为了
-        /// 让「只是想开机看到界面」的调用方不必写枚举。
-        /// </summary>
-        /// <returns>true = 创建成功且已回查确认存在。</returns>
+        /// <summary>创建（或覆盖）计划任务。</summary>
         public bool Enable() => Enable(AutoStartMode.WorkerWithUI);
 
-        /// <summary>
-        /// 按给定形态创建（或覆盖）计划任务。
-        /// </summary>
-        /// <param name="mode">
-        /// 自启形态。<see cref="AutoStartMode.None"/> 会被拒绝 —— 那等于「不要自启」，
-        /// 正确动作是 <see cref="Disable"/>，在这里静默当成功会让「关掉自启」变成
-        /// 「任务还在但没人知道它带什么参数」。
-        /// </param>
-        /// <returns>true = 创建成功且已回查确认存在。</returns>
+        /// <summary>按给定形态创建（或覆盖）计划任务；None 在这里被拒绝，关自启走注销。</summary>
         public bool Enable(AutoStartMode mode)
         {
             if (mode == AutoStartMode.None)
@@ -248,18 +177,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 计划任务里的可执行路径与当前进程不一致时就地改写。
-        /// </summary>
-        /// <remarks>
-        /// 计划任务保存的是绝对路径。应用换了安装目录（例如从构建输出目录搬到正式部署目录）后，
-        /// 任务仍然指着旧位置 —— 开机拉起的是旧构建里的 Worker，再由那个 Worker 拉起旧界面。
-        /// 用户看到的现象是「开机自启开的是老 UI」，而设置页里的开关还是「已开启」。
-        ///
-        /// 每次都重写会让任务的「上次运行结果」等状态被清掉，也白白多一次提权写操作。
-        /// 形态（参数）沿用任务里原有的，不擅自替用户改「要不要开界面」。
-        /// </remarks>
-        /// <returns>true = 已改写成功。</returns>
+        /// <summary>计划任务里的可执行路径与当前进程不一致时就地改写。形态（参数）沿用任务里原有的，不擅自替用户改「要不要开界面」。</summary>
         public bool RepairRegisteredPath()
         {
             try
@@ -319,14 +237,7 @@ namespace Zentwik.Core.Services
             return AutoStartMode.WorkerOnly;
         }
 
-        /// <summary>
-        /// 取 XML 里某个叶子标签的文本。
-        /// </summary>
-        /// <remarks>
-        /// 不用 XDocument.Parse：schtasks 输出带 <c>&lt;?xml encoding="UTF-16"?&gt;</c> 声明，
-        /// 从字符串解析会撞「没有 BOM 无法切到 Unicode」。这里只关心一两个标签，
-        /// 用正则取更稳，也不受命名空间前缀影响。
-        /// </remarks>
+        /// <summary>取 XML 里某个叶子标签的文本。</summary>
         private static string? ReadXmlText(string xml, string tag)
         {
             Match match = Regex.Match(xml, $"<{tag}>(.*?)</{tag}>", RegexOptions.Singleline);
@@ -366,13 +277,7 @@ namespace Zentwik.Core.Services
         private static string DescribeLaunch(string arguments) =>
             string.IsNullOrEmpty(arguments) ? "(无参数)" : arguments;
 
-        /// <summary>
-        /// 构造任务定义 XML。
-        /// </summary>
-        /// <param name="exePath">Worker 可执行文件完整路径（`Environment.ProcessPath` 的解析结果）。</param>
-        /// <param name="arguments">启动参数（<see cref="BuildArguments"/> 的结果，可能为空串）。</param>
-        /// <param name="userId">当前用户 SID 或 DOMAIN\User；触发器和主体必须用同一份。</param>
-        /// <param name="mode">自启形态，只用于生成任务描述。</param>
+        /// <summary>构造任务定义 XML。触发器和主体必须用同一份。</summary>
         private string BuildTaskXml(string exePath, string arguments, string userId, AutoStartMode mode)
         {
             XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
@@ -433,14 +338,7 @@ namespace Zentwik.Core.Services
             return doc.Declaration + Environment.NewLine + doc.ToString();
         }
 
-        /// <summary>
-        /// 把计划任务的状态压成一行：模式、运行账户、上次运行时间与结果。
-        /// 排查「开机没起来」就看它 —— 上次运行时间没动是没触发，动了但结果非 0 是起来后退出。
-        /// </summary>
-        /// <remarks>
-        /// 不取「下次运行时间」：任务只有登录触发，系统给的永远是 N/A。
-        /// 标签要按本地化写法匹配，中文版 schtasks 用的是「模式」「作为用户运行」。
-        /// </remarks>
+        /// <summary>把计划任务的状态压成一行：模式、运行账户、上次运行时间与结果。不取「下次运行时间」：任务只有登录触发，系统给的永远是 N/A。</summary>
         private void LogTaskState()
         {
             try
@@ -535,15 +433,7 @@ namespace Zentwik.Core.Services
             }
         }
 
-        /// <summary>
-        /// 定位当前可执行文件（含自包含发布与单文件两种情况）。
-        /// </summary>
-        /// <remarks>
-        /// 不能只认 <see cref="Environment.ProcessPath"/> 加 <c>File.Exists</c>：
-        /// 提权进程可能因映射盘、目录被移动等原因看不到自己的文件，判定失败会让
-        /// 「开始自启」永远失败，而错误只说「定位不到」。这里按三层兜底，
-        /// 最后仍以进程自报的路径登记（存在与否交给 schtasks 判）。
-        /// </remarks>
+        /// <summary>定位当前可执行文件（自包含与单文件形态不同），不能只认 BaseDirectory + File.Exists。</summary>
         private string? ResolveExecutablePath()
         {
             string? processPath = Environment.ProcessPath;

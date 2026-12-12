@@ -136,10 +136,7 @@ public sealed class PlanScope : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 方案里的值与系统当前值对不上，但用户没动过界面（系统侧被改：电源模式滑块、厂商软件、系统更新）。
-    /// 跟「未保存」要分开说：一个该去保存，一个该选是信方案还是信系统。
-    /// </summary>
+    /// <summary>方案里的值与系统当前值对不上，但用户没动过界面（系统侧被改：电源模式滑块、厂商软件、系统更新）。</summary>
     public bool DiffersFromSystem
     {
         get => _differsFromSystem;
@@ -157,10 +154,7 @@ public sealed class PlanScope : ViewModelBase
 
     private bool _differsFromSystem;
 
-    /// <summary>
-    /// 方案绑的 Windows 计划不是当前活动的那份：这份方案根本没在跑。
-    /// 跟「值差了几项」不是一回事 —— 先说「没生效」，值对不对才谈得上。
-    /// </summary>
+    /// <summary>方案绑的 Windows 计划不是当前活动的那份：这份方案根本没在跑。</summary>
     public bool NotApplied
     {
         get => _notApplied;
@@ -255,10 +249,7 @@ public sealed class PlanScope : ViewModelBase
         SetNotApplied(false);
     }
 
-    /// <summary>
-    /// 顶栏按钮文案：有方案才谈得上「保存」，没有方案时点下去必然先新建。
-    /// 按钮自己把这件事写明，比事后再弹一层解释干净。
-    /// </summary>
+    /// <summary>顶栏按钮文案：有方案才谈得上「保存」，没有方案时点下去必然先新建。</summary>
     public string ApplyButtonText => Current is null ? "新建并应用" : "保存并应用";
 
     /// <summary>面板底部按钮文案：改过就存，没改就应用；都带上方案名。</summary>
@@ -934,12 +925,7 @@ public sealed class PlanScope : ViewModelBase
 
     // 应用 / 保存
 
-    /// <summary>
-    /// 后台自己换了生效方案（场景规则命中）：列表对齐，顶栏跟过去。
-    ///
-    /// 场景切换不经过界面，没有这条路径时顶栏会一直停在旧方案上 ——
-    /// 系统里已经换成别的了，界面还标着「生效中」。
-    /// </summary>
+    /// <summary>后台自己换了生效方案（场景规则命中）：列表对齐，顶栏跟过去。</summary>
     public async Task AdoptActiveAsync(string? activeId)
     {
         if (PlanHub.SuppressWorkerInit)

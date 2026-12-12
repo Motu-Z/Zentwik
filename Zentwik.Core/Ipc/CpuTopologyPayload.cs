@@ -3,12 +3,7 @@ using Zentwik.Core.Helpers;
 
 namespace Zentwik.Core.Ipc
 {
-    /// <summary>
-    /// <c>query-cpu-topology</c> 的返回体：掩码网格需要的核关系。
-    ///
-    /// <c>cores</c> / <c>coresPerCcd</c> / <c>threadsPerCore</c> 是旧版字段，
-    /// 界面按公式推格子；混合架构推不出 P / E 边界，改由 <c>coreMasks</c> 直给。
-    /// </summary>
+    /// <summary><c>query-cpu-topology</c> 的返回体：掩码网格需要的核关系。</summary>
     public sealed class CpuTopologyPayload
     {
         /// <summary>物理核数。</summary>
@@ -27,10 +22,7 @@ namespace Zentwik.Core.Ipc
         [JsonPropertyName("vendor")]
         public string Vendor { get; set; } = "unknown";
 
-        /// <summary>
-        /// 每个物理核的线程掩码，位 i = 逻辑处理器 i。顺序即核序号。
-        /// 空数组表示探测不到，界面退回公式推导。
-        /// </summary>
+        /// <summary>每个物理核的线程掩码，位 i = 逻辑处理器 i。</summary>
         [JsonPropertyName("coreMasks")]
         public CoreMask[] CoreMasks { get; set; } = System.Array.Empty<CoreMask>();
 

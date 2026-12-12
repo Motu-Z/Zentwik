@@ -1,6 +1,6 @@
 # Zentwik
 
-轻量、离线的 Windows 本地调优工具：AMD Ryzen 逐核 Curve Optimizer 与 FMax、Intel 电压与倍频、两平台功耗上限，将进程调度至指定核心，修改电源计划与相关策略；监听进程启停与电源通断，自动切换至指定方案。
+轻量、离线的 Windows 本地调优工具：处理器调校、进程调度、电源方案与场景自动切换。
 
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D4)
 ![.NET](https://img.shields.io/badge/.NET-10-512BD4)

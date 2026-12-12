@@ -5,10 +5,7 @@ using System.Linq;
 
 namespace Zentwik.UI.ViewModels;
 
-/// <summary>
-/// 调校页的一组可编辑值。基线 = 上一次「已生效」的值，「取消」就是退回它。
-/// CO / FMax / 功耗墙各一组，判脏与回滚都走同一套，不再各写一份。
-/// </summary>
+/// <summary>调校页的一组可编辑值。</summary>
 internal interface ITuningEditGroup
 {
     /// <summary>当前值是否已偏离基线。</summary>

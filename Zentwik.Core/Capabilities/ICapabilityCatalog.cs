@@ -2,12 +2,7 @@ using System.Collections.Generic;
 
 namespace Zentwik.Core.Capabilities
 {
-    /// <summary>
-    /// 能力目录：模块注册进来，能力由模块的贡献与状态派生。
-    ///
-    /// 查询接口只有两个：单项目标状态与整份快照。界面与 IPC 都走这里，
-    /// 不直接读某个厂商服务的字段。
-    /// </summary>
+    /// <summary>能力目录：模块注册进来，能力由模块的贡献与状态派生。查询接口只有两个：单项目标状态与整份快照。</summary>
     public interface ICapabilityCatalog
     {
         /// <summary>已注册模块的当前描述（含状态）。</summary>
