@@ -250,7 +250,6 @@ public partial class TuningViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanOperate))]
     [NotifyPropertyChangedFor(nameof(CanSave))]
     [NotifyPropertyChangedFor(nameof(CanApplyIntel))]
-    [NotifyCanExecuteChangedFor(nameof(RestorePowerSystemCommand))]
     private bool _isBusy;
 
     [ObservableProperty]
@@ -624,7 +623,7 @@ public partial class TuningViewModel : ObservableObject
             ApplySnapshot(snapshot.Value);
 
             // 功耗墙不进方案，跟 CO / FMax 分开读：它反映的是硬件此刻的状态。
-            await LoadPowerLimitsAsync(newOrigin: true).ConfigureAwait(true);
+            await LoadPowerLimitsAsync().ConfigureAwait(true);
 
             // 主动回读要显示硬件真值；初始化 / 切方案才叠上当前方案的编辑值。
             if (reloadPlan)

@@ -699,22 +699,13 @@
                                                Style="{StaticResource SectionTitleStyle}" />
                                 </Border>
 
-                                <TextBlock Text="勾选「跟随系统」的项不写入、也不进方案；未勾选的改动才下发"
+                                <TextBlock Text="四项各自独立：勾「跟随系统」的那项不写入，重启后回到系统值；不勾的才下发你填的数"
                                            Style="{StaticResource HintStyle}"
                                            Margin="0,14,0,0" />
 
                                 <ItemsControl ItemsSource="{Binding PowerLimitFields}"
                                               Margin="0,14,0,0"
                                               ItemTemplate="{StaticResource PowerFieldTemplate}" />
-
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,10">
-                                    <Button Style="{StaticResource ActionButtonStyle}"
-                                            automation:AutomationProperties.Name="恢复系统值"
-                                            ToolTip="把接管前读到的值写回去，并清掉方案里的功耗墙"
-                                            Command="{Binding RestorePowerSystemCommand}">
-                                        <TextBlock Text="恢复系统值" />
-                                    </Button>
-                                </StackPanel>
 
                                 <TextBlock Text="{Binding PowerLimitStatus}"
                                            Style="{StaticResource HintStyle}"
