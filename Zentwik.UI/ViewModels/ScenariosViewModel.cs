@@ -86,7 +86,7 @@ public sealed class ScenariosViewModel : ViewModelBase
 
                 if (!outcome.Success || outcome.Value is null)
                 {
-                    Toast(outcome.Message);
+                    ToastFailure(outcome.Message);
                     SetAutoSwitchSilently(!value);
                     return;
                 }
@@ -349,7 +349,7 @@ public sealed class ScenariosViewModel : ViewModelBase
         if (state is { Success: true, Value: not null })
             SetAutoSwitchSilently(state.Value.Enabled);
         else
-            Toast(state.Message);
+            ToastFailure(state.Message);
 
         await RefreshActionOptionsAsync().ConfigureAwait(true);
 
@@ -359,7 +359,7 @@ public sealed class ScenariosViewModel : ViewModelBase
         if (rules is { Success: true, Value: not null })
             ApplyRules(rules.Value);
         else
-            Toast(rules.Message);
+            ToastFailure(rules.Message);
     }
 
     /// <summary>重拉三个动作候选</summary>
@@ -712,7 +712,7 @@ public sealed class ScenariosViewModel : ViewModelBase
                     : "进程名应形如 cs2.exe";
 
                 SetProcessNameError(reason);
-                Toast(reason);
+                ToastFailure(reason);
                 return;
             }
         }
@@ -726,14 +726,14 @@ public sealed class ScenariosViewModel : ViewModelBase
 
         if (stale is not null)
         {
-            Toast($"{stale}已删除，请重新选择");
+            ToastFailure($"{stale}已删除，请重新选择");
             return;
         }
 
         // 三个动作全空的规则命中后什么也不会发生，后台同样会拒。
         if (EditorProfileId.Length == 0 && EditorScheduleId.Length == 0 && EditorPowerSchemeId.Length == 0)
         {
-            Toast("至少选择一个执行动作");
+            ToastFailure("至少选择一个执行动作");
             return;
         }
 
@@ -763,7 +763,7 @@ public sealed class ScenariosViewModel : ViewModelBase
 
             if (!saved.Success)
             {
-                Toast(saved.Message);
+                ToastFailure(saved.Message);
                 return;
             }
 
@@ -828,7 +828,7 @@ public sealed class ScenariosViewModel : ViewModelBase
             // 后台那条还在，插回原位，别让界面长期少一条规则。
             Rules.Insert(Math.Clamp(index, 0, Rules.Count), item);
             OnPropertyChanged(nameof(HasRules));
-            Toast(removed.Message);
+            ToastFailure(removed.Message);
         });
     }
 
@@ -850,7 +850,7 @@ public sealed class ScenariosViewModel : ViewModelBase
                 return;
 
             item.Enabled = !item.Enabled;
-            Toast(saved.Message);
+            ToastFailure(saved.Message);
         });
     }
 
@@ -891,7 +891,7 @@ public sealed class ScenariosViewModel : ViewModelBase
                 if (saved.Success)
                     continue;
 
-                Toast(saved.Message);
+                ToastFailure(saved.Message);
                 break;
             }
 
@@ -904,10 +904,11 @@ public sealed class ScenariosViewModel : ViewModelBase
         });
     }
 
-    private static void Toast(string message)
+    /// <summary>场景页的提示只在失败与校验不通过时出现，一律走错误通道。</summary>
+    private static void ToastFailure(string message)
     {
         if (!string.IsNullOrWhiteSpace(message))
-            ToastService.Instance.Show(message);
+            ToastService.Instance.ShowFailure(message);
     }
 
     private static void Fire(Func<Task> action) => AsyncRunner.Fire(action);

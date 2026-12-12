@@ -321,7 +321,7 @@ public class ProcessViewModel : ViewModelBase
 
                 if (!outcome.Success)
                 {
-                    ToastService.Instance.ShowError(outcome.Message);
+                    ToastService.Instance.ShowFailure(outcome.Message);
                 }
 
                 await RefreshAsync().ConfigureAwait(true);
@@ -461,7 +461,7 @@ public class ProcessViewModel : ViewModelBase
 
                         if (!cleared.Success)
                         {
-                            ToastService.Instance.ShowError(cleared.Message);
+                            ToastService.Instance.ShowFailure(cleared.Message);
                         }
                     });
                 },
@@ -590,7 +590,7 @@ public class ProcessViewModel : ViewModelBase
         {
             if (!quiet)
             {
-                ToastService.Instance.ShowError(
+                ToastService.Instance.ShowFailure(
                     processes.Message.Length > 0 ? processes.Message : "无法获取进程列表");
             }
 
@@ -681,7 +681,7 @@ public class ProcessViewModel : ViewModelBase
 
         if (!outcome.Success)
         {
-            ToastService.Instance.ShowError(
+            ToastService.Instance.ShowFailure(
                 outcome.Message.Length > 0 ? outcome.Message : "写入电源策略失败");
             return;
         }
@@ -705,7 +705,7 @@ public class ProcessViewModel : ViewModelBase
         {
             if (!quiet)
             {
-                ToastService.Instance.ShowError(
+                ToastService.Instance.ShowFailure(
                     processes.Message.Length > 0 ? processes.Message : "无法获取进程列表");
             }
 
@@ -1466,7 +1466,7 @@ public class ProcessViewModel : ViewModelBase
         {
             // 后台没落下：把界面拉回它的真实状态，别让用户以为已经生效。
             SyncFromRules();
-            ToastService.Instance.ShowError(failures[0]);
+            ToastService.Instance.ShowFailure(failures[0]);
         }
     }
 
@@ -1611,7 +1611,7 @@ public class ProcessViewModel : ViewModelBase
 
         if (!rules.Success || rules.Value is null)
         {
-            ToastService.Instance.ShowError(rules.Message.Length > 0 ? rules.Message : "无法获取调度规则");
+            ToastService.Instance.ShowFailure(rules.Message.Length > 0 ? rules.Message : "无法获取调度规则");
             return;
         }
 

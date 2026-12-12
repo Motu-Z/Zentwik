@@ -325,7 +325,7 @@ public partial class MainWindow : Window
             _restoringNavigation = false;
         }
 
-        ViewModels.ToastService.Instance.Show("调校页有未保存的改动，请先应用或放弃");
+        ViewModels.ToastService.Instance.ShowFailure("调校页有未保存的改动，请先应用或放弃");
         return false;
     }
 

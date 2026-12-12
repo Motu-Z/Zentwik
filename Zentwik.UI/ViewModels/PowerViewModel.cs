@@ -292,7 +292,7 @@ public partial class PowerViewModel : ObservableObject
 
         if (!policy.Success && notifyOnFailure)
         {
-            ToastService.Instance.ShowError(policy.Message);
+            ToastService.Instance.ShowFailure(policy.Message);
         }
     }
 
@@ -306,7 +306,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"读取电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"读取电源方案失败：{ex.Message}");
         }
         finally
         {
@@ -794,7 +794,7 @@ public partial class PowerViewModel : ObservableObject
         catch (Exception ex)
         {
             MarkWorkerUnreachable();
-            ToastService.Instance.ShowError($"读取电源策略失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"读取电源策略失败：{ex.Message}");
         }
         finally
         {
@@ -872,7 +872,7 @@ public partial class PowerViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable();
-                ToastService.Instance.ShowError("后台服务未连接，电源策略未写入");
+                ToastService.Instance.ShowFailure("后台服务未连接，电源策略未写入");
                 return;
             }
 
@@ -886,13 +886,13 @@ public partial class PowerViewModel : ObservableObject
             if (!outcome.Success)
             {
                 // 原因里带着哪几项没写成（含 Win32 错误码），原样给用户看。
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
             }
             else if (outcome.Value is null)
             {
                 // 清脏依赖 ApplySnapshot。成功却没带回快照时保留脏标记，
                 // 否则用户看到「点了没反应」，会反复点、反复下发同一份 patch。
-                ToastService.Instance.ShowError("已写入，但未能回读电源策略。请点「回读」确认");
+                ToastService.Instance.ShowFailure("已写入，但未能回读电源策略。请点「回读」确认");
             }
             else
             {
@@ -901,7 +901,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"写入电源策略失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"写入电源策略失败：{ex.Message}");
         }
         finally
         {
@@ -972,7 +972,7 @@ public partial class PowerViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable();
-                ToastService.Instance.ShowError("后台服务未连接，电源默认值未恢复");
+                ToastService.Instance.ShowFailure("后台服务未连接，电源默认值未恢复");
                 return;
             }
 
@@ -983,13 +983,13 @@ public partial class PowerViewModel : ObservableObject
             }
 
             if (!outcome.Success)
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
             else
                 ToastService.Instance.Show(outcome.Message);
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"恢复默认值失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"恢复默认值失败：{ex.Message}");
         }
         finally
         {
@@ -1044,13 +1044,13 @@ public partial class PowerViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable();
-                ToastService.Instance.ShowError("后台服务未连接，无法新建电源方案");
+                ToastService.Instance.ShowFailure("后台服务未连接，无法新建电源方案");
                 return;
             }
 
             if (!outcome.Success || outcome.Value is null)
             {
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
                 return;
             }
 
@@ -1063,7 +1063,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"新建电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"新建电源方案失败：{ex.Message}");
         }
         finally
         {
@@ -1099,7 +1099,7 @@ public partial class PowerViewModel : ObservableObject
 
             if (!saved.Success || string.IsNullOrEmpty(saved.Value))
             {
-                ToastService.Instance.ShowError(
+                ToastService.Instance.ShowFailure(
                     string.IsNullOrEmpty(saved.Message) ? "新建电源方案失败" : saved.Message);
                 return null;
             }
@@ -1114,7 +1114,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"新建电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"新建电源方案失败：{ex.Message}");
             return null;
         }
         finally
@@ -1236,7 +1236,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"保存到方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"保存到方案失败：{ex.Message}");
         }
         finally
         {
@@ -1321,13 +1321,13 @@ public partial class PowerViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable();
-                ToastService.Instance.ShowError("后台服务未连接，无法重命名电源方案");
+                ToastService.Instance.ShowFailure("后台服务未连接，无法重命名电源方案");
                 return;
             }
 
             if (!outcome.Success || outcome.Value is null)
             {
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
                 return;
             }
 
@@ -1336,7 +1336,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"重命名电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"重命名电源方案失败：{ex.Message}");
         }
         finally
         {
@@ -1385,13 +1385,13 @@ public partial class PowerViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable();
-                ToastService.Instance.ShowError("后台服务未连接，无法删除电源方案");
+                ToastService.Instance.ShowFailure("后台服务未连接，无法删除电源方案");
                 return;
             }
 
             if (!outcome.Success || outcome.Value is null)
             {
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
                 return;
             }
 
@@ -1404,7 +1404,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"删除电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"删除电源方案失败：{ex.Message}");
         }
         finally
         {
@@ -1426,7 +1426,7 @@ public partial class PowerViewModel : ObservableObject
 
             if (!outcome.Success)
             {
-                ToastService.Instance.ShowError(
+                ToastService.Instance.ShowFailure(
                     outcome.TransportFailed ? "后台服务未连接，无法切换电源方案" : outcome.Message);
                 return;
             }
@@ -1450,7 +1450,7 @@ public partial class PowerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"切换电源方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"切换电源方案失败：{ex.Message}");
         }
         finally
         {

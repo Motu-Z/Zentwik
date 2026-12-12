@@ -411,19 +411,11 @@ namespace Zentwik.Worker
                 return Fail(result.Fatal);
 
             // 只有「没落地」才算失败；固件折算过的项值确实变了，不能报成功也不能报失败。
-            List<string> rejected = new();
-            bool diverged = false;
+            string rejected = PowerLimits.DescribeRejected(result.Items);
+            bool diverged = result.Items.Exists(i => i.State == PowerLimitState.Diverged);
 
-            foreach (PowerLimitItem item in result.Items)
-            {
-                if (item.State == PowerLimitState.Rejected)
-                    rejected.Add(item.Detail ?? item.Item);
-                else if (item.State == PowerLimitState.Diverged)
-                    diverged = true;
-            }
-
-            string message = rejected.Count > 0
-                ? string.Join("，", rejected)
+            string message = rejected.Length > 0
+                ? rejected
                 : diverged
                     ? "已写入，固件按自身比例折算，以回读值为准"
                     : $"已写入 {result.Items.Count} 项功耗上限";
@@ -431,7 +423,7 @@ namespace Zentwik.Worker
             return new PipeResponse
             {
                 Version = WorkerPipeContract.ProtocolVersion,
-                Success = rejected.Count == 0,
+                Success = rejected.Length == 0,
                 Message = message,
                 Payload = JsonSerializer.Serialize(result, IpcJsonContext.Default.PowerLimitResult)
             };

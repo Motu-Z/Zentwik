@@ -275,15 +275,12 @@ namespace Zentwik.Core.Services
                     else
                     {
                         // 只有「没落地」算失败：固件折算过的项值确实变了，不能报失败。
-                        List<string> rejected = limits.Items
-                            .Where(i => i.State == PowerLimitState.Rejected)
-                            .Select(i => i.Detail ?? i.Item)
-                            .ToList();
+                        string rejected = PowerLimits.DescribeRejected(limits.Items);
 
-                        if (rejected.Count > 0)
+                        if (rejected.Length > 0)
                         {
-                            outcome.Errors.Add($"功耗墙：{string.Join("，", rejected)}");
-                            _log.Error($"启动应用调校：功耗墙未完全落地（{string.Join("，", rejected)}）");
+                            outcome.Errors.Add($"功耗墙：{rejected}");
+                            _log.Error($"启动应用调校：功耗墙未完全落地（{rejected}）");
                         }
                         else
                         {

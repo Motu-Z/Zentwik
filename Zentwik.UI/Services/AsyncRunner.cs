@@ -1,18 +1,15 @@
 namespace Zentwik.UI.Services;
 
-/// <summary>异步命令的唯一收口</summary>
+/// <summary>异步命令的唯一收口：异常一律按失败上报</summary>
 public static class AsyncRunner
 {
-    /// <summary>发起一个异步动作，不等待结果；失败转一条 Toast。</summary>
-    public static void Fire(Func<Task> action) => _ = Run(action, ViewModels.ToastService.Instance.Show);
+    /// <summary>发起一个异步动作，不等待结果。</summary>
+    public static void Fire(Func<Task> action) => _ = Run(action);
 
-    /// <summary>发起一个异步动作，不等待结果；失败走系统通知，受「运行异常时通知」开关约束</summary>
-    public static void FireError(Func<Task> action) => _ = Run(action, ViewModels.ToastService.Instance.ShowError);
+    /// <summary>执行异步动作。</summary>
+    public static Task Run(Func<Task> action) => Run(action, ViewModels.ToastService.Instance.ShowFailure);
 
-    /// <summary>执行异步动作，失败转一条 Toast。</summary>
-    public static Task Run(Func<Task> action) => Run(action, ViewModels.ToastService.Instance.Show);
-
-    private static async Task Run(Func<Task> action, Action<string> report)
+    private static async Task Run(Func<Task> action, Action<string, string> report)
     {
         try
         {
@@ -20,7 +17,7 @@ public static class AsyncRunner
         }
         catch (Exception ex)
         {
-            report(ex.Message);
+            report(ex.Message, "命令执行失败");
         }
     }
 }

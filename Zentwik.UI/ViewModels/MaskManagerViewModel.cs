@@ -771,7 +771,7 @@ public sealed class MaskManagerViewModel : ViewModelBase
     private static void ToastError(string message)
     {
         if (!string.IsNullOrWhiteSpace(message))
-            ToastService.Instance.ShowError(message);
+            ToastService.Instance.ShowFailure(message);
     }
 
     private static void Fire(Func<Task> action) => AsyncRunner.Fire(action);

@@ -75,6 +75,14 @@ namespace Zentwik.Core.Services
         [JsonPropertyName("slowWatts")]
         public int? SlowWatts { get; set; }
 
+        /// <summary>TDC VDD 当前生效上限；固件不提供回读的表版本为 null。</summary>
+        [JsonPropertyName("tdcAmps")]
+        public int? TdcAmps { get; set; }
+
+        /// <summary>EDC VDD 当前生效上限；只有验证过的表版本才会回。</summary>
+        [JsonPropertyName("edcAmps")]
+        public int? EdcAmps { get; set; }
+
         /// <summary>出厂熔断值，作滑块上限。</summary>
         [JsonPropertyName("fusedFastWatts")]
         public int? FusedFastWatts { get; set; }
@@ -118,6 +126,19 @@ namespace Zentwik.Core.Services
 
         public static int ToWire(int value) => value * WireScale;
 
+        /// <summary>fast / slow / tdc / edc 的界面用语；日志与提示共用同一套，不各写一份。</summary>
+        public static string LabelOf(string item) => item switch
+        {
+            "fast" => "短时功耗",
+            "slow" => "长时功耗",
+            "tdc" => "持续电流",
+            "edc" => "峰值电流",
+            _ => item
+        };
+
+        /// <summary>回读值的单位跟着项走，功率 W、电流 A。</summary>
+        public static string UnitOf(string item) => item is "tdc" or "edc" ? "A" : "W";
+
         public static string? Validate(PowerLimitRequest request)
         {
             if (request.IsEmpty)
@@ -139,6 +160,32 @@ namespace Zentwik.Core.Services
                 return $"长时上限 {s} W 高于短时上限 {f} W";
 
             return null;
+        }
+
+        /// <summary>没落地的项按原因归并：同一句原因只报一次，前面列出撞上它的项。</summary>
+        public static string DescribeRejected(IEnumerable<PowerLimitItem> items)
+        {
+            Dictionary<string, List<string>> byReason = new();
+
+            foreach (PowerLimitItem item in items)
+            {
+                if (item.State != PowerLimitState.Rejected)
+                    continue;
+
+                string reason = string.IsNullOrWhiteSpace(item.Detail) ? "写入被拒" : item.Detail!;
+
+                if (!byReason.TryGetValue(reason, out List<string>? labels))
+                    byReason[reason] = labels = new List<string>();
+
+                labels.Add(LabelOf(item.Item));
+            }
+
+            List<string> parts = new();
+
+            foreach (KeyValuePair<string, List<string>> pair in byReason)
+                parts.Add($"{string.Join("、", pair.Value)}：{pair.Key}");
+
+            return string.Join("；", parts);
         }
 
         /// <summary>把请求值与写前 / 写后回读判成一档。</summary>

@@ -9,8 +9,14 @@ internal enum PowerLimitKind
     Edc,
 }
 
-/// <summary>PM 表前六项解出来的当前上限（W）。null = 该字段没填，不是 0。</summary>
-internal readonly record struct PowerTableValues(int? StapmWatts, int? FastWatts, int? SlowWatts, uint Version);
+/// <summary>PM 表解出来的当前上限（功率 W、电流 A）。null = 该字段没填或该表版本未验证，不是 0。</summary>
+internal readonly record struct PowerTableValues(
+    int? StapmWatts,
+    int? FastWatts,
+    int? SlowWatts,
+    int? TdcAmps,
+    int? EdcAmps,
+    uint Version);
 
 /// <summary>
 /// SMU 门面：测试消息、CO 读写、FMax 读写、功耗墙读写。所有命令串行执行。
@@ -22,6 +28,10 @@ internal sealed class SmuSession : IDisposable
 
     /// <summary>PM 表在 DRAM 里，须先请求固件传一份；不传读到的是上一次的残留内容。</summary>
     private const uint MessageTransferTableToDram = 0x03;
+
+    /// <summary>写后等固件刷 DRAM：值一变化就返回，最坏 20 × 20 ms = 400 ms。</summary>
+    private const int RefreshPollAttempts = 20;
+    private const int RefreshPollIntervalMs = 20;
 
     // Zen4/Zen5 的 DPTC 在 RSMU；MP1 侧的 STAPM（0x4F/0x3E/0x5F）本通道发不出去，故不提供。
     private const uint MessageSetFastLimit = 0x56;
@@ -148,10 +158,14 @@ internal sealed class SmuSession : IDisposable
     // ==================== 功耗墙 ====================
 
     /// <summary>
-    /// 读 PM 表前六项（STAPM / FAST / SLOW 的 limit 与 value 交替）。
-    /// <paramref name="forceTransfer"/> 为真先发 0x03 重传，否则拿到的是写前旧内容。
+    /// 读 PM 表里能回读的上限（STAPM / FAST / SLOW / TDC / EDC）。
+    /// <paramref name="forceTransfer"/> 为真先发 0x03 重传；<paramref name="changedFrom"/> 给写后核对，值变了就提前返回。
     /// </summary>
-    public bool TryReadPowerTable(bool forceTransfer, out PowerTableValues values, out string? error)
+    public bool TryReadPowerTable(
+        bool forceTransfer,
+        out PowerTableValues values,
+        out string? error,
+        PowerTableValues? changedFrom = null)
     {
         values = default;
 
@@ -184,11 +198,17 @@ internal sealed class SmuSession : IDisposable
                     if (!TryTransferTable(out error))
                         return false;
 
-                    // 固件在传输完成后才刷新 DRAM，立刻读会拿到旧内容。
-                    Thread.Sleep(20);
+                    // 固件在传输完成后才刷新 DRAM；写后核对要等到值真的变了。
+                    for (int attempt = 0; attempt < RefreshPollAttempts; attempt++)
+                    {
+                        Thread.Sleep(RefreshPollIntervalMs);
 
-                    if (!TryReadTable(out table, out error))
-                        return false;
+                        if (!TryReadTable(out table, out error))
+                            return false;
+
+                        if (changedFrom is not { } before || LimitsChanged(before, table))
+                            break;
+                    }
                 }
 
                 if (!HasLimits(table))
@@ -201,6 +221,8 @@ internal sealed class SmuSession : IDisposable
                     ToWatts(table[0]),
                     ToWatts(table[2]),
                     ToWatts(table[4]),
+                    ToWatts(table[8]),
+                    EdcAt(table, _tableVersion),
                     _tableVersion);
 
                 return true;
@@ -265,13 +287,23 @@ internal sealed class SmuSession : IDisposable
         _ => MessageSetEdcLimit,
     };
 
-    /// <summary>1-1000 W 之外视为没填，返回 null 而不是 0。</summary>
+    /// <summary>1-1000 W / A 之外视为没填，返回 null 而不是 0。</summary>
     internal static int? ToWatts(float raw)
         => float.IsFinite(raw) && raw >= 1 && raw <= 1000 ? (int)Math.Round(raw) : null;
+
+    /// <summary>EDC VDD limit 只在 0x62 族表验证过（0xFC），其它版本宁可报读不到。</summary>
+    private static int? EdcAt(float[] table, uint version)
+        => (version >> 16) == 0x62 && table.Length > 63 ? ToWatts(table[63]) : null;
 
     /// <summary>未传输的残留位模式是 1e-23 这类极小正数，必须靠 ToWatts 的区间挡掉。</summary>
     private static bool HasLimits(float[] table)
         => ToWatts(table[2]).HasValue || ToWatts(table[4]).HasValue;
+    /// <summary>写后核对：四项 limit 有一项变了就算刷出来了。</summary>
+    private static bool LimitsChanged(PowerTableValues before, float[] table)
+        => ToWatts(table[2]) != before.FastWatts
+        || ToWatts(table[4]) != before.SlowWatts
+        || ToWatts(table[8]) != before.TdcAmps
+        || (table.Length > 63 && ToWatts(table[63]) != before.EdcAmps);
 
     /// <summary>一行 long 装两个 float：低 32 位在前。</summary>
     private static float FloatAt(long row, int index)
@@ -281,22 +313,24 @@ internal sealed class SmuSession : IDisposable
     {
         table = [];
 
-        long[] rows = new long[3];
+        // 32 个 qword = 64 个 float：前六项上限、[8] TDC VDD limit（0x20）、[63] EDC VDD limit（0xFC）。
+        long[] rows = new long[32];
         if (!_channel.TryReadPmTable(rows, out int hr))
         {
             // 地址可能因固件重载失效，下次重新解析。
             _tableReady = false;
-            error = hr == 0 ? "功耗表返回的数据不足三项" : $"读取功耗表失败（0x{hr:X8}）";
+            error = hr == 0 ? "功耗表返回的数据不足三十二项" : $"读取功耗表失败（0x{hr:X8}）";
             return false;
         }
 
         error = null;
-        table =
-        [
-            FloatAt(rows[0], 0), FloatAt(rows[0], 1),
-            FloatAt(rows[1], 0), FloatAt(rows[1], 1),
-            FloatAt(rows[2], 0), FloatAt(rows[2], 1),
-        ];
+        table = new float[rows.Length * 2];
+
+        for (int i = 0; i < rows.Length; i++)
+        {
+            table[i * 2] = FloatAt(rows[i], 0);
+            table[(i * 2) + 1] = FloatAt(rows[i], 1);
+        }
 
         return true;
     }

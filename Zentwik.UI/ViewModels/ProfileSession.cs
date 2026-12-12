@@ -218,13 +218,13 @@ public sealed class PlanScope : ViewModelBase
         // 有改动时绝不落到「应用」：那会跳过保存、直接把当前值写进硬件。
         if (SavePending is null)
         {
-            ToastService.Instance.Show($"{Label}页尚未就绪，无法保存");
+            ToastService.Instance.ShowFailure($"{Label}页尚未就绪，无法保存");
             return;
         }
 
         if (CanSavePending?.Invoke() == false)
         {
-            ToastService.Instance.Show("正在通信，请稍后保存");
+            ToastService.Instance.ShowFailure("正在通信，请稍后保存");
             return;
         }
 
@@ -690,7 +690,7 @@ public sealed class PlanScope : ViewModelBase
         if (Items.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
             InputError = $"已存在同名{Label}：{name}";
-            ToastService.Instance.Show(InputError);
+            ToastService.Instance.ShowFailure(InputError);
             return;
         }
 
@@ -736,7 +736,7 @@ public sealed class PlanScope : ViewModelBase
                 InputError = string.IsNullOrEmpty(outcome.Message) ? "新建失败" : outcome.Message;
 
                 if (!outcome.TransportFailed)
-                    ToastService.Instance.Show(InputError);
+                    ToastService.Instance.ShowFailure(InputError);
 
                 return;
             }
@@ -754,7 +754,7 @@ public sealed class PlanScope : ViewModelBase
             IsCreating = true;
             NewName = name;
             InputError = ex.Message;
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
         }
     }
 
@@ -777,7 +777,7 @@ public sealed class PlanScope : ViewModelBase
             IsCreating = true;
             NewName = name;
             InputError = ex.Message;
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
             return null;
         }
     }
@@ -822,7 +822,7 @@ public sealed class PlanScope : ViewModelBase
                         && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
             InputError = $"已存在同名{Label}：{name}";
-            ToastService.Instance.Show(InputError);
+            ToastService.Instance.ShowFailure(InputError);
             return;
         }
 
@@ -849,7 +849,7 @@ public sealed class PlanScope : ViewModelBase
             {
                 RestoreRenameState(item.Id, name);
                 InputError = string.IsNullOrEmpty(outcome.Message) ? "改名未生效" : outcome.Message;
-                ToastService.Instance.Show(InputError);
+                ToastService.Instance.ShowFailure(InputError);
             }
         }
         catch (Exception ex)
@@ -857,7 +857,7 @@ public sealed class PlanScope : ViewModelBase
             await RefreshAsync(notifyOnFailure: false).ConfigureAwait(true);
             RestoreRenameState(item.Id, name);
             InputError = ex.Message;
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
         }
     }
 
@@ -911,7 +911,7 @@ public sealed class PlanScope : ViewModelBase
             if (!outcome.Success)
             {
                 if (!outcome.TransportFailed)
-                    ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message) ? "删除失败" : outcome.Message);
+                    ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message) ? "删除失败" : outcome.Message);
 
                 return;
             }
@@ -928,7 +928,7 @@ public sealed class PlanScope : ViewModelBase
         }
         catch (Exception ex)
         {
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
         }
     }
 
@@ -975,13 +975,13 @@ public sealed class PlanScope : ViewModelBase
 
             if (outcome.TransportFailed)
             {
-                ToastService.Instance.ShowError("后台服务未连接，未能应用");
+                ToastService.Instance.ShowFailure("后台服务未连接，未能应用");
                 return;
             }
 
             if (!outcome.Success)
             {
-                ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message) ? "应用失败" : outcome.Message);
+                ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message) ? "应用失败" : outcome.Message);
                 return;
             }
 
@@ -993,7 +993,7 @@ public sealed class PlanScope : ViewModelBase
         }
         catch (Exception ex)
         {
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
         }
     }
 
@@ -1032,7 +1032,7 @@ public sealed class PlanScope : ViewModelBase
             if (!outcome.Success)
             {
                 if (!outcome.TransportFailed)
-                    ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message) ? "保存失败" : outcome.Message);
+                    ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message) ? "保存失败" : outcome.Message);
 
                 return null;
             }
@@ -1045,7 +1045,7 @@ public sealed class PlanScope : ViewModelBase
         }
         catch (Exception ex)
         {
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message);
             return null;
         }
     }
@@ -1072,7 +1072,7 @@ public sealed class PlanScope : ViewModelBase
     private static void Notify(bool condition, string message)
     {
         if (condition)
-            ToastService.Instance.Show(message);
+            ToastService.Instance.ShowFailure(message);
     }
 
     private static void Fire(Func<Task> action) => AsyncRunner.Fire(action);

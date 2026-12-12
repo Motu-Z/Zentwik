@@ -276,13 +276,10 @@ public partial class TuningViewModel : ObservableObject
     /// <summary>界面挂载期间冻结脏标记</summary>
     public bool FreezeDirty { get; set; }
 
-    /// <summary>上一次「已生效」的一组值。「取消」回到这里，「回读」后同步更新。</summary>
-    private int[] _baselineMargins = Array.Empty<int>();
+    /// <summary>可编辑值分组：判脏与回滚共用一套，加字段只需再实现一次接口。</summary>
+    private readonly List<ITuningEditGroup> _editGroups = new();
 
-    private int _baselineFMax;
-
-    /// <summary>功耗墙的基线，语义同 <see cref="_baselineMargins"/>。</summary>
-    private (int Fast, int Slow, int Tdc, int Edc) _baselinePowerLimit;
+    private readonly PowerLimitGroup _powerGroup;
 
     /// <summary>构造函数已跑完。为 false 时任何赋值都不算改动。</summary>
     private bool _ready;
@@ -314,8 +311,11 @@ public partial class TuningViewModel : ObservableObject
         _fMaxMHz = 4750;
         _fMaxText = _fMaxMHz.ToString(CultureInfo.InvariantCulture);
 
-        _baselineFMax = _fMaxMHz;
-        _baselineMargins = Snapshot();
+        _powerGroup = new PowerLimitGroup(PowerLimitFields);
+        _editGroups.Add(new CoreMarginGroup(CoreMargins));
+        _editGroups.Add(new IntValueGroup(() => FMaxMHz, value => FMaxMHz = value));
+        _editGroups.Add(_powerGroup);
+        CaptureEditGroups();
 
         _ready = true;
 
@@ -358,7 +358,9 @@ public partial class TuningViewModel : ObservableObject
         // 这里是幂等的：已经同步过就立刻返回。
         await PlanHub.Tuning.InitializeAsync().ConfigureAwait(true);
 
-        await RefreshFromWorkerAsync(notifyOnFailure: false).ConfigureAwait(true);
+        // 进页面看硬件真值。叠方案值会让界面先闪一遍硬件读数再被方案值盖掉，
+        // 看起来像「没读系统」；要改方案值时切方案，那一步仍载入方案值。
+        await RefreshFromWorkerAsync(notifyOnFailure: false, reloadPlan: false).ConfigureAwait(true);
     }
 
     /// <summary>回读：从硬件重读 CO / FMax，并把它作为新基线。</summary>
@@ -418,24 +420,31 @@ public partial class TuningViewModel : ObservableObject
             if (outcome.TransportFailed)
             {
                 MarkWorkerUnreachable("写入过程中与后台服务的连接中断，无法确认是否已生效");
-                ToastService.Instance.ShowError("后台服务未连接，调校未写入");
+                ToastService.Instance.ShowFailure("后台服务未连接，调校未写入");
                 return;
             }
 
             if (!outcome.Success)
             {
-                ToastService.Instance.Show(
+                // 写入被拒是失败，不能走普通提示 —— 那会顶着成功图标显示「没落地」。
+                ToastService.Instance.ShowFailure(
                     string.IsNullOrEmpty(outcome.Message) ? "调校未生效" : outcome.Message);
+
+                // 界面上的值没落地，回读一次免得用户拿着假值继续操作。
+                await LoadPowerLimitsAsync().ConfigureAwait(true);
                 return;
             }
 
             PlanHub.Tuning.RememberTuning(margins, fMax, powerLimit, BuildIntelBlock());
+
+            // 固件会按自身比例折算，界面要落到它认的值上，不是用户填的值。
+            await LoadPowerLimitsAsync().ConfigureAwait(true);
             AcceptCurrentAsBaseline();
             ToastService.Instance.Show($"已应用到「{saved.Name}」");
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"应用调校失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"应用调校失败：{ex.Message}");
         }
         finally
         {
@@ -448,7 +457,7 @@ public partial class TuningViewModel : ObservableObject
     {
         if (IsBusy)
         {
-            ToastService.Instance.Show("正在通信，请稍后再保存");
+            ToastService.Instance.ShowFailure("正在通信，请稍后再保存");
             return;
         }
 
@@ -477,7 +486,7 @@ public partial class TuningViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastService.Instance.ShowError($"保存方案失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"保存方案失败：{ex.Message}");
         }
         finally
         {
@@ -485,7 +494,7 @@ public partial class TuningViewModel : ObservableObject
         }
     }
 
-    /// <summary>取消：回到上一次生效的值。纯本地操作，不需要 SMU。</summary>
+    /// <summary>取消：退回基线。纯本地操作，不需要 SMU。</summary>
     [RelayCommand(CanExecute = nameof(CanOperate))]
     private void Discard()
     {
@@ -493,18 +502,15 @@ public partial class TuningViewModel : ObservableObject
 
         try
         {
-            for (int i = 0; i < CoreMargins.Count && i < _baselineMargins.Length; i++)
-            {
-                CoreMargins[i].Restore(_baselineMargins[i]);
-            }
-
-            FMaxMHz = _baselineFMax;
-            IsDirty = false;
+            foreach (ITuningEditGroup group in _editGroups)
+                group.Restore();
         }
         finally
         {
             _suppressDirty = false;
         }
+
+        AcceptCurrentAsBaseline();
     }
 
     [RelayCommand]
@@ -879,16 +885,21 @@ public partial class TuningViewModel : ObservableObject
 
     private int[] Snapshot() => CoreMargins.Select(c => c.PayloadValue()).ToArray();
 
+    /// <summary>把当前值记成基线，脏标记归零。</summary>
     private void AcceptCurrentAsBaseline()
     {
-        _baselineMargins = Snapshot();
-        _baselineFMax = FMaxMHz;
-        _baselinePowerLimit = PowerLimitValues();
+        CaptureEditGroups();
 
         IsDirty = false;
 
         // IsDirty 本来已是 false 时上面不会触发回调，方案条的「未保存」会残留不走。
         SyncPlanDirty();
+    }
+
+    private void CaptureEditGroups()
+    {
+        foreach (ITuningEditGroup group in _editGroups)
+            group.Capture();
     }
 
     private void MarkDirty()
@@ -898,9 +909,7 @@ public partial class TuningViewModel : ObservableObject
             return;
         }
 
-        IsDirty = FMaxMHz != _baselineFMax
-            || PowerLimitValues() != _baselinePowerLimit
-            || !Snapshot().SequenceEqual(_baselineMargins);
+        IsDirty = _editGroups.Any(group => group.IsDirty);
 
         // IsDirty 一直为 true 时不会触发 OnIsDirtyChanged，方案条就停在旧判定上。
         SyncPlanDirty();
@@ -934,7 +943,8 @@ public partial class TuningViewModel : ObservableObject
     {
         if (condition)
         {
-            ToastService.Instance.Show(message);
+            // 读失败也走普通提示的话，会顶着成功图标报错。
+            ToastService.Instance.ShowFailure(message);
         }
     }
 

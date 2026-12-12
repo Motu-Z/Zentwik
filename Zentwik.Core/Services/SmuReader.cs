@@ -522,7 +522,7 @@ namespace Zentwik.Core.Services
             return snapshot;
         }
 
-        /// <summary>先读基线再写，写完强制重传 PM 表回读；FAST / SLOW 可核对，TDC / EDC 只能算「已接受」。</summary>
+        /// <summary>先读基线再写，写完强制重传 PM 表逐项核对；没有对应回读字段的项只能算「已接受」。</summary>
         public PowerLimitResult ApplyPowerLimits(PowerLimitRequest request)
         {
             PowerLimitResult result = new();
@@ -558,18 +558,18 @@ namespace Zentwik.Core.Services
                     }
 
                     if (request.FastWatts is int fast)
-                        WriteOne(session, PowerLimitKind.Fast, "fast", "短时功耗", fast, result);
+                        WriteOne(session, PowerLimitKind.Fast, "fast", fast, result);
 
                     if (request.SlowWatts is int slow)
-                        WriteOne(session, PowerLimitKind.Slow, "slow", "长时功耗", slow, result);
+                        WriteOne(session, PowerLimitKind.Slow, "slow", slow, result);
 
                     if (request.TdcAmps is int tdc)
-                        WriteOne(session, PowerLimitKind.Tdc, "tdc", "持续电流", tdc, result);
+                        WriteOne(session, PowerLimitKind.Tdc, "tdc", tdc, result);
 
                     if (request.EdcAmps is int edc)
-                        WriteOne(session, PowerLimitKind.Edc, "edc", "峰值电流", edc, result);
+                        WriteOne(session, PowerLimitKind.Edc, "edc", edc, result);
 
-                    if (!session.TryReadPowerTable(forceTransfer: true, out PowerTableValues after, out string? readError))
+                    if (!session.TryReadPowerTable(forceTransfer: true, out PowerTableValues after, out string? readError, changedFrom: before))
                     {
                         _log.Warn($"写后读功耗表失败，无法核对：{readError}");
                         return result;
@@ -592,11 +592,11 @@ namespace Zentwik.Core.Services
             SmuSession session,
             PowerLimitKind kind,
             string key,
-            string label,
             int value,
             PowerLimitResult result)
         {
             bool accepted = session.TrySetPowerLimit(kind, PowerLimits.ToWire(value), out string? error);
+            string label = PowerLimits.LabelOf(key);
 
             result.Items.Add(new PowerLimitItem
             {
@@ -609,7 +609,7 @@ namespace Zentwik.Core.Services
             _log.Info($"功耗墙 {key}：请求 {value}，SMU 接受 {accepted}");
         }
 
-        /// <summary>把 FAST / SLOW 的回读结果落到对应的项上；TDC / EDC 保持「已接受」。</summary>
+        /// <summary>把回读值落到对应项上；该表版本没有这项的字段时留给 Classify 判成「已接受」。</summary>
         private static void Verify(PowerLimitResult result, PowerTableValues before, PowerTableValues after)
         {
             foreach (PowerLimitItem item in result.Items)
@@ -630,19 +630,30 @@ namespace Zentwik.Core.Services
                         actual = after.SlowWatts;
                         previous = before.SlowWatts;
                         break;
+                    case "tdc":
+                        actual = after.TdcAmps;
+                        previous = before.TdcAmps;
+                        break;
+                    case "edc":
+                        actual = after.EdcAmps;
+                        previous = before.EdcAmps;
+                        break;
                     default:
-                        item.Detail = $"{item.Detail}，该项没有回读通道";
+                        item.Detail = $"{PowerLimits.LabelOf(item.Item)}没有回读通道";
                         continue;
                 }
 
                 item.Actual = actual;
                 item.State = PowerLimits.Classify(item.Requested, actual, previous);
 
+                string readBack = actual is int value ? $"{value} {PowerLimits.UnitOf(item.Item)}" : "读不到";
+
+                // 带上回读值：两项撞上同一个问题时，提示里也不会是同一句话抄两遍。
                 item.Detail = item.State switch
                 {
-                    PowerLimitState.Applied => "回读一致",
-                    PowerLimitState.Diverged => $"回读 {actual}，固件按自身比例折算",
-                    PowerLimitState.Rejected => "回读与写前相同，值没有落地",
+                    PowerLimitState.Applied => $"回读 {readBack}，与请求一致",
+                    PowerLimitState.Diverged => $"回读 {readBack}，固件按自身比例折算",
+                    PowerLimitState.Rejected => $"回读仍是 {readBack}，值没有落地",
                     _ => "回读不到，无法确认",
                 };
             }
@@ -654,6 +665,8 @@ namespace Zentwik.Core.Services
             StapmWatts = values.StapmWatts,
             FastWatts = values.FastWatts,
             SlowWatts = values.SlowWatts,
+            TdcAmps = values.TdcAmps,
+            EdcAmps = values.EdcAmps,
             FusedFastWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Fast)),
             FusedSlowWatts = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Slow)),
             FusedTdcAmps = ToUserUnit(session.GetFusedLimit(PowerLimitKind.Tdc)),

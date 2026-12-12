@@ -155,7 +155,7 @@ public class AdvancedViewModel : ViewModelBase
 
         if (!outcome.Success)
         {
-            ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message)
+            ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message)
                 ? "清除全部数据失败"
                 : outcome.Message);
             return;
@@ -185,7 +185,7 @@ public class AdvancedViewModel : ViewModelBase
         OnPropertyChanged(nameof(SmartHibernateAware));
     }
 
-    private static void Fire(Func<Task> action) => Services.AsyncRunner.FireError(action);
+    private static void Fire(Func<Task> action) => AsyncRunner.Fire(action);
 
     /// <summary>电源策略五项写回出厂折中值（AC 50 / DC 80），直接落盘并回读。</summary>
     private static async Task RestorePowerDefaultsAsync()
@@ -214,7 +214,7 @@ public class AdvancedViewModel : ViewModelBase
 
         if (!outcome.Success)
         {
-            ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message)
+            ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message)
                 ? "恢复电源默认值失败"
                 : outcome.Message);
         }
@@ -227,7 +227,7 @@ public class AdvancedViewModel : ViewModelBase
 
         if (!outcome.Success)
         {
-            ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message)
+            ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message)
                 ? "恢复默认安全参数失败"
                 : outcome.Message);
         }
@@ -250,7 +250,7 @@ public class AdvancedViewModel : ViewModelBase
 
         if (!outcome.Success)
         {
-            ToastService.Instance.ShowError(string.IsNullOrEmpty(outcome.Message)
+            ToastService.Instance.ShowFailure(string.IsNullOrEmpty(outcome.Message)
                 ? "导出日志失败"
                 : outcome.Message);
             return;

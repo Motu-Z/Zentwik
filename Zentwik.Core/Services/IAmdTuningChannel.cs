@@ -67,7 +67,7 @@ namespace Zentwik.Core.Services
         /// <summary>读当前生效的功耗上限（PM 表）与厂商熔断值。</summary>
         PowerLimitSnapshot ReadPowerLimits();
 
-        /// <summary>写功耗墙；FAST / SLOW 写后回读核对，TDC / EDC 无回读通道。</summary>
+        /// <summary>写功耗墙；四项都按写后回读核对，没有对应字段的项只报「已接受」。</summary>
         PowerLimitResult ApplyPowerLimits(PowerLimitRequest request);
     }
 

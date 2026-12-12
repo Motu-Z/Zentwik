@@ -59,6 +59,10 @@ public sealed class ToastService : ViewModelBase
         NotifySystem(ErrorTitle, message);
     }
 
+    /// <summary>界面内的失败提示：换警示图标，但仍是应用内气泡，不走系统通知。</summary>
+    public void ShowFailure(string? message, string fallback = "操作未完成")
+        => ShowCore(string.IsNullOrWhiteSpace(message) ? fallback : message, true);
+
     /// <summary>不受「异常时通知」开关影响的系统通知，用于切换失败一类必须送达的结果。</summary>
     public void NotifySystem(string title, string message)
     {

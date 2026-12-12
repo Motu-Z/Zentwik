@@ -209,11 +209,11 @@ public class BehaviorViewModel : ViewModelBase
             var outcome = await WorkerBridge.Instance.SetAutoStartAsync(wire).ConfigureAwait(true);
 
             if (!outcome.Success && !outcome.TransportFailed)
-                ToastService.Instance.ShowError(outcome.Message);
+                ToastService.Instance.ShowFailure(outcome.Message);
         }
         catch (Exception ex)
         {
-            ToastService.Instance.Show(ex.Message);
+            ToastService.Instance.ShowFailure(ex.Message, "开机启动设置未写入");
         }
     }
 

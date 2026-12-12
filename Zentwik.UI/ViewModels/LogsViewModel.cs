@@ -203,7 +203,7 @@ public sealed class LogsViewModel : ViewModelBase
         if (!outcome.Success)
         {
             // 刷新失败是「结果看不见」：列表还是旧内容，不提示的话用户以为已经是最新的。
-            ToastService.Instance.ShowError(outcome.Message.Length > 0 ? outcome.Message : "读取日志失败");
+            ToastService.Instance.ShowFailure(outcome.Message.Length > 0 ? outcome.Message : "读取日志失败");
             return;
         }
 
@@ -211,7 +211,7 @@ public sealed class LogsViewModel : ViewModelBase
         {
             // 空串是「确实没有日志」，null 是「后台没给数据」。
             // 后者不能 Parse 成空列表，否则整页日志被静默清掉。
-            ToastService.Instance.Show("后台服务未返回日志数据");
+            ToastService.Instance.ShowFailure("后台服务未返回日志数据");
             return;
         }
 
@@ -253,7 +253,7 @@ public sealed class LogsViewModel : ViewModelBase
 
         // 后台没清掉的话，下次刷新会把同样的条目拉回来 —— 这件事必须让用户知道。
         if (!outcome.Success)
-            ToastService.Instance.ShowError(outcome.Message.Length > 0 ? outcome.Message : "后台日志未能清空");
+            ToastService.Instance.ShowFailure(outcome.Message.Length > 0 ? outcome.Message : "后台日志未能清空");
     }
 
     /// <summary>整体替换（快照是「最近 200 条」+ 累计统计，不是增量）。</summary>
@@ -384,7 +384,7 @@ public sealed class LogsViewModel : ViewModelBase
         catch (ExternalException ex)
         {
             // 剪贴板被别的进程锁住时 SetText 会抛，属于可以重试的失败。
-            ToastService.Instance.ShowError($"复制失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"复制失败：{ex.Message}");
         }
     }
 
@@ -437,7 +437,7 @@ public sealed class LogsViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            ToastService.Instance.ShowError($"打开日志目录失败：{ex.Message}");
+            ToastService.Instance.ShowFailure($"打开日志目录失败：{ex.Message}");
         }
     }
 

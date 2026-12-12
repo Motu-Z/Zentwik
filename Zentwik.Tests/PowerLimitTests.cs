@@ -98,10 +98,30 @@ namespace Zentwik.Tests
         [Fact]
         public void Classify_NoReadBackChannel_IsAccepted()
         {
-            // TDC / EDC 没有回读通道：只能说命令收下了，不能谎报「已生效」。
+            // EDC 没有回读通道：只能说命令收下了，不能谎报「已生效」。
             Assert.Equal(
                 PowerLimitState.Accepted,
                 PowerLimits.Classify(requested: 100, actual: null, previous: null));
+        }
+
+        [Fact]
+        public void UnitOf_FollowsItemKind()
+        {
+            Assert.Equal("W", PowerLimits.UnitOf("fast"));
+            Assert.Equal("W", PowerLimits.UnitOf("slow"));
+            Assert.Equal("A", PowerLimits.UnitOf("tdc"));
+            Assert.Equal("A", PowerLimits.UnitOf("edc"));
+        }
+
+        [Fact]
+        public void Snapshot_SerializesCurrentAmps()
+        {
+            string json = JsonSerializer.Serialize(
+                new PowerLimitSnapshot { Supported = true, TdcAmps = 108, EdcAmps = 200 },
+                IpcJsonContext.Default.PowerLimitSnapshot);
+
+            Assert.Contains("\"tdcAmps\":108", json);
+            Assert.Contains("\"edcAmps\":200", json);
         }
 
         // ==================== 管道语义 ====================
@@ -157,13 +177,13 @@ namespace Zentwik.Tests
                 Requested = 120,
                 Actual = 55,
                 State = PowerLimitState.Rejected,
-                Detail = "回读与写前相同，值没有落地",
+                Detail = "回读仍是 55 W，值没有落地",
             });
 
             PipeResponse response = PipeServerService.RunApplyPowerLimit(amd, "{\"fastWatts\":120}");
 
             Assert.False(response.Success);
-            Assert.Equal("回读与写前相同，值没有落地", response.Message);
+            Assert.Equal("短时功耗：回读仍是 55 W，值没有落地", response.Message);
 
             // 失败也要回逐项结果：界面要能显示哪项没落地，而不是只弹一句话。
             Assert.NotNull(response.Payload);
@@ -173,6 +193,30 @@ namespace Zentwik.Tests
             Assert.NotNull(payload);
             Assert.Single(payload!.Items);
             Assert.Equal(PowerLimitState.Rejected, payload.Items[0].State);
+        }
+
+        [Fact]
+        public void ApplyPowerLimit_SameReasonOnSeveralItems_MentionsItOnce()
+        {
+            StubAmdChannel amd = new();
+
+            foreach (string key in new[] { "fast", "slow" })
+            {
+                amd.Result.Items.Add(new PowerLimitItem
+                {
+                    Item = key,
+                    Requested = 120,
+                    Actual = 82,
+                    State = PowerLimitState.Rejected,
+                    Detail = "回读仍是 82 W，值没有落地",
+                });
+            }
+
+            PipeResponse response = PipeServerService.RunApplyPowerLimit(
+                amd, "{\"fastWatts\":120,\"slowWatts\":120}");
+
+            Assert.False(response.Success);
+            Assert.Equal("短时功耗、长时功耗：回读仍是 82 W，值没有落地", response.Message);
         }
 
         [Fact]
@@ -260,7 +304,7 @@ namespace Zentwik.Tests
                 Requested = 120,
                 Actual = 55,
                 State = PowerLimitState.Rejected,
-                Detail = "回读与写前相同，值没有落地",
+                Detail = "回读仍是 55 W，值没有落地",
             });
 
             TuningApplyOutcome outcome = BuildService(amd, new PowerLimitRequest { FastWatts = 120 }).ApplyFromStore();

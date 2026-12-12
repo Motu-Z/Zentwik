@@ -7,12 +7,12 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\Projects\Zentwik Project\Zentwik` |
-| 基线 | 2.6.0-can20，`bc3c59b` 之上 17 个提交（`git log --oneline v2.6.0-can16..HEAD`） |
+| 基线 | 2.6.0-can21，`86259fc` 之上 1 个提交 |
 | 工作区 | 干净 |
 | 工程 | `Zentwik.Core`（逻辑）/ `Zentwik.Worker`（UAC 提权宿主）/ `Zentwik.UI`（WPF）/ `Zentwik.Tests`，一条 `Zentwik.slnx` 编全 |
 | 目标框架 | .NET 10 windows，UI 侧开了 AOT + 源生成 JSON |
 | 编译 | `dotnet build Zentwik.slnx` —— 当前 0 警告 0 错误 |
-| 测试 | `dotnet test Zentwik.Tests` —— 当前 397 例通过 |
+| 测试 | `dotnet test Zentwik.Tests` —— 当前 400 例通过 |
 
 **动手前先提交或 stash**。现在工作区是干净的。
 
@@ -52,31 +52,32 @@
 | 电源恢复默认 | 按方案性格读系统默认值（`PowerReadACDefaultIndex` / `DC`），八项 × AC/DC 逐项恢复，读不到的跳过不写 0；协议 25 新增 `restore-power-defaults`，电源页顶栏「恢复默认」 |
 | 管道服务拆分 | `717bc93`：3,177 行 → 572（管道循环 + 分派 + `Fail`）+ 10 个 partial（Settings / Plans / Scheduling / Masks / Logs / Process / Scenario / Power / Tuning / Migration）；只挪不改，2608 行非空代码多重集合比对逐行一致，402 例通过 |
 
-**功耗墙现状（代码完成，物理未验证）**：
+**功耗墙现状（已真机复核）**：
 - `SmuSession.TryReadPowerTable / TrySetPowerLimit / GetFusedLimit`、`SmuReader.ReadPowerLimits / ApplyPowerLimits`、`PowerLimits`（纯逻辑：值域 + 判档）
 - 命令：Zen4（`0x19/0x61`）与 Zen5（`0x1A`）走 RSMU：FAST `0x56`、SLOW `0xCB`、TDC `0x57`、EDC `0x58`；熔断值 `0xDC/0xDA/0xDB`
 - 单位：四个命令都是「用户单位 × 1000」（mW / mA）
-- 读当前：`ioctl_resolve_pm_table` → `ioctl_read_pm_table`，前 3 个 qword = 6 个 float，`[0]` STAPM、`[2]` FAST、`[4]` SLOW
-- 传输：读到全 0 或刚写完必须发 `0x03` 再等 20 ms 重读；`0x03` 偶发 1359（已有在途），重发一次
+- 读当前（PM 表，读 32 个 qword）：`[0]` STAPM、`[2]` FAST、`[4]` SLOW、`[8]`（0x20）TDC、`[63]`（0xFC）EDC
+- **0xFC 只在 `0x62` 族表验证过**（本机 FireRange `0x00621202`：写 90 回读 90、写回 200 回读 200）；其它版本 EDC 报读不到，不给错值
+- 传输：读到全 0 或刚写完必须发 `0x03` 再轮询重读（20 × 20 ms，值一变即返回）；`0x03` 偶发 1359，重发一次
 - 互斥：读 PM 表期间持 `Global\Access_PCI`（与 HWiNFO / Ryzen Master 共用），500 ms 超时
-- 判档：一致 → `Applied`；变了但不等 → `Diverged`（固件折算）；与写前逐字相同 → `Rejected`；无回读通道 → `Accepted`
+- 判档：一致 → `Applied`；变了但不等 → `Diverged`（固件折算）；与写前逐字相同 → `Rejected`；该表版本没有对应字段 → `Accepted`
 - 进方案：`PlanEntry.PowerLimit` / `TuningProfile.PowerLimit` / `SavePlanPayload.PowerLimit`，开机重发；只调功耗墙的方案不会被判成「没有可应用的调校」
 - 界面：调校页 AMD 栏内（FMax 面板下方），四个字段，随顶栏「保存并应用」一起下发，无独立按钮
-- 测试：`PowerLimitTests` 32 例（换算、越界、判档、空载荷/坏 JSON/逐项失败上报、开机重发、落盘往返）
+- 测试：`PowerLimitTests` 37 例（换算、越界、判档、空载荷/坏 JSON/逐项失败上报、开机重发、落盘往返）
+- 2026-12-12 实测：STAPM 56 / FAST 128 / SLOW 82 / TDC 108 / EDC 200；写 TDC 90 → 0x20 变 90、0x24 跟随下降，写回 108 复原
 
 ## 4. 还差什么
 
-### P0　功耗墙真机复测（唯一阻塞项，代码已完但没人验过物理效果）
+### P0　功耗墙真机复核（2026-12-12 已完成回读层面）
 
-这台机器是 9955HX（Zen5，Family `0x1A`），支持。但「回读一致」不等于「功耗真变了」—— 上一版就是死在「写入没报错、值不变」上，所以必须外部工具确认。
+这台机器是 9955HX（Zen5，Family `0x1A`）。已实测：四个字段都能从 PM 表读出当前值，
+写 TDC 90 后 `0x20` 变 90 且 `0x24`（当前电流）跟随下降，写回 108 复原；写 EDC 90 后 `0xFC` 变 90，
+写回 200 复原。**仍未验证的是「回读一致 = 物理功耗真的变了」** —— 需要 HWiNFO 或功率计从外部确认。
 
-步骤：
-1. 管理员运行 UI（Worker 会 UAC 提权）。
-2. 调校页看功耗墙四字段：FAST / SLOW 应读出非 0 当前值，状态行显示「STAPM 参考 xx W（只读）」；TDC / EDC 显示「无回读通道」。
-3. 把短时功耗改低 10 W → 顶栏「保存并应用」。
-4. 状态行应为「回读一致」或「回读 xx，固件按自身比例折算」。两种都算写入成功。
-5. **开 HWiNFO 看 Package Power 上限**（或功率计），确认封装功耗真的被压下去了。
-6. 重启，确认开机自动重发（设置里要开「开机应用调校」）。
+还没做的部分：
+
+1. 把短时功耗改低 10 W → 顶栏「保存并应用」，同时看 HWiNFO 的 Package Power 上限是否跟着降。
+2. 重启，确认开机自动重发（设置里要开「开机应用调校」）。
 
 失败判读：
 
@@ -85,10 +86,8 @@
 | 状态行含「MP1 邮箱」 | `SupportsPowerLimits` 判 false | 查 `Cpu.FamilyId` / `ModelId` 是否 0x1A / 0x19+0x61 |
 | 「解析功耗表地址失败（0x…）」 | `ioctl_resolve_pm_table` 没通 | 查 PawnIO 模块版本是否支持该 ioctl |
 | 「功耗表传输失败（0x…）」 | `0x03` 两次都被拒 | 记录错误码，可能是 PCI 互斥被占 |
-| 「回读与写前相同，值没有落地」 | 命令被收下但没生效 | 查是否少乘 1000、命令号是否对该型号正确 |
+| 「回读仍是 xx，值没有落地」 | 命令被收下但没生效 | 查是否少乘 1000、命令号是否对该型号正确 |
 | 界面读不出值但 HWiNFO 能读 | 通道问题 | 先确认 `Global\Access_PCI` 没被别人长期占住 |
-
-测出来的真实回读值、错误码，补进 `MERGE_PLAN.md` §十二。
 
 ### ~~P1 Intel 方案保存~~　已完成（`91dd7ca`）
 

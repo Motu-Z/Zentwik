@@ -37,10 +37,10 @@ public partial class TuningViewModel
             "长时功耗", "等待读取", "W", 0, PowerLimits.MinWatts, PowerLimits.MaxWatts, 1));
 
         PowerLimitFields.Add(new TuningNumericField(
-            "持续电流", "无回读通道", "A", 0, PowerLimits.MinAmps, PowerLimits.MaxAmps, 1));
+            "持续电流", "等待读取", "A", 0, PowerLimits.MinAmps, PowerLimits.MaxAmps, 1));
 
         PowerLimitFields.Add(new TuningNumericField(
-            "峰值电流", "无回读通道", "A", 0, PowerLimits.MinAmps, PowerLimits.MaxAmps, 1));
+            "峰值电流", "等待读取", "A", 0, PowerLimits.MinAmps, PowerLimits.MaxAmps, 1));
 
         foreach (TuningNumericField field in PowerLimitFields)
         {
@@ -52,7 +52,7 @@ public partial class TuningViewModel
         }
     }
 
-    /// <summary>四个字段的当前值。0 = 不改（TDC / EDC 没有回读通道，只能这样表达）。</summary>
+    /// <summary>四个字段的当前值。0 = 不改。</summary>
     private (int Fast, int Slow, int Tdc, int Edc) PowerLimitValues() => (
         PowerLimitFields[PowerFastIndex].Value,
         PowerLimitFields[PowerSlowIndex].Value,
@@ -89,14 +89,12 @@ public partial class TuningViewModel
                 ApplyPowerLimitsSnapshot(outcome.Value);
 
             // 硬件此刻的值就是基线：回读之后页面不该显示「未保存」。
-            _baselinePowerLimit = PowerLimitValues();
+            _powerGroup.Capture();
         }
         finally
         {
             _suppressDirty = false;
         }
-
-        MarkDirty();
     }
 
     /// <summary>把方案里存的功耗墙叠到界面上；没记的项回到 0（= 不碰）。</summary>
@@ -134,8 +132,8 @@ public partial class TuningViewModel
 
         SetPowerField(PowerFastIndex, snapshot.FastWatts, snapshot.FusedFastWatts, "W");
         SetPowerField(PowerSlowIndex, snapshot.SlowWatts, snapshot.FusedSlowWatts, "W");
-        SetPowerField(PowerTdcIndex, null, snapshot.FusedTdcAmps, "A");
-        SetPowerField(PowerEdcIndex, null, null, "A");
+        SetPowerField(PowerTdcIndex, snapshot.TdcAmps, snapshot.FusedTdcAmps, "A");
+        SetPowerField(PowerEdcIndex, snapshot.EdcAmps, null, "A");
 
         PowerLimitStatus = snapshot.StapmWatts is int stapm
             ? $"STAPM 参考 {stapm} W（只读）"
@@ -148,13 +146,14 @@ public partial class TuningViewModel
         TuningNumericField field = PowerLimitFields[index];
         field.IsUnavailable = false;
 
+        // 熔断值只作上限参考：当前生效值要是被厂商工具推得更高，滑块不能比它还小。
         if (ceiling is int max && max > 0)
-            field.Maximum = max;
+            field.Maximum = Math.Max(max, current ?? 0);
 
         if (current is not int value)
         {
-            field.Hint = index is PowerTdcIndex or PowerEdcIndex
-                ? $"无回读通道，0 表示不改（熔断 {FormatCeiling(ceiling, unit)}）"
+            field.Hint = ceiling is null && index is PowerEdcIndex
+                ? $"该表版本不回读，0 表示不改"
                 : $"本次没读到，0 表示不改（熔断 {FormatCeiling(ceiling, unit)}）";
             return;
         }
