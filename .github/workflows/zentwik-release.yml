@@ -39,11 +39,14 @@ jobs:
         $numeric = ($v -replace '-.*$', '') -replace '[^0-9.]', ''
         if ($numeric -notmatch '^\d+\.\d+\.\d+$') { $numeric = '0.0.0' }
         "numeric=$numeric.0" >> $env:GITHUB_OUTPUT
+        # csproj 里的 <Version> 只是本地开发默认值，这里按 tag 覆盖，发版不再手工改版本号。
+        "VER=$v" >> $env:GITHUB_ENV
+        "NUM=$numeric.0" >> $env:GITHUB_ENV
         Write-Host "Version: $v (file version $numeric.0)"
 
     - name: Publish Worker (Native AOT)
       run: |
-        dotnet publish Zentwik.Worker/Zentwik.Worker.csproj -c Release -r win-x64 -p:PublishAot=true -p:TrimmerSingleWarn=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/worker-out/ -o ./worker
+        dotnet publish Zentwik.Worker/Zentwik.Worker.csproj -c Release -r win-x64 -p:PublishAot=true -p:TrimmerSingleWarn=false -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/worker-out/ -o ./worker
 
     - name: Verify AOT Worker
       run: |
@@ -57,11 +60,11 @@ jobs:
 
     - name: Publish UI (portable)
       run: |
-        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-portable/ -o ./pkg-portable
+        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-portable/ -o ./pkg-portable
 
     - name: Publish UI (standalone)
       run: |
-        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
+        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
 
     - name: Assemble packages
       run: |
