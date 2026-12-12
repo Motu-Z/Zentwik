@@ -65,14 +65,21 @@ jobs:
 
     - name: Assemble packages
       run: |
+        # UI 发布已带 PawnIO，再搬目录会套成 PawnIO/PawnIO。
         foreach ($dir in './pkg-portable','./pkg-standalone') {
           Copy-Item "./worker/Zentwik.Worker.exe" $dir -Force
-          Copy-Item "./worker/PawnIO" "$dir/PawnIO" -Recurse -Force
+          New-Item -ItemType Directory -Force "$dir/PawnIO" | Out-Null
+          Copy-Item "./worker/PawnIO/*.bin" "$dir/PawnIO" -Force
         }
         foreach ($dir in './pkg-portable','./pkg-standalone') {
           if (-not (Test-Path "$dir/Zentwik.UI.exe")) { throw "$dir 缺少 Zentwik.UI.exe" }
           if (-not (Test-Path "$dir/Zentwik.Worker.exe")) { throw "$dir 缺少 Zentwik.Worker.exe" }
           if (Get-ChildItem $dir -Filter *.pdb) { throw "$dir 残留符号文件" }
+          if (Test-Path "$dir/PawnIO/PawnIO") { throw "$dir/PawnIO 里又套了一层目录" }
+          foreach ($bin in 'RyzenSMU.bin','IntelMSR.bin') {
+            if (-not (Test-Path "$dir/PawnIO/$bin")) { throw "$dir 缺少 PawnIO/$bin" }
+          }
+          if ((Get-ChildItem "$dir/PawnIO").Count -ne 2) { throw "$dir/PawnIO 条目数不是 2" }
           Write-Host ("--- {0} ---" -f $dir)
           Get-ChildItem $dir | Select-Object Name,Length | Format-Table -AutoSize | Out-String | Write-Host
         }

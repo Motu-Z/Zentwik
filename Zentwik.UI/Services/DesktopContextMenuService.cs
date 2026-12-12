@@ -18,27 +18,7 @@ public static class DesktopContextMenuService
     private const string ShowArgument = " --show";
 
     /// <summary>菜单命令里的可执行文件路径；取不到返回空串。</summary>
-    public static string ExecutablePath
-    {
-        get
-        {
-            string? path = Environment.ProcessPath;
-
-            if (!string.IsNullOrEmpty(path))
-            {
-                return path;
-            }
-
-            try
-            {
-                return System.Reflection.Assembly.GetEntryAssembly()?.Location ?? string.Empty;
-            }
-            catch (NotSupportedException)
-            {
-                return string.Empty;
-            }
-        }
-    }
+    public static string ExecutablePath => Environment.ProcessPath ?? string.Empty;
 
     public static string CommandText => string.Concat("\"", ExecutablePath, "\"", ShowArgument);
 
