@@ -285,7 +285,7 @@ public partial class TuningViewModel
             field.SetSilently(value);
     }
 
-    /// <summary>一行下方的数据行：系统值、熔断值。框里的数就是当前生效值。</summary>
+    /// <summary>一行的说明：交回系统时说由系统控制，接管时说系统值。</summary>
     private void RefreshPowerHints()
     {
         for (int i = 0; i < 4; i++)
@@ -304,13 +304,11 @@ public partial class TuningViewModel
                 continue;
             }
 
-            string unit = field.Unit;
-            string ceiling = field.Maximum > 0 ? $"熔断 {field.Maximum} {unit}" : "熔断未知";
-
-            // 没记过系统值，说明这数还是固件给的：框里就是系统值。
-            field.Hint = _powerOrigin[i] is int system
-                ? $"系统值 {system} {unit} · {ceiling}"
-                : $"未接管过 · {ceiling}";
+            field.Hint = field.FollowSystem
+                ? "由系统控制"
+                : _powerOrigin[i] is int system
+                    ? $"系统值 {system} {field.Unit}"
+                    : string.Empty;
         }
     }
 
