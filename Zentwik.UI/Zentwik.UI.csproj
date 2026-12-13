@@ -27,8 +27,8 @@
 
     <!-- 与 Worker 同目录输出，否则开机自启会拉起另一份 UI。 -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <OutputPath Condition="'$(Configuration)' == 'Release'">D:\Projects\Zentwik-App\</OutputPath>
-    <OutputPath Condition="'$(Configuration)' != 'Release'">D:\Projects\Zentwik-App\$(Configuration)\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' == 'Release'">D:\Projects\Zentwik Project\Zentwik-App\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' != 'Release'">D:\Projects\Zentwik Project\Zentwik-App\$(Configuration)\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>

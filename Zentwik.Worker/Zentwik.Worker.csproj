@@ -15,8 +15,8 @@
 
     <!-- 与 UI 同目录输出；Debug 落子目录，避免调试构建覆盖安装目录。 -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <OutputPath Condition="'$(Configuration)' == 'Release'">D:\Projects\Zentwik-App\</OutputPath>
-    <OutputPath Condition="'$(Configuration)' != 'Release'">D:\Projects\Zentwik-App\$(Configuration)\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' == 'Release'">D:\Projects\Zentwik Project\Zentwik-App\</OutputPath>
+    <OutputPath Condition="'$(Configuration)' != 'Release'">D:\Projects\Zentwik Project\Zentwik-App\$(Configuration)\</OutputPath>
 
     <Version>2.6.0-can26</Version>
     <FileVersion>2.4.6.0</FileVersion>
