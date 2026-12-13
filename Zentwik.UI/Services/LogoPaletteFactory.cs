@@ -64,8 +64,10 @@ public static class LogoPaletteFactory
     {
         var (h, s, l) = ColorMath.RgbToHsl(body.R, body.G, body.B);
 
-        // 暗部：明度压到主体的 45%，饱和度略升（暗部更浓）
-        double shadowL = l * 0.45;
+        // 暗部：明度压到主体的 45%，饱和度略升（暗部更浓）。
+        // 浅色表面下主体已被压暗过一轮，再按 45% 压会糊成近黑，故只压到 72%。
+        bool onLightSurface = RelativeLuminance(surface) >= 0.5;
+        double shadowL = l * (onLightSurface ? 0.72 : 0.45);
         double shadowS = Math.Min(100.0, s * 1.15);
 
         var (r, g, b) = ColorMath.HslToRgb(h, shadowS, shadowL);
@@ -112,7 +114,7 @@ public static class LogoPaletteFactory
                 Color.FromRgb(0xD8, 0xD8, 0xDC),
                 Color.FromRgb(0xA8, 0xA8, 0xAC))
             : new AppThemeService.LogoPalette(
-                Color.FromRgb(0x6E, 0x6E, 0x76),
-                Color.FromRgb(0x4A, 0x4A, 0x52));
+                Color.FromRgb(0x77, 0x77, 0x80),
+                Color.FromRgb(0x52, 0x52, 0x5A));
     }
 }

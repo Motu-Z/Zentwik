@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- 浅色令牌：与 Tokens.Dark 键集合逐条对齐，只换取值不换结构 -->
 
@@ -21,8 +22,9 @@
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF71717A" />
     <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FFA1A1AA" />
 
-    <!-- 图标：细笔画在浅底上会「胀」，比同色文字显重，故比 TextSecondaryBrush 提亮一档 -->
-    <SolidColorBrush x:Key="IconBrush" Color="#FF82828B" />
+    <!-- 图标：细笔画在浅底上会「胀」，比同色文字显重，故比 TextSecondaryBrush 提亮一档；描边也收细一档 -->
+    <SolidColorBrush x:Key="IconBrush" Color="#FF8F8F98" />
+    <sys:Double x:Key="IconStrokeThickness">1.4</sys:Double>
 
     <!-- 控件表面 -->
     <SolidColorBrush x:Key="ControlBgBrush" Color="#FFFFFFFF" />

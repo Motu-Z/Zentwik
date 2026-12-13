@@ -1367,7 +1367,7 @@
 
     <!-- 图标路径默认外观 -->
     <Style x:Key="IconGlyphStyle" TargetType="Path">
-        <Setter Property="StrokeThickness" Value="1.6" />
+        <Setter Property="StrokeThickness" Value="{DynamicResource IconStrokeThickness}" />
         <Setter Property="StrokeStartLineCap" Value="Round" />
         <Setter Property="StrokeEndLineCap" Value="Round" />
         <Setter Property="StrokeLineJoin" Value="Round" />

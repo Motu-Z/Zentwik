@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
     <!-- 深色令牌，取值来自参考稿。与 Tokens.Light 的键集合必须完全一致：主题切换是整份字典按 key 覆盖。强调色不在这，由 AppThemeService 注入 -->
 
@@ -26,6 +27,7 @@
 
     <!-- 图标：深底上细笔画不发胀，与次要文字同色即可 -->
     <SolidColorBrush x:Key="IconBrush" Color="#FF71717A" />
+    <sys:Double x:Key="IconStrokeThickness">1.6</sys:Double>
 
     <!-- 控件表面 -->
     <SolidColorBrush x:Key="ControlBgBrush" Color="#FF111114" />
