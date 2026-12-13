@@ -156,11 +156,13 @@ public partial class PowerViewModel : ObservableObject
     public ObservableCollection<PowerScheme> Schemes { get; } = new();
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SetActiveSchemeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ApplyCommand))]
     private PowerScheme? _selectedScheme;
 
     partial void OnSelectedSchemeChanged(PowerScheme? value)
     {
+        OnPropertyChanged(nameof(CanApply));
+
         if (_suppressSchemeSwitch || value is null)
         {
             return;
@@ -172,8 +174,7 @@ public partial class PowerViewModel : ObservableObject
         }
 
         // 换查看对象会把还没应用的改动冲掉，先确认。
-        // 注意这里不切系统方案：选中只决定「面板在看哪一份」，
-        // 改系统当前计划是显式动作（见 SetActiveSchemeCommand）。
+        // 选中只决定「面板在看哪一份」，切系统计划并进「保存并应用」，不单独成一步。
         if (IsDirty)
         {
             PowerScheme target = value;
@@ -300,18 +301,9 @@ public partial class PowerViewModel : ObservableObject
         }
     }
 
-    /// <summary>把系统当前计划换成选中这一份。这是唯一会改变系统状态的入口。</summary>
-    [RelayCommand(CanExecute = nameof(CanSetActiveScheme))]
-    private async Task SetActiveSchemeAsync()
-    {
-        if (SelectedScheme is not { } scheme || scheme.Guid == ActiveSchemeGuid)
-            return;
-
-        await SwitchSchemeAsync(scheme).ConfigureAwait(true);
-    }
-
-    private bool CanSetActiveScheme =>
-        SelectedScheme is { } scheme && scheme.Guid != ActiveSchemeGuid;
+    /// <summary>所选方案不是系统当前计划时为 true。「保存并应用」据此一并切换。</summary>
+    private bool SwitchPending =>
+        SelectedScheme is { } scheme && scheme.Guid != ActiveSchemeGuid && scheme.Guid != Guid.Empty;
 
     [ObservableProperty]
     private Guid _activeSchemeGuid;
@@ -324,14 +316,6 @@ public partial class PowerViewModel : ObservableObject
     /// <summary>本机有没有电池。false 时界面上不出现电池分段。</summary>
     [ObservableProperty]
     private bool _hasBattery;
-
-    /// <summary>此刻是否在用电池。由快照的 <c>onAcPower</c> 推出。</summary>
-    [ObservableProperty]
-    private bool _isOnBattery;
-
-    public string SupplyLabel => IsOnBattery ? "电池供电" : "交流电";
-
-    partial void OnIsOnBatteryChanged(bool value) => OnPropertyChanged(nameof(SupplyLabel));
 
     // 分段
 
@@ -527,7 +511,10 @@ public partial class PowerViewModel : ObservableObject
 
     /// <summary>「保存并应用」是否可点。</summary>
     public bool CanApply =>
-        (IsDirty || DiffersFromSystem || (PlanHub.Power.Current is null && !PlanHub.SuppressWorkerInit))
+        (IsDirty
+         || DiffersFromSystem
+         || SwitchPending
+         || (PlanHub.Power.Current is null && !PlanHub.SuppressWorkerInit))
         && !IsBusy
         && IsWorkerAvailable;
 
@@ -814,6 +801,7 @@ public partial class PowerViewModel : ObservableObject
                     .ConfigureAwait(true))
             {
                 SyncPlanDirty();
+                await SwitchIfPendingAsync().ConfigureAwait(true);
             }
 
             return;
@@ -833,6 +821,7 @@ public partial class PowerViewModel : ObservableObject
                 ToastService.Instance.Show($"已新建「{newPlanName}」");
             }
 
+            await SwitchIfPendingAsync().ConfigureAwait(true);
             return;
         }
 
@@ -875,7 +864,13 @@ public partial class PowerViewModel : ObservableObject
             }
             else
             {
-                ToastService.Instance.Show($"已应用到「{CurrentPlanName()}」");
+                string name = CurrentPlanName();
+                bool pending = SwitchPending;
+                bool switched = await SwitchIfPendingAsync().ConfigureAwait(true);
+
+                ToastService.Instance.Show(pending && switched
+                    ? $"已应用到「{name}」并设为当前计划"
+                    : $"已应用到「{name}」");
             }
         }
         catch (Exception ex)
@@ -984,14 +979,14 @@ public partial class PowerViewModel : ObservableObject
             return;
 
         ConfirmService.Instance.Request(
-            "恢复应用前值",
+            "撤销上次应用",
             new[]
             {
                 $"把「{scheme.Name}」的八项参数写回上次应用之前的取值",
-                "前值在第一次应用该方案时记录；没记录过就无从恢复",
+                "前值在第一次应用该方案时记录；没记录过就无从撤销",
             },
             () => AsyncRunner.Fire(() => RestorePreviousCoreAsync(scheme)),
-            "恢复");
+            "撤销");
     }
 
     private async Task RestorePreviousCoreAsync(PowerScheme scheme)
@@ -1052,11 +1047,22 @@ public partial class PowerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isCreateMenuOpen;
 
-    [RelayCommand]
-    private void OpenCreateMenu() => IsCreateMenuOpen = true;
+    [ObservableProperty]
+    private bool _isRestoreMenuOpen;
 
     [RelayCommand]
-    private void CloseCreateMenu() => IsCreateMenuOpen = false;
+    private void OpenCreateMenu()
+    {
+        IsRestoreMenuOpen = false;
+        IsCreateMenuOpen = true;
+    }
+
+    [RelayCommand]
+    private void OpenRestoreMenu()
+    {
+        IsCreateMenuOpen = false;
+        IsRestoreMenuOpen = true;
+    }
 
     /// <summary>导入 .pow：选文件 → 服务端导入并记基线 → 刷新列表并选中新方案。</summary>
     [RelayCommand(CanExecute = nameof(CanOperate))]
@@ -1514,6 +1520,16 @@ public partial class PowerViewModel : ObservableObject
 
     // 方案切换
 
+    /// <summary>所选方案不是系统当前计划时切过去；返回切换后是否已生效。</summary>
+    private async Task<bool> SwitchIfPendingAsync()
+    {
+        if (!SwitchPending || SelectedScheme is not { } scheme)
+            return true;
+
+        await SwitchSchemeAsync(scheme).ConfigureAwait(true);
+        return ActiveSchemeGuid == scheme.Guid;
+    }
+
     private async Task SwitchSchemeAsync(PowerScheme scheme)
     {
         IsBusy = true;
@@ -1608,7 +1624,6 @@ public partial class PowerViewModel : ObservableObject
         try
         {
             HasBattery = snapshot.HasBattery;
-            IsOnBattery = snapshot.OnAcPower == false;
 
             _ac.Epp = snapshot.Epp ?? _ac.Epp;
             _ac.EppSupported = snapshot.EppSupported;
