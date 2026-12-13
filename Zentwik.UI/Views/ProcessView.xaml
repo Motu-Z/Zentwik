@@ -154,7 +154,7 @@
 
                             <Path Grid.Column="0"
                                   Data="M10 4 A6 6 0 1 0 10 16 A6 6 0 1 0 10 4 M14.5 14.5 L19 19"
-                                  Stroke="{DynamicResource TextSecondaryBrush}"
+                                  Stroke="{DynamicResource IconBrush}"
                                   StrokeThickness="1.6"
                                   Width="15" Height="15"
                                   Stretch="Uniform"

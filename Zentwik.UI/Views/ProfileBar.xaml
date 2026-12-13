@@ -68,7 +68,7 @@
                            Visibility="{Binding ShowMark, Converter={StaticResource BoolToVis}}" />
 
                 <Path Data="M0 0 L4 4 L8 0"
-                      Stroke="{DynamicResource TextSecondaryBrush}"
+                      Stroke="{DynamicResource IconBrush}"
                       StrokeThickness="1.4"
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round"

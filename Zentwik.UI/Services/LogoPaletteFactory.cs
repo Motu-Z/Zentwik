@@ -105,12 +105,14 @@ public static class LogoPaletteFactory
     /// <summary>托盘图标配色：不跟随强调色，只跟随任务栏明暗（深→亮灰，浅→暗灰）。</summary>
     public static AppThemeService.LogoPalette BuildForTray(bool darkTaskbar)
     {
+        // 浅底上的深色细笔画会「胀」，比同等对比度的亮底深笔画显重；
+        // 亮色档因此取更低对比度（约 4.5:1，深色档约 11.7:1），让两侧观感重量对齐。
         return darkTaskbar
             ? new AppThemeService.LogoPalette(
                 Color.FromRgb(0xD8, 0xD8, 0xDC),
                 Color.FromRgb(0xA8, 0xA8, 0xAC))
             : new AppThemeService.LogoPalette(
-                Color.FromRgb(0x5A, 0x5A, 0x60),
-                Color.FromRgb(0x33, 0x33, 0x38));
+                Color.FromRgb(0x6E, 0x6E, 0x76),
+                Color.FromRgb(0x4A, 0x4A, 0x52));
     }
 }

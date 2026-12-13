@@ -21,6 +21,9 @@
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF71717A" />
     <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FFA1A1AA" />
 
+    <!-- 图标：细笔画在浅底上会「胀」，比同色文字显重，故比 TextSecondaryBrush 提亮一档 -->
+    <SolidColorBrush x:Key="IconBrush" Color="#FF82828B" />
+
     <!-- 控件表面 -->
     <SolidColorBrush x:Key="ControlBgBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="ControlBorderBrush" Color="#FFE4E4E7" />

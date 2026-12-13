@@ -272,7 +272,7 @@
         <Setter Property="Width" Value="28" />
         <Setter Property="Height" Value="28" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource IconBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
         <Setter Property="Template">
@@ -335,7 +335,7 @@
         <Setter Property="Width" Value="34" />
         <Setter Property="Height" Value="26" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource IconBrush}" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -368,7 +368,7 @@
         <Setter Property="Height" Value="{x:Static lm:LayoutMetrics.NavItemHeight}" />
         <Setter Property="Margin" Value="0,0,0,8" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource IconBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
         <Setter Property="ToolTipService.Placement" Value="Right" />
@@ -404,7 +404,7 @@
                                        Margin="12,0,12,0"
                                        FontSize="14"
                                        FontWeight="SemiBold"
-                                       Foreground="{TemplateBinding Foreground}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center"
                                        Opacity="0"
                                        TextTrimming="CharacterEllipsis" />
@@ -414,11 +414,13 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chip" Property="Background" Value="{DynamicResource PanelHoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
                             <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <DataTrigger Binding="{Binding Source={x:Static vm:ShellState.Instance}, Path=IsExpanded}"
                                      Value="True">
@@ -439,7 +441,7 @@
         <Setter Property="Width" Value="28" />
         <Setter Property="Height" Value="28" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource IconBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
         <Setter Property="Template">
@@ -923,7 +925,7 @@
                             CornerRadius="4">
                         <Path x:Name="Arrow"
                               Data="M0 0 L4 4 L8 0"
-                              Stroke="{DynamicResource TextSecondaryBrush}"
+                              Stroke="{DynamicResource IconBrush}"
                               StrokeThickness="1.4"
                               StrokeStartLineCap="Round"
                               StrokeEndLineCap="Round"
