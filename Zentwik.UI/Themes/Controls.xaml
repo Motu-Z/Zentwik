@@ -621,8 +621,8 @@
 
     <!-- 行头开关：圆环 + 内点，开 = 由本工具控制 -->
     <Style x:Key="ControlToggleStyle" TargetType="ToggleButton">
-        <Setter Property="Width" Value="20" />
-        <Setter Property="Height" Value="20" />
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
         <Setter Property="Template">
@@ -630,13 +630,13 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid Background="Transparent">
                         <Ellipse x:Name="Ring"
-                                 Width="18" Height="18"
+                                 Width="12" Height="12"
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
                                  Stroke="{DynamicResource LineStrongBrush}"
-                                 StrokeThickness="2" />
+                                 StrokeThickness="1.5" />
                         <Ellipse x:Name="Dot"
-                                 Width="7" Height="7"
+                                 Width="5" Height="5"
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
                                  Fill="{DynamicResource AccentBrush}"
@@ -1461,10 +1461,10 @@
         </Setter>
     </Style>
 
-    <!-- 段头单个操作：与分段按钮同一套视觉，无选中态 -->
+    <!-- 段头单个操作：与筛选胶囊同一套视觉（描边 + 无选中态） -->
     <Style x:Key="SegmentChipButtonStyle" TargetType="Button">
         <Setter Property="Height" Value="28" />
-        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="Padding" Value="12,0" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Cursor" Value="Hand" />
@@ -1474,7 +1474,7 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
                             Background="Transparent"
-                            BorderBrush="Transparent"
+                            BorderBrush="{DynamicResource LineBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             SnapsToDevicePixels="True">
@@ -1486,7 +1486,6 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PanelHoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
