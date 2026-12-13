@@ -26,6 +26,9 @@
     <SolidColorBrush x:Key="IconBrush" Color="#FF8F8F98" />
     <sys:Double x:Key="IconStrokeThickness">1.4</sys:Double>
 
+    <!-- 滑块：实心圆点用正文色会压成近黑，退到色阶中段 -->
+    <SolidColorBrush x:Key="SliderThumbBrush" Color="#FF52525B" />
+
     <!-- 控件表面 -->
     <SolidColorBrush x:Key="ControlBgBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="ControlBorderBrush" Color="#FFE4E4E7" />
