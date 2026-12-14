@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- WPF 前端；经命名管道与 Worker 通信，版本号在此唯一定义。 -->
+  <!-- WPF 前端；经命名管道与 Worker 通信。 -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -18,17 +18,12 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
 
-    <Version>2.6.0-can31</Version>
-    <FileVersion>2.4.6.0</FileVersion>
-    <AssemblyVersion>2.4.6.0</AssemblyVersion>
-
     <!-- 图标内含 16～256 七档，任意缩放均有原生帧。 -->
     <ApplicationIcon>Assets\Zentwik.ico</ApplicationIcon>
 
     <!-- 与 Worker 同目录输出，否则开机自启会拉起另一份 UI。 -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <OutputPath Condition="'$(Configuration)' == 'Release'">D:\Projects\Zentwik Project\Zentwik-App\</OutputPath>
-    <OutputPath Condition="'$(Configuration)' != 'Release'">D:\Projects\Zentwik Project\Zentwik-App\$(Configuration)\</OutputPath>
+    <OutputPath>$(ZentwikAppDir)$(Configuration)\</OutputPath>
   </PropertyGroup>
 
   <ItemGroup>

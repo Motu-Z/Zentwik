@@ -8,10 +8,6 @@
     <AssemblyName>Zentwik.Core</AssemblyName>
     <LangVersion>latest</LangVersion>
 
-    <Version>2.6.0-can31</Version>
-    <FileVersion>2.4.6.0</FileVersion>
-    <AssemblyVersion>2.4.6.0</AssemblyVersion>
-
     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>

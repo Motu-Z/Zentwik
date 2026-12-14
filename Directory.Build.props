@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- 版本号唯一来源。本地构建取前缀与后缀，发版由 CI 按 tag 传 -p:Version 覆盖。
+       FileVersion / AssemblyVersion 从前缀推导，改版本只动这两行。 -->
+  <PropertyGroup>
+    <VersionPrefix>2.6.0</VersionPrefix>
+    <VersionSuffix>can31</VersionSuffix>
+    <FileVersion>$(VersionPrefix).0</FileVersion>
+    <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
+  </PropertyGroup>
+
+  <!-- UI 与 Worker 必须同目录：开机自启、命名管道拉起都按 exe 同级找对方。
+       路径相对仓库根，克隆到任何位置都不会落到别人的盘符上。 -->
+  <PropertyGroup>
+    <ZentwikAppDir>$(MSBuildThisFileDirectory)artifacts\app\</ZentwikAppDir>
+  </PropertyGroup>
+
+</Project>
