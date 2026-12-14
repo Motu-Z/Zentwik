@@ -1,10 +1,9 @@
 <Project>
 
-  <!-- 版本号唯一来源。本地构建取前缀与后缀，发版由 CI 按 tag 传 -p:Version 覆盖。
-       FileVersion / AssemblyVersion 从前缀推导，改版本只动这两行。 -->
+  <!-- 版本号唯一来源。本地构建取前缀，发版由 CI 按 tag 传 -p:Version 覆盖。
+       FileVersion / AssemblyVersion 从前缀推导，改版本只动这一行。 -->
   <PropertyGroup>
     <VersionPrefix>2.6.0</VersionPrefix>
-    <VersionSuffix>can31</VersionSuffix>
     <FileVersion>$(VersionPrefix).0</FileVersion>
     <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
   </PropertyGroup>
