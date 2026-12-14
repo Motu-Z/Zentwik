@@ -64,9 +64,10 @@ jobs:
 
     - name: Publish UI (standalone)
       run: |
-        # 不开自解包：单文件把原生库解到 %TEMP%\.net 会留残留，换机器还可能因权限失败。
-        # 代价是产物多出 5 个原生 DLL，体积与自解包基本持平。
-        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:EnableCompressionInSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
+        # 开自解包：5 个 WPF 原生库（D3DCompiler/PenImc/PresentationNative/vcruntime/wpfgfx）
+        # 压进单文件，包内只有 UI、Worker 两个 exe 和 PawnIO。关闭自解包会让它们散落在 exe 旁边。
+        # 代价是首次启动把原生库解到 %TEMP%\.net\Zentwik.UI\<版本哈希>；按版本复用，卸载时整棵删除。
+        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
 
     - name: Assemble packages
       run: |
@@ -87,18 +88,8 @@ jobs:
     - name: Create archives
       run: |
         $v = "${{ steps.ver.outputs.version }}"
-        # 预选提示塞进 data 目录，别在 exe 旁边丢文件；它只让首次询问预选「程序目录」。
-        # 装到 Program Files 后数据仍须留在用户配置目录，否则写配置会因无权限失败。
-        $zips = @(
-          @{ Src = './pkg-lite';       Stage = './pkg-lite-zip';       Out = "./Zentwik-$v-Lite.zip" },
-          @{ Src = './pkg-standalone'; Stage = './pkg-standalone-zip'; Out = "./Zentwik-$v-Standalone.zip" }
-        )
-        foreach ($z in $zips) {
-          Copy-Item $z.Src $z.Stage -Recurse -Force
-          New-Item -ItemType Directory -Force (Join-Path $z.Stage 'data') | Out-Null
-          New-Item -ItemType File -Force (Join-Path $z.Stage 'data/portable.marker') | Out-Null
-          Compress-Archive -Path (Join-Path $z.Stage '*') -DestinationPath $z.Out
-        }
+        Compress-Archive -Path ./pkg-lite/* -DestinationPath "./Zentwik-$v-Lite.zip"
+        Compress-Archive -Path ./pkg-standalone/* -DestinationPath "./Zentwik-$v-Standalone.zip"
         Get-ChildItem ./Zentwik-*.zip | Select-Object Name,Length | Format-Table -AutoSize | Out-String | Write-Host
 
     - name: Install Inno Setup

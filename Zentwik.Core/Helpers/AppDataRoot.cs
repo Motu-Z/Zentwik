@@ -38,9 +38,6 @@ namespace Zentwik.Core.Helpers
     {
         public const string RecordFileName = "location.json";
 
-        /// <summary>便携标记。只作为首次询问的预选提示，不决定落点。</summary>
-        public const string PortableMarkerFileName = "portable.marker";
-
         public const string PortableDataDirectoryName = "data";
 
         private const string ModeAppData = "appdata";
@@ -72,13 +69,9 @@ namespace Zentwik.Core.Helpers
         /// <summary>程序目录布局的记录就放在 data 里，不往 exe 旁边丢文件。</summary>
         private static string ProgramRecordPath => Path.Combine(ProgramDirectoryRoot, RecordFileName);
 
-        /// <summary>解压包自带的预选提示，同样藏在 data 里，选完即删。</summary>
-        private static string ProgramMarkerPath => Path.Combine(ProgramDirectoryRoot, PortableMarkerFileName);
-
-        /// <summary>落点记录与预选提示都算引导文件，判断「目录里有没有数据」时要跳过。</summary>
+        /// <summary>落点记录算引导文件，判断「目录里有没有数据」时要跳过。</summary>
         public static bool IsBootstrapFile(string fileName) =>
-            fileName.Equals(RecordFileName, StringComparison.OrdinalIgnoreCase)
-            || fileName.Equals(PortableMarkerFileName, StringComparison.OrdinalIgnoreCase);
+            fileName.Equals(RecordFileName, StringComparison.OrdinalIgnoreCase);
 
         public static bool IsPortable => Kind == DataLocationKind.ProgramDirectory;
 
@@ -101,9 +94,12 @@ namespace Zentwik.Core.Helpers
             }
         }
 
-        /// <summary>首次询问的预选项：解压版建议跟程序走。</summary>
+        /// <summary>
+        /// 首次询问的预选：exe 同级写不进去就建议用户配置目录。
+        /// 解压版落在可写目录，安装版落在 Program Files，两者据此分开，不必再靠标记文件。
+        /// </summary>
         public static DataLocationKind SuggestedKind =>
-            File.Exists(ProgramMarkerPath)
+            TryPrepareDirectory(ProgramDirectoryRoot, out _)
                 ? DataLocationKind.ProgramDirectory
                 : DataLocationKind.AppData;
 
@@ -165,9 +161,6 @@ namespace Zentwik.Core.Helpers
                 TryDeleteRecord(string.Equals(target, exeRecord, StringComparison.OrdinalIgnoreCase)
                     ? appDataRecord
                     : exeRecord);
-
-                // 预选提示用完了，别在 data 里留着。
-                TryDeleteRecord(ProgramMarkerPath);
             }
 
             return written;

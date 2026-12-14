@@ -2,8 +2,12 @@
 
 ## [未发布]
 
+## [2.6.0-can31]
+
 ### 变更
-- 位置记录改放数据目录内，不再在 exe 旁边留 `location.json`；预选提示同样收进 `data`
+- Standalone 恢复单文件自解包，包内回到 `Zentwik.UI.exe`、`Zentwik.Worker.exe` 与 `PawnIO` 四项，不再散落 5 个原生 DLL
+- 去掉 `portable.marker`：首次询问的预选项改按 exe 同级能否写入判断，解压版与安装版各得其所
+- 位置记录改放数据目录内，不再在 exe 旁边留 `location.json`
 
 ## [2.6.0-can30]
 
