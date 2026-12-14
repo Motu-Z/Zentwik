@@ -69,6 +69,17 @@ namespace Zentwik.Core.Helpers
         public static string ProgramDirectoryRoot =>
             Path.Combine(AppContext.BaseDirectory, PortableDataDirectoryName);
 
+        /// <summary>程序目录布局的记录就放在 data 里，不往 exe 旁边丢文件。</summary>
+        private static string ProgramRecordPath => Path.Combine(ProgramDirectoryRoot, RecordFileName);
+
+        /// <summary>解压包自带的预选提示，同样藏在 data 里，选完即删。</summary>
+        private static string ProgramMarkerPath => Path.Combine(ProgramDirectoryRoot, PortableMarkerFileName);
+
+        /// <summary>落点记录与预选提示都算引导文件，判断「目录里有没有数据」时要跳过。</summary>
+        public static bool IsBootstrapFile(string fileName) =>
+            fileName.Equals(RecordFileName, StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals(PortableMarkerFileName, StringComparison.OrdinalIgnoreCase);
+
         public static bool IsPortable => Kind == DataLocationKind.ProgramDirectory;
 
         public static DataLocationKind Kind
@@ -92,7 +103,7 @@ namespace Zentwik.Core.Helpers
 
         /// <summary>首次询问的预选项：解压版建议跟程序走。</summary>
         public static DataLocationKind SuggestedKind =>
-            File.Exists(Path.Combine(AppContext.BaseDirectory, PortableMarkerFileName))
+            File.Exists(ProgramMarkerPath)
                 ? DataLocationKind.ProgramDirectory
                 : DataLocationKind.AppData;
 
@@ -135,10 +146,10 @@ namespace Zentwik.Core.Helpers
                 Root = actual == DataLocationKind.Custom ? resolved : null,
             };
 
-            string exeRecord = Path.Combine(AppContext.BaseDirectory, RecordFileName);
+            string exeRecord = ProgramRecordPath;
             string appDataRecord = Path.Combine(InstallerRoot, RecordFileName);
 
-            // 程序目录布局写 exe 同级，整包搬走仍然有效；写不进去就退到 %AppData%。
+            // 程序目录布局写进 data，整包搬走仍然有效；写不进去就退到 %AppData%。
             string target = actual == DataLocationKind.ProgramDirectory ? exeRecord : appDataRecord;
             bool written = TryWriteRecord(target, record);
 
@@ -150,10 +161,13 @@ namespace Zentwik.Core.Helpers
 
             if (written)
             {
-                // 只留一份：exe 同级优先级最高，留着旧的会永久盖掉这次的选择。
+                // 只留一份：程序目录那份优先级最高，留着旧的会永久盖掉这次的选择。
                 TryDeleteRecord(string.Equals(target, exeRecord, StringComparison.OrdinalIgnoreCase)
                     ? appDataRecord
                     : exeRecord);
+
+                // 预选提示用完了，别在 data 里留着。
+                TryDeleteRecord(ProgramMarkerPath);
             }
 
             return written;
@@ -217,9 +231,8 @@ namespace Zentwik.Core.Helpers
 
                 _resolved = true;
 
-                // exe 同级优先：解压版整包搬走后，只有这一份还找得到。
-                if (TryReadRecord(Path.Combine(AppContext.BaseDirectory, RecordFileName),
-                        out DataLocationKind kind, out string? customRoot))
+                // data 里的记录优先：解压版整包搬走后，只有这一份还找得到。
+                if (TryReadRecord(ProgramRecordPath, out DataLocationKind kind, out string? customRoot))
                 {
                     Apply(kind, customRoot);
                     _decided = true;
@@ -317,14 +330,14 @@ namespace Zentwik.Core.Helpers
             }
         }
 
-        /// <summary>安装位置里是否已有真实配置。记录本身不算，它只是「问过了」的凭据。</summary>
+        /// <summary>安装位置里是否已有真实配置。引导文件不算。</summary>
         private static bool InstallerRootHasData()
         {
             try
             {
                 return Directory.Exists(InstallerRoot)
-                       && Directory.EnumerateFileSystemEntries(InstallerRoot).Any(entry =>
-                           !Path.GetFileName(entry).Equals(RecordFileName, StringComparison.OrdinalIgnoreCase));
+                       && Directory.EnumerateFileSystemEntries(InstallerRoot)
+                           .Any(entry => !IsBootstrapFile(Path.GetFileName(entry)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -191,8 +191,8 @@ internal static class DataLocationMover
 
             foreach (string file in Directory.EnumerateFiles(source))
             {
-                // 记录是「放哪儿」的凭据，搬过去会指回旧路径，由 Commit 重写。
-                if (IsRecord(file))
+                // 记录与预选提示是引导文件，搬过去会指回旧路径，由 Commit 重写。
+                if (IsBootstrapFile(file))
                 {
                     continue;
                 }
@@ -282,7 +282,8 @@ internal static class DataLocationMover
         try
         {
             return Directory.Exists(directory)
-                   && Directory.EnumerateFileSystemEntries(directory).Any(entry => !IsRecord(entry));
+                   && Directory.EnumerateFileSystemEntries(directory)
+                       .Any(entry => !IsBootstrapFile(entry));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -290,8 +291,8 @@ internal static class DataLocationMover
         }
     }
 
-    private static bool IsRecord(string path) =>
-        Path.GetFileName(path).Equals(AppDataRoot.RecordFileName, StringComparison.OrdinalIgnoreCase);
+    private static bool IsBootstrapFile(string path) =>
+        AppDataRoot.IsBootstrapFile(Path.GetFileName(path));
 
     private static bool SamePath(string left, string right) =>
         string.Equals(

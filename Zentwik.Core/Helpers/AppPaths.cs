@@ -225,9 +225,9 @@ namespace Zentwik.Core.Helpers
                 if (!Directory.Exists(directory))
                     return false;
 
-                // 位置记录不算内容：它是「问过了」的凭据，当内容看的话升级用户永远不搬迁。
-                return Directory.EnumerateFileSystemEntries(directory).Any(entry =>
-                    !Path.GetFileName(entry).Equals(AppDataRoot.RecordFileName, StringComparison.OrdinalIgnoreCase));
+                // 引导文件不算内容：记录只是「问过了」的凭据，当内容看的话升级用户永远不搬迁。
+                return Directory.EnumerateFileSystemEntries(directory)
+                    .Any(entry => !AppDataRoot.IsBootstrapFile(Path.GetFileName(entry)));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

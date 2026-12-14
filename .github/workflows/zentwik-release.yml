@@ -87,7 +87,7 @@ jobs:
     - name: Create archives
       run: |
         $v = "${{ steps.ver.outputs.version }}"
-        # 便携标记只进 zip，不进安装包：它只用于把首次启动询问窗的「程序目录」预选上。
+        # 预选提示塞进 data 目录，别在 exe 旁边丢文件；它只让首次询问预选「程序目录」。
         # 装到 Program Files 后数据仍须留在用户配置目录，否则写配置会因无权限失败。
         $zips = @(
           @{ Src = './pkg-lite';       Stage = './pkg-lite-zip';       Out = "./Zentwik-$v-Lite.zip" },
@@ -95,7 +95,8 @@ jobs:
         )
         foreach ($z in $zips) {
           Copy-Item $z.Src $z.Stage -Recurse -Force
-          New-Item -ItemType File -Force (Join-Path $z.Stage 'portable.marker') | Out-Null
+          New-Item -ItemType Directory -Force (Join-Path $z.Stage 'data') | Out-Null
+          New-Item -ItemType File -Force (Join-Path $z.Stage 'data/portable.marker') | Out-Null
           Compress-Archive -Path (Join-Path $z.Stage '*') -DestinationPath $z.Out
         }
         Get-ChildItem ./Zentwik-*.zip | Select-Object Name,Length | Format-Table -AutoSize | Out-String | Write-Host
