@@ -16,7 +16,7 @@
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType">
 
-    <!-- 只做首次选择，标题栏给拖拽用，不给缩放 -->
+    <!-- 只做位置选择，标题栏给拖拽用，不给缩放 -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="48"
                             ResizeBorderThickness="0"
@@ -81,12 +81,11 @@
             </Setter>
         </Style>
 
-        <!-- 卡片里的路径行：等宽字体，长路径靠省略号收，不撑破卡片 -->
-        <Style x:Key="PathLineStyle" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,7,0,0" />
+        <!-- 路径就是选项名：等宽字体，长路径靠省略号收，不撑破卡片 -->
+        <Style x:Key="PathHeadlineStyle" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{DynamicResource AppMonoFontFamily}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="TextWrapping" Value="NoWrap" />
         </Style>
@@ -99,12 +98,6 @@
             <!-- 用次级正文色而不是三级：选中卡会垫一层强调色淡底，
                  三级色压在上面直接掉到 3:1 以下，说明文字看着像被禁用了。 -->
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-        </Style>
-
-        <Style x:Key="OptionTitleStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         </Style>
     </Window.Resources>
 
@@ -143,12 +136,12 @@
 
             <!-- 正文 -->
             <StackPanel Grid.Row="1" Margin="24,0,24,0">
-                <TextBlock Text="数据存放位置"
+                <TextBlock x:Name="HeadingText"
                            FontSize="18"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}" />
 
-                <TextBlock Text="配置、方案与日志都会放在这里。只需要选一次，之后可以在「通用 → 数据」里查看。"
+                <TextBlock x:Name="SubheadingText"
                            Margin="0,8,0,0"
                            FontSize="13"
                            LineHeight="20"
@@ -156,21 +149,20 @@
                            Foreground="{DynamicResource TextSecondaryBrush}" />
 
                 <StackPanel Margin="0,20,0,0">
-                    <!-- 1. 用户配置目录 -->
+                    <!-- 用户配置目录 -->
                     <RadioButton x:Name="OptionAppData"
                                  GroupName="DataLocation"
                                  Style="{StaticResource LocationOptionStyle}"
                                  automation:AutomationProperties.Name="用户配置目录"
                                  Checked="OnOptionChecked">
                         <StackPanel>
-                            <TextBlock Text="用户配置目录" Style="{StaticResource OptionTitleStyle}" />
-                            <TextBlock x:Name="AppDataPathText" Style="{StaticResource PathLineStyle}" />
+                            <TextBlock x:Name="AppDataPathText" Style="{StaticResource PathHeadlineStyle}" />
                             <TextBlock Text="安装版的默认位置。每个 Windows 用户各存一份，卸载时一并清理。"
                                        Style="{StaticResource OptionHintStyle}" />
                         </StackPanel>
                     </RadioButton>
 
-                    <!-- 2. 程序目录 -->
+                    <!-- 程序目录 -->
                     <RadioButton x:Name="OptionProgram"
                                  GroupName="DataLocation"
                                  Margin="0,10,0,0"
@@ -178,29 +170,14 @@
                                  automation:AutomationProperties.Name="程序目录"
                                  Checked="OnOptionChecked">
                         <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="程序目录" Style="{StaticResource OptionTitleStyle}" />
-
-                                <Border x:Name="ProgramTag"
-                                        Margin="8,0,0,0"
-                                        Padding="6,1"
-                                        CornerRadius="3"
-                                        VerticalAlignment="Center"
-                                        Background="{DynamicResource AccentSubtleBrush}">
-                                    <TextBlock Text="解压版推荐"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource AccentBrush}" />
-                                </Border>
-                            </StackPanel>
-
-                            <TextBlock x:Name="ProgramPathText" Style="{StaticResource PathLineStyle}" />
+                            <TextBlock x:Name="ProgramPathText" Style="{StaticResource PathHeadlineStyle}" />
                             <TextBlock x:Name="ProgramHintText"
                                        Text="数据与程序放在一起。整个文件夹复制到别处，配置和方案照旧生效。"
                                        Style="{StaticResource OptionHintStyle}" />
                         </StackPanel>
                     </RadioButton>
 
-                    <!-- 3. 自定义目录 -->
+                    <!-- 自定义目录 -->
                     <RadioButton x:Name="OptionCustom"
                                  GroupName="DataLocation"
                                  Margin="0,10,0,0"
@@ -214,10 +191,10 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock Grid.Column="0"
-                                           Text="自定义目录"
+                                <TextBlock x:Name="CustomPathText"
+                                           Grid.Column="0"
                                            VerticalAlignment="Center"
-                                           Style="{StaticResource OptionTitleStyle}" />
+                                           Style="{StaticResource PathHeadlineStyle}" />
 
                                 <Button Grid.Column="1"
                                         Height="24"
@@ -230,7 +207,6 @@
                                 </Button>
                             </Grid>
 
-                            <TextBlock x:Name="CustomPathText" Style="{StaticResource PathLineStyle}" />
                             <TextBlock Text="指定任意可写目录，例如第二块硬盘或同步盘里的文件夹。"
                                        Style="{StaticResource OptionHintStyle}" />
                         </StackPanel>
@@ -254,20 +230,20 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0"
+                <TextBlock x:Name="FooterNoteText"
+                           Grid.Column="0"
                            VerticalAlignment="Center"
                            FontSize="12"
                            TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextTertiaryBrush}"
-                           Text="选定后立即生效。" />
+                           Foreground="{DynamicResource TextTertiaryBrush}" />
 
                 <Button Grid.Column="1"
                         Height="34"
                         Padding="22,0"
                         Style="{StaticResource PrimaryButtonStyle}"
-                        automation:AutomationProperties.Name="开始使用"
+                        automation:AutomationProperties.Name="确认数据位置"
                         Click="OnConfirmClick">
-                    <TextBlock Text="开始使用" />
+                    <TextBlock x:Name="ConfirmButtonText" />
                 </Button>
             </Grid>
         </Grid>

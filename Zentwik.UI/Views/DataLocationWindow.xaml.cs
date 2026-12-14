@@ -1,19 +1,12 @@
 using System.Windows;
-using System.Windows.Controls;
 using Microsoft.Win32;
 using Zentwik.Core.Helpers;
 
 namespace Zentwik.UI.Views;
 
 /// <summary>
-/// 首次启动的数据位置询问窗。
-/// <para>
-/// 三个选项对应 <see cref="DataLocationKind"/> 的三种落点，确认时把结果留在
-/// <see cref="SelectedKind"/> / <see cref="SelectedRoot"/> 上，由调用方负责落盘。
-/// </para>
-/// <para>
-/// 关掉窗口等于「按预选值继续」：首次启动不该出现「取消了所以进不去」的死路。
-/// </para>
+/// 数据位置选择窗。首次启动与运行期更换共用同一套卡片，只是标题与按钮措辞不同。
+/// 关掉窗口等于「按预选值继续」，首次启动不该出现「取消了所以进不去」的死路。
 /// </summary>
 public partial class DataLocationWindow : Window
 {
@@ -23,7 +16,9 @@ public partial class DataLocationWindow : Window
     /// <summary>XAML 里的 IsChecked 会在构造期触发 Checked，那会儿字段还没就位。</summary>
     private bool _ready;
 
-    public DataLocationWindow(DataLocationKind suggested)
+    /// <param name="preset">预选落点：首次启动给建议值，更换时给当前值。</param>
+    /// <param name="changeMode">true = 运行期更换。</param>
+    public DataLocationWindow(DataLocationKind preset, bool changeMode = false)
     {
         InitializeComponent();
 
@@ -31,14 +26,23 @@ public partial class DataLocationWindow : Window
         ProgramPathText.Text = AppDataRoot.ProgramDirectoryRoot;
         CustomPathText.Text = "未选择目录";
 
+        ApplyMode(changeMode);
+
         // 解压到 Program Files 之类的位置时，程序目录根本写不进去。
         // 预选一个用不了的选项等于把用户往墙上带，直接退回用户配置目录。
         bool programUsable = AppDataRoot.TryPrepareDirectory(AppDataRoot.ProgramDirectoryRoot, out _);
 
-        if (suggested == DataLocationKind.ProgramDirectory && programUsable)
+        if (preset == DataLocationKind.ProgramDirectory && programUsable)
         {
             SelectedKind = DataLocationKind.ProgramDirectory;
             OptionProgram.IsChecked = true;
+        }
+        else if (preset == DataLocationKind.Custom)
+        {
+            _customRoot = AppDataRoot.Resolve();
+            CustomPathText.Text = _customRoot;
+            SelectedKind = DataLocationKind.Custom;
+            OptionCustom.IsChecked = true;
         }
         else
         {
@@ -46,7 +50,6 @@ public partial class DataLocationWindow : Window
             OptionAppData.IsChecked = true;
         }
 
-        ProgramTag.Visibility = programUsable ? Visibility.Visible : Visibility.Collapsed;
         OptionProgram.IsEnabled = programUsable;
 
         if (!programUsable)
@@ -63,6 +66,25 @@ public partial class DataLocationWindow : Window
 
     /// <summary>自定义位置时才有值。</summary>
     public string? SelectedRoot { get; private set; }
+
+    private void ApplyMode(bool changeMode)
+    {
+        if (changeMode)
+        {
+            Title = "更改数据位置";
+            HeadingText.Text = "更改数据位置";
+            SubheadingText.Text = "现有配置与日志会移动到新位置，原位置不再保留副本。";
+            ConfirmButtonText.Text = "移动并重启";
+            FooterNoteText.Text = "移动完成后自动重启。";
+            return;
+        }
+
+        Title = "数据存放位置";
+        HeadingText.Text = "数据存放位置";
+        SubheadingText.Text = "配置、方案与日志都会放在这里。只需要选一次，之后可以在「高级」页里更改。";
+        ConfirmButtonText.Text = "开始使用";
+        FooterNoteText.Text = "选定后立即生效。";
+    }
 
     private void OnOptionChecked(object sender, RoutedEventArgs e)
     {
@@ -95,7 +117,7 @@ public partial class DataLocationWindow : Window
         _customRoot = dialog.FolderName;
         CustomPathText.Text = _customRoot;
 
-        // 点「浏览」本身就是选它的意思，不用再让用户多点一次卡片。
+        // 点「选择」本身就是选它的意思，不用再让用户多点一次卡片。
         OptionCustom.IsChecked = true;
         HideError();
     }

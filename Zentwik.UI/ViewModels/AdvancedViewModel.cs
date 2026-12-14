@@ -14,6 +14,9 @@ public class AdvancedViewModel : ViewModelBase
     /// <summary>平台不支持调校时，安全区整组隐藏。</summary>
     public bool TuningSupported => WorkerStatus.Instance.IsTuningPlanSupported;
 
+    /// <summary>配置与日志的实际落点。换位置要重启，所以这里只读。</summary>
+    public string DataRootPath => Zentwik.Core.Helpers.AppDataRoot.Resolve();
+
     // 安全
 
     public bool SmartAntiBrick

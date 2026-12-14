@@ -250,19 +250,6 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public string ReleasesUrl => "https://github.com/Motu-Z/Zentwik/releases";
 
-    // 数据位置
-
-    /// <summary>配置与日志的实际落点。首次启动时选定，这里只读。</summary>
-    public string DataRootPath => Zentwik.Core.Helpers.AppDataRoot.Resolve();
-
-    /// <summary>落点名称，与首次启动询问窗的三个选项一一对应。</summary>
-    public string DataRootKindText => Zentwik.Core.Helpers.AppDataRoot.Kind switch
-    {
-        Zentwik.Core.Helpers.DataLocationKind.ProgramDirectory => "程序目录",
-        Zentwik.Core.Helpers.DataLocationKind.Custom => "自定义目录",
-        _ => "用户配置目录",
-    };
-
     // 入口
 
     /// <summary>桌面空白右键菜单。写 HKCU，不需要提权。</summary>

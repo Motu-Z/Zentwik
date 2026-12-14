@@ -24,6 +24,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 换过数据位置后的自我重启：旧实例还在释放单实例闸门，抢早了新进程会立刻退出。
+        string? delayArg = e.Args.FirstOrDefault(a => a.StartsWith("--restart-delay=", StringComparison.Ordinal));
+        if (delayArg is not null &&
+            int.TryParse(delayArg["--restart-delay=".Length..], out int restartDelayMs) &&
+            restartDelayMs is > 0 and <= 5000)
+        {
+            System.Threading.Thread.Sleep(restartDelayMs);
+        }
+
         // 桌面右键与快捷方式都可能被连点：第二个进程只负责把已有窗口叫到前面。
         bool diagnosticMode = IsDiagnosticMode(e.Args);
 
@@ -188,6 +197,29 @@ public partial class App : Application
 #endif
 
 #if DEBUG
+        // 数据搬移自检（诊断用）：搬移会动真文件，没有窗口可点，只能开个开关跑一遍。
+        int moveIndex = Array.FindIndex(e.Args, a => a == "--move-data");
+        if (moveIndex >= 0)
+        {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+
+            string? moveTarget = moveIndex + 1 < e.Args.Length && !e.Args[moveIndex + 1].StartsWith("--")
+                ? e.Args[moveIndex + 1]
+                : null;
+
+            bool moved = Services.DataLocationMover.TryApply(
+                Zentwik.Core.Helpers.DataLocationKind.Custom, moveTarget, out bool changed, out string moveError);
+
+            Console.WriteLine(
+                $"move: ok={moved} changed={changed} root={Services.DataLocationMover.CurrentRoot} error={moveError}");
+            Console.Out.Flush();
+
+            Shutdown(0);
+            return;
+        }
+#endif
+
+#if DEBUG
         // 首次启动询问窗的离屏截图（诊断用）：它正常只在「没问过」时出现，
         // 跑一次就落了记录，之后再也拍不到。
         int locationShotIndex = Array.FindIndex(e.Args, a => a == "--shot-location");
@@ -211,7 +243,8 @@ public partial class App : Application
             }
 
             var locationShot = new Views.DataLocationWindow(
-                Zentwik.Core.Helpers.AppDataRoot.SuggestedKind);
+                Zentwik.Core.Helpers.AppDataRoot.SuggestedKind,
+                changeMode: e.Args.Contains("--change"));
 
             // SizeToContent 下 Width/Height 是 NaN，得先真布局一次才量得到实际尺寸。
             locationShot.Show();
@@ -411,6 +444,6 @@ public partial class App : Application
 
     /// <summary>诊断参数下不参与单实例：自检与截图要能同时跑多个进程。</summary>
     private static bool IsDiagnosticMode(string[] args) =>
-        args.Any(a => a is "--screenshot" or "--trayicons" or "--shot-location");
+        args.Any(a => a is "--screenshot" or "--trayicons" or "--shot-location" or "--move-data");
 
 }

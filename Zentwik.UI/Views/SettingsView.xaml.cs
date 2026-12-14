@@ -162,30 +162,6 @@ public partial class SettingsView : UserControl
         OpenUrl((DataContext as SettingsViewModel)?.ReleasesUrl);
     }
 
-    /// <summary>「打开」按钮 → 在资源管理器里打开配置与日志所在目录。</summary>
-    private void OnOpenDataRootClick(object sender, RoutedEventArgs e)
-    {
-        string root = Zentwik.Core.Helpers.AppDataRoot.Resolve();
-
-        try
-        {
-            // 首次启动选完位置就建过目录了，这里补一次是为了「用户手动删了目录」的情况。
-            System.IO.Directory.CreateDirectory(root);
-
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = root,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex) when (ex is System.IO.IOException
-                                       or UnauthorizedAccessException
-                                       or System.ComponentModel.Win32Exception)
-        {
-            ToastService.Instance.ShowFailure($"打开数据目录失败：{ex.Message}");
-        }
-    }
-
     private static void OpenUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return;

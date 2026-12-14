@@ -191,6 +191,42 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
+                                <TextBlock Text="数据位置" Style="{StaticResource RowTitleStyle}" />
+
+                                <TextBlock Text="{Binding DataRootPath}"
+                                           Style="{StaticResource RowDescStyle}"
+                                           Margin="0,4,0,0"
+                                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                                           ToolTip="{Binding DataRootPath}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource ActionButtonStyle}"
+                                        automation:AutomationProperties.Name="打开数据目录"
+                                        Click="OnOpenDataRootClick">
+                                    <TextBlock Text="打开" />
+                                </Button>
+
+                                <Button Style="{StaticResource ActionButtonStyle}"
+                                        Margin="8,0,0,0"
+                                        automation:AutomationProperties.Name="更改数据位置"
+                                        Click="OnChangeDataRootClick">
+                                    <TextBlock Text="更改…" />
+                                </Button>
+                            </StackPanel>
+
+                            <Border Style="{StaticResource DashRuleStyle}" />
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource FlatRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
                                 <TextBlock Text="恢复默认电源策略" Style="{StaticResource RowTitleStyle}" />
 
                                 <TextBlock Text="电源参数回出厂折中值" Style="{StaticResource HintStyle}" />

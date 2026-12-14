@@ -101,8 +101,7 @@ namespace Zentwik.Core.Helpers
 
         private string ResolveRoot()
         {
-            // 自定义位置与程序目录布局：根目录就是用户选的那个，不拼产品名、也不搬旧目录 ——
-            // 旧目录只可能存在于 %AppData% 里，搬到这里只会污染用户指定的位置。
+            // 自定义位置与程序目录布局：根目录就是用户选的那个，不拼产品名、也不搬旧目录。
             if (!_migrate)
             {
                 EnsureDirectory(_rootDirectory);
@@ -226,8 +225,7 @@ namespace Zentwik.Core.Helpers
                 if (!Directory.Exists(directory))
                     return false;
 
-                // 位置记录本身不算内容：它由界面在首次启动时写下，
-                // 要是把它当内容，升级用户的旧目录就永远不会被搬过来了。
+                // 位置记录不算内容：它是「问过了」的凭据，当内容看的话升级用户永远不搬迁。
                 return Directory.EnumerateFileSystemEntries(directory).Any(entry =>
                     !Path.GetFileName(entry).Equals(AppDataRoot.RecordFileName, StringComparison.OrdinalIgnoreCase));
             }
