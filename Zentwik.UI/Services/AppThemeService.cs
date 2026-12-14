@@ -239,6 +239,23 @@ public sealed class AppThemeService
         });
     }
 
+    /// <summary>
+    /// 打开外观回写，并立刻回灌一次已保存的外观。
+    /// <para>
+    /// 首次启动时字典是在「数据根目录还没定」的阶段挂上的，那次 Initialize 读不到外观文件；
+    /// 用户选完位置后必须补这一次，否则换过数据位置的老用户会丢掉自己的主题与强调色。
+    /// </para>
+    /// </summary>
+    public void EnablePersistenceAndRestore()
+    {
+        PersistenceEnabled = true;
+
+        if (_initialized)
+        {
+            RestoreAppearance();
+        }
+    }
+
     /// <summary>把系统主题监听挂到指定窗口上</summary>
     public void AttachWindow(Window hostWindow)
     {

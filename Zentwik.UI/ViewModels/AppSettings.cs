@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Zentwik.Core.Helpers;
 using Zentwik.Core.Ipc;
 using Zentwik.UI.Services;
 
@@ -29,8 +30,7 @@ public sealed class AppSettings : ViewModelBase
     public static AppSettings Instance { get; } = new();
 
     private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik", "ui-settings.json");
+        AppDataRoot.Resolve(), "ui-settings.json");
 
     private bool _persistEnabled;
     private bool _applyingRemote;

@@ -241,6 +241,49 @@
                             </Border>
                         </StackPanel>
 
+                        <!-- 数据位置 -->
+                        <StackPanel Margin="0,48,0,0">
+                            <Border Style="{StaticResource SectionHeaderStyle}">
+                                <TextBlock Text="DATA / 数据" Style="{StaticResource SectionTitleStyle}" />
+                            </Border>
+
+                            <Border Style="{StaticResource FlatRowStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
+                                        <TextBlock Text="存放位置" Style="{StaticResource RowTitleStyle}" />
+
+                                        <TextBlock Text="{Binding DataRootKindText}" Style="{StaticResource HintStyle}" />
+
+                                        <!-- 路径单独一行：等宽字体 + 省略号，ToolTip 里给全文 -->
+                                        <TextBlock Text="{Binding DataRootPath}"
+                                                   Margin="0,4,0,0"
+                                                   FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding DataRootPath}" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Height="30"
+                                            Padding="14,0"
+                                            Style="{StaticResource ActionButtonStyle}"
+                                            VerticalAlignment="Center"
+                                            automation:AutomationProperties.Name="打开数据目录"
+                                            Click="OnOpenDataRootClick">
+                                        <TextBlock Text="打开" />
+                                    </Button>
+
+                                    <Border Style="{StaticResource DashRuleStyle}" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
                         <!-- 通知 -->
                         <StackPanel Margin="0,48,0,0">
                             <Border Style="{StaticResource SectionHeaderStyle}">

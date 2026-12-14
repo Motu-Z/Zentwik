@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Zentwik.Core.Helpers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -19,8 +20,7 @@ internal sealed class ThemePreference
 internal static class ThemePreferenceStore
 {
     private static readonly string DefaultFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik", "theme.json");
+        AppDataRoot.Resolve(), "theme.json");
 
     /// <summary>改写落盘路径。只给自检用 —— 断言不该碰用户的真实配置。</summary>
     internal static string? PathOverride { get; set; }

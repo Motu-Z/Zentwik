@@ -1,0 +1,275 @@
+<Window x:Class="Zentwik.UI.Views.DataLocationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
+        Title="数据存放位置"
+        Width="560"
+        SizeToContent="Height"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBgBrush}"
+        FontFamily="{DynamicResource AppFontFamily}"
+        FontSize="13"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
+
+    <!-- 只做首次选择，标题栏给拖拽用，不给缩放 -->
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="48"
+                            ResizeBorderThickness="0"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- 选项卡片：整张卡就是单选点，选中时描边转强调色 + 淡强调底 -->
+        <Style x:Key="LocationOptionStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource NoFocusVisual}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Card"
+                                Padding="14,13"
+                                CornerRadius="6"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource LineBrush}"
+                                Background="Transparent"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Grid.Column="0"
+                                      Width="16" Height="16"
+                                      Margin="0,1,13,0"
+                                      VerticalAlignment="Top">
+                                    <Ellipse x:Name="Ring"
+                                             StrokeThickness="1.5"
+                                             Stroke="{DynamicResource ControlBorderBrush}" />
+                                    <Ellipse x:Name="Dot"
+                                             Width="6" Height="6"
+                                             Visibility="Collapsed"
+                                             Fill="{DynamicResource AccentBrush}" />
+                                </Grid>
+
+                                <ContentPresenter Grid.Column="1" />
+                            </Grid>
+                        </Border>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource ControlBorderHoverBrush}" />
+                            </Trigger>
+
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSubtleBrush}" />
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 卡片里的路径行：等宽字体，长路径靠省略号收，不撑破卡片 -->
+        <Style x:Key="PathLineStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,7,0,0" />
+            <Setter Property="FontFamily" Value="{DynamicResource AppMonoFontFamily}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+        </Style>
+
+        <Style x:Key="OptionHintStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,7,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="18" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <!-- 用次级正文色而不是三级：选中卡会垫一层强调色淡底，
+                 三级色压在上面直接掉到 3:1 以下，说明文字看着像被禁用了。 -->
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        </Style>
+
+        <Style x:Key="OptionTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+    </Window.Resources>
+
+    <Border BorderThickness="1" BorderBrush="{DynamicResource LineStrongBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 标题栏 -->
+            <Grid Grid.Row="0" Background="Transparent">
+                <TextBlock Text="ZENTWIK"
+                           Margin="24,0,0,0"
+                           VerticalAlignment="Center"
+                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextTertiaryBrush}" />
+
+                <Button Style="{StaticResource WindowCloseButtonStyle}"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0"
+                        Click="OnCloseClick"
+                        automation:AutomationProperties.Name="关闭"
+                        ToolTip="关闭">
+                    <Path Data="M0.5 0.5 L9.5 9.5 M9.5 0.5 L0.5 9.5"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.1"
+                          Width="10" Height="10"
+                          Stretch="Uniform" />
+                </Button>
+            </Grid>
+
+            <!-- 正文 -->
+            <StackPanel Grid.Row="1" Margin="24,0,24,0">
+                <TextBlock Text="数据存放位置"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                <TextBlock Text="配置、方案与日志都会放在这里。只需要选一次，之后可以在「通用 → 数据」里查看。"
+                           Margin="0,8,0,0"
+                           FontSize="13"
+                           LineHeight="20"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                <StackPanel Margin="0,20,0,0">
+                    <!-- 1. 用户配置目录 -->
+                    <RadioButton x:Name="OptionAppData"
+                                 GroupName="DataLocation"
+                                 Style="{StaticResource LocationOptionStyle}"
+                                 automation:AutomationProperties.Name="用户配置目录"
+                                 Checked="OnOptionChecked">
+                        <StackPanel>
+                            <TextBlock Text="用户配置目录" Style="{StaticResource OptionTitleStyle}" />
+                            <TextBlock x:Name="AppDataPathText" Style="{StaticResource PathLineStyle}" />
+                            <TextBlock Text="安装版的默认位置。每个 Windows 用户各存一份，卸载时一并清理。"
+                                       Style="{StaticResource OptionHintStyle}" />
+                        </StackPanel>
+                    </RadioButton>
+
+                    <!-- 2. 程序目录 -->
+                    <RadioButton x:Name="OptionProgram"
+                                 GroupName="DataLocation"
+                                 Margin="0,10,0,0"
+                                 Style="{StaticResource LocationOptionStyle}"
+                                 automation:AutomationProperties.Name="程序目录"
+                                 Checked="OnOptionChecked">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="程序目录" Style="{StaticResource OptionTitleStyle}" />
+
+                                <Border x:Name="ProgramTag"
+                                        Margin="8,0,0,0"
+                                        Padding="6,1"
+                                        CornerRadius="3"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource AccentSubtleBrush}">
+                                    <TextBlock Text="解压版推荐"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                            </StackPanel>
+
+                            <TextBlock x:Name="ProgramPathText" Style="{StaticResource PathLineStyle}" />
+                            <TextBlock x:Name="ProgramHintText"
+                                       Text="数据与程序放在一起。整个文件夹复制到别处，配置和方案照旧生效。"
+                                       Style="{StaticResource OptionHintStyle}" />
+                        </StackPanel>
+                    </RadioButton>
+
+                    <!-- 3. 自定义目录 -->
+                    <RadioButton x:Name="OptionCustom"
+                                 GroupName="DataLocation"
+                                 Margin="0,10,0,0"
+                                 Style="{StaticResource LocationOptionStyle}"
+                                 automation:AutomationProperties.Name="自定义目录"
+                                 Checked="OnOptionChecked">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0"
+                                           Text="自定义目录"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource OptionTitleStyle}" />
+
+                                <Button Grid.Column="1"
+                                        Height="24"
+                                        Padding="10,0"
+                                        Style="{StaticResource ActionButtonStyle}"
+                                        FontSize="12"
+                                        automation:AutomationProperties.Name="选择自定义目录"
+                                        Click="OnBrowseClick">
+                                    <TextBlock Text="选择…" />
+                                </Button>
+                            </Grid>
+
+                            <TextBlock x:Name="CustomPathText" Style="{StaticResource PathLineStyle}" />
+                            <TextBlock Text="指定任意可写目录，例如第二块硬盘或同步盘里的文件夹。"
+                                       Style="{StaticResource OptionHintStyle}" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <!-- 校验失败时展开，不弹二次对话框 -->
+                <TextBlock x:Name="ErrorText"
+                           Margin="0,14,0,0"
+                           FontSize="12"
+                           LineHeight="18"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Foreground="{DynamicResource DangerBrush}" />
+            </StackPanel>
+
+            <!-- 底部操作 -->
+            <Grid Grid.Row="2" Margin="24,22,24,22">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextTertiaryBrush}"
+                           Text="选定后立即生效。" />
+
+                <Button Grid.Column="1"
+                        Height="34"
+                        Padding="22,0"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        automation:AutomationProperties.Name="开始使用"
+                        Click="OnConfirmClick">
+                    <TextBlock Text="开始使用" />
+                </Button>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

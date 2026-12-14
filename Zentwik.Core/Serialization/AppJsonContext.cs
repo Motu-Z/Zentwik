@@ -27,6 +27,10 @@ namespace Zentwik.Core.Serialization
     [JsonSerializable(typeof(ScenarioFile))]
     [JsonSerializable(typeof(PowerSchemeBaselineFile))]
     [JsonSerializable(typeof(PowerLimitBaseline))]
+
+    // 数据位置记录。这条要在任何配置之前读，所以必须走源生成 ——
+    // 反射序列化在 AOT 下会直接抛。
+    [JsonSerializable(typeof(DataLocationRecord))]
     public sealed partial class AppJsonContext : JsonSerializerContext
     {
     }

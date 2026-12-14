@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Zentwik.Core.Helpers;
 using System.Runtime.InteropServices;
 
 namespace Zentwik.UI.Services;
@@ -21,8 +22,7 @@ public enum IdleTrimMode
 public static class IdleTrimSettings
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik", "idle-memory.txt");
+        AppDataRoot.Resolve(), "idle-memory.txt");
 
     private static IdleTrimMode _cached = IdleTrimMode.Full;
 

@@ -48,30 +48,36 @@ namespace Zentwik.Core.Helpers
 
         public const string LogsDirectoryName = "Logs";
 
-        /// <summary>按新→旧排列。同名并存时只搬最新的那份。</summary>
-        private static readonly string[] LegacyProductNames = ["Zenwik", "ZenForge"];
+        /// <summary>旧版本目录名，按新→旧排列。同名并存时只搬最新的那份。</summary>
+        internal static readonly string[] LegacyProductNames = ["Zenwik", "ZenForge"];
 
         private const string MigrationMutexName = @"Local\Zentwik.ConfigMigration";
 
         private static readonly TimeSpan MigrationLockTimeout = TimeSpan.FromSeconds(5);
 
-        private readonly string _appDataRoot;
+        /// <summary>已经解析好的根目录。自定义位置与程序目录布局直接用它，不再拼产品名。</summary>
+        private readonly string _rootDirectory;
+
+        /// <summary>是否还要做旧版本目录搬迁。只有落在 <c>%AppData%</c> 时才需要。</summary>
+        private readonly bool _migrate;
 
         private readonly Lazy<string> _root;
 
         private MigrationOutcome _migration = MigrationOutcome.NotNeeded;
 
         public AppPaths()
-            : this(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
+            : this(AppDataRoot.Resolve(), AppDataRoot.Kind)
         {
         }
 
-        /// <param name="appDataRoot">%AppData% 根目录。测试时指向临时目录即可隔离真实配置。</param>
-        public AppPaths(string appDataRoot)
+        /// <param name="root">已经解析好的根目录。测试时指向临时目录即可隔离真实配置。</param>
+        /// <param name="kind">落点方式，决定是否执行旧版本目录搬迁。</param>
+        public AppPaths(string root, DataLocationKind kind)
         {
-            ArgumentException.ThrowIfNullOrEmpty(appDataRoot);
+            ArgumentException.ThrowIfNullOrEmpty(root);
 
-            _appDataRoot = appDataRoot;
+            _rootDirectory = root;
+            _migrate = kind == DataLocationKind.AppData;
             _root = new Lazy<string>(ResolveRoot, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
@@ -95,7 +101,15 @@ namespace Zentwik.Core.Helpers
 
         private string ResolveRoot()
         {
-            string target = Path.Combine(_appDataRoot, ProductName);
+            // 自定义位置与程序目录布局：根目录就是用户选的那个，不拼产品名、也不搬旧目录 ——
+            // 旧目录只可能存在于 %AppData% 里，搬到这里只会污染用户指定的位置。
+            if (!_migrate)
+            {
+                EnsureDirectory(_rootDirectory);
+                return _rootDirectory;
+            }
+
+            string target = _rootDirectory;
 
             if (HasContent(target))
                 return target;
@@ -147,7 +161,7 @@ namespace Zentwik.Core.Helpers
         {
             foreach (string legacyName in LegacyProductNames)
             {
-                string legacy = Path.Combine(_appDataRoot, legacyName);
+                string legacy = Path.Combine(AppDataRoot.AppDataDirectory, legacyName);
 
                 if (!Directory.Exists(legacy))
                     continue;
@@ -209,8 +223,13 @@ namespace Zentwik.Core.Helpers
         {
             try
             {
-                return Directory.Exists(directory)
-                    && Directory.EnumerateFileSystemEntries(directory).Any();
+                if (!Directory.Exists(directory))
+                    return false;
+
+                // 位置记录本身不算内容：它由界面在首次启动时写下，
+                // 要是把它当内容，升级用户的旧目录就永远不会被搬过来了。
+                return Directory.EnumerateFileSystemEntries(directory).Any(entry =>
+                    !Path.GetFileName(entry).Equals(AppDataRoot.RecordFileName, StringComparison.OrdinalIgnoreCase));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

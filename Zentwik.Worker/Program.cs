@@ -128,9 +128,7 @@ namespace Zentwik.Worker
         {
             try
             {
-                string root = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Zentwik");
+                string root = AppDataRoot.Resolve();
 
                 Directory.CreateDirectory(root);
 
@@ -268,10 +266,7 @@ namespace Zentwik.Worker
         {
             try
             {
-                string path = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Zentwik",
-                    fileName);
+                string path = Path.Combine(AppDataRoot.Resolve(), fileName);
 
                 if (!File.Exists(path))
                 {

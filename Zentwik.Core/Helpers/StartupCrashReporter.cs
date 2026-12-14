@@ -41,13 +41,9 @@ namespace Zentwik.Core.Helpers
 
         private static string BuildPath()
         {
-            // 注意：这里不能用 IAppPaths。AppPaths 的构造会做三级目录迁移，
-            // 而崩溃很可能就发生在迁移里 —— 用它取路径会二次抛异常。
-            string root = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Zentwik");
-
-            return Path.Combine(root, LogFileName);
+            // 这里不能用 IAppPaths：它的构造会做三级目录迁移，而崩溃很可能就发生在迁移里。
+            // AppDataRoot 只算路径、不建目录、不迁移，正好够用。
+            return Path.Combine(AppDataRoot.Resolve(), LogFileName);
         }
 
         private static string Compose(Exception exception)

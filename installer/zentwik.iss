@@ -11,10 +11,10 @@
   #define MyAppVersionNumeric "0.0.0.0"
 #endif
 
-; /DLite 切精简版（负载 pkg-portable，需预装 .NET 10 桌面运行时）；缺省为完整版。
+; /DLite 切精简版（负载 pkg-lite，需预装 .NET 10 桌面运行时）；缺省为完整版。
 ; 用开关而非 /D 传路径：含反斜杠的值会被 ISCC 当表达式解析。
 #ifdef Lite
-  #define PayloadDir "..\pkg-portable"
+  #define PayloadDir "..\pkg-lite"
   #define OutputSuffix "-Lite"
   #define RequireRuntime
 #else

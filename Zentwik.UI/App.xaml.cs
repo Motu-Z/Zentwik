@@ -40,6 +40,17 @@ public partial class App : Application
         Zentwik.Core.Helpers.NativeMenuTheme.Apply(
             dark: !Zentwik.Core.Helpers.SystemAppearance.IsAppLight());
 
+        // 配置与日志放哪里，必须在任何读写之前定下来。
+        // 放在这里而不是 MainWindow 里：那边一构造就会读主题、界面状态，
+        // 等用户选完再改就来不及了。
+        if (!diagnosticMode)
+        {
+            // 询问窗关掉时程序里还没有任何窗口，
+            // 默认的 OnLastWindowClose 会顺手把进程结束掉。
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Services.DataLocationGate.EnsureDecided();
+        }
+
         // 外壳状态（诊断用）
         // --worker=offline: 把左下角的 Worker 状态灯切成断开态，用来核对两种外观。
         string? workerArg = e.Args.FirstOrDefault(a => a.StartsWith("--worker="));
@@ -170,6 +181,44 @@ public partial class App : Application
             Console.WriteLine($"trayicons: dark  = {dark} ({new System.IO.FileInfo(dark).Length} 字节)");
             Console.WriteLine($"trayicons: light = {light} ({new System.IO.FileInfo(light).Length} 字节)");
             Console.Out.Flush();
+
+            Shutdown(0);
+            return;
+        }
+#endif
+
+#if DEBUG
+        // 首次启动询问窗的离屏截图（诊断用）：它正常只在「没问过」时出现，
+        // 跑一次就落了记录，之后再也拍不到。
+        int locationShotIndex = Array.FindIndex(e.Args, a => a == "--shot-location");
+        if (locationShotIndex >= 0)
+        {
+            string nextArg = locationShotIndex + 1 < e.Args.Length ? e.Args[locationShotIndex + 1] : string.Empty;
+            string shotPath = !string.IsNullOrEmpty(nextArg) && !nextArg.StartsWith("--")
+                ? nextArg
+                : System.IO.Path.Combine(System.IO.Path.GetTempPath(), "zentwik-location.png");
+
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            AppThemeService.Instance.Initialize();
+
+            string? shotTheme = e.Args.FirstOrDefault(a => a.StartsWith("--theme="));
+            if (shotTheme is not null)
+            {
+                AppThemeService.Instance.SetThemeMode(
+                    shotTheme["--theme=".Length..].Equals("light", StringComparison.OrdinalIgnoreCase)
+                        ? AppTheme.Light : AppTheme.Dark);
+            }
+
+            var locationShot = new Views.DataLocationWindow(
+                Zentwik.Core.Helpers.AppDataRoot.SuggestedKind);
+
+            // SizeToContent 下 Width/Height 是 NaN，得先真布局一次才量得到实际尺寸。
+            locationShot.Show();
+            locationShot.UpdateLayout();
+
+            ScreenshotHelper.Capture(locationShot, shotPath);
+            locationShot.Close();
 
             Shutdown(0);
             return;
@@ -362,6 +411,6 @@ public partial class App : Application
 
     /// <summary>诊断参数下不参与单实例：自检与截图要能同时跑多个进程。</summary>
     private static bool IsDiagnosticMode(string[] args) =>
-        args.Any(a => a is "--screenshot" or "--trayicons");
+        args.Any(a => a is "--screenshot" or "--trayicons" or "--shot-location");
 
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Zentwik.Core.Helpers;
 using System.Text.Json;
 
 namespace Zentwik.UI.Services;
@@ -9,8 +10,7 @@ namespace Zentwik.UI.Services;
 internal static class UiStateStore
 {
     private static readonly string DefaultFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik", "ui-state.json");
+        AppDataRoot.Resolve(), "ui-state.json");
 
     /// <summary>改写落盘路径。只给自检用 —— 断言不该碰用户的真实状态。</summary>
     internal static string? PathOverride { get; set; }

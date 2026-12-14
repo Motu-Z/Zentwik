@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Zentwik.Core.Helpers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -9,9 +10,7 @@ namespace Zentwik.UI.Services;
 public static class UiEntrySettings
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik",
-        "ui-entry.json");
+        AppDataRoot.Resolve(), "ui-entry.json");
 
     private static bool _loaded;
     private static bool _desktopMenu;

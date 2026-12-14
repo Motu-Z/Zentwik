@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Zentwik.Core.Helpers;
 using System.Windows;
 using Zentwik.UI.Services;
 
@@ -33,9 +34,7 @@ public sealed class LogsViewModel : ViewModelBase
 
     /// <summary>日志落盘目录</summary>
     public static string LogDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Zentwik",
-        "Logs");
+        AppDataRoot.Resolve(), "Logs");
 
     /// <summary>右栏「文件信息」用。静态属性走不了实例绑定，这里透出一份。</summary>
     public string LogFolderPath => LogDirectory;

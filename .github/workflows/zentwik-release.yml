@@ -58,23 +58,25 @@ jobs:
         $w = (Get-Item ./worker/Zentwik.Worker.exe).Length
         Write-Host ("Worker native exe: {0:N2} MB" -f ($w / 1MB))
 
-    - name: Publish UI (portable)
+    - name: Publish UI (lite)
       run: |
-        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-portable/ -o ./pkg-portable
+        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-lite/ -o ./pkg-lite
 
     - name: Publish UI (standalone)
       run: |
-        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
+        # 不开自解包：单文件把原生库解到 %TEMP%\.net 会留残留，换机器还可能因权限失败。
+        # 代价是产物多出 5 个原生 DLL，体积与自解包基本持平。
+        dotnet publish Zentwik.UI/Zentwik.UI.csproj -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:EnableCompressionInSingleFile=true -p:Version=$env:VER -p:FileVersion=$env:NUM -p:AssemblyVersion=$env:NUM -p:IncludeSourceRevisionInInformationalVersion=false -p:DebugType=None -p:DebugSymbols=false -p:OutputPath=./obj/ui-standalone/ -o ./pkg-standalone
 
     - name: Assemble packages
       run: |
         # UI 发布已带 PawnIO，再搬目录会套成 PawnIO/PawnIO。
-        foreach ($dir in './pkg-portable','./pkg-standalone') {
+        foreach ($dir in './pkg-lite','./pkg-standalone') {
           Copy-Item "./worker/Zentwik.Worker.exe" $dir -Force
           New-Item -ItemType Directory -Force "$dir/PawnIO" | Out-Null
           Copy-Item "./worker/PawnIO/*.bin" "$dir/PawnIO" -Force
         }
-        foreach ($dir in './pkg-portable','./pkg-standalone') {
+        foreach ($dir in './pkg-lite','./pkg-standalone') {
           if (-not (Test-Path "$dir/Zentwik.UI.exe")) { throw "$dir 缺少 Zentwik.UI.exe" }
           if (-not (Test-Path "$dir/Zentwik.Worker.exe")) { throw "$dir 缺少 Zentwik.Worker.exe" }
           if (Get-ChildItem $dir -Filter *.pdb) { throw "$dir 残留符号文件" }
@@ -85,8 +87,17 @@ jobs:
     - name: Create archives
       run: |
         $v = "${{ steps.ver.outputs.version }}"
-        Compress-Archive -Path ./pkg-portable/* -DestinationPath "./Zentwik-$v-Portable.zip"
-        Compress-Archive -Path ./pkg-standalone/* -DestinationPath "./Zentwik-$v-Standalone.zip"
+        # 便携标记只进 zip，不进安装包：它只用于把首次启动询问窗的「程序目录」预选上。
+        # 装到 Program Files 后数据仍须留在用户配置目录，否则写配置会因无权限失败。
+        $zips = @(
+          @{ Src = './pkg-lite';       Stage = './pkg-lite-zip';       Out = "./Zentwik-$v-Lite.zip" },
+          @{ Src = './pkg-standalone'; Stage = './pkg-standalone-zip'; Out = "./Zentwik-$v-Standalone.zip" }
+        )
+        foreach ($z in $zips) {
+          Copy-Item $z.Src $z.Stage -Recurse -Force
+          New-Item -ItemType File -Force (Join-Path $z.Stage 'portable.marker') | Out-Null
+          Compress-Archive -Path (Join-Path $z.Stage '*') -DestinationPath $z.Out
+        }
         Get-ChildItem ./Zentwik-*.zip | Select-Object Name,Length | Format-Table -AutoSize | Out-String | Write-Host
 
     - name: Install Inno Setup
@@ -120,7 +131,7 @@ jobs:
       with:
         tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
         files: |
-          ./Zentwik-${{ steps.ver.outputs.version }}-Portable.zip
+          ./Zentwik-${{ steps.ver.outputs.version }}-Lite.zip
           ./Zentwik-${{ steps.ver.outputs.version }}-Standalone.zip
           ./dist/Zentwik-${{ steps.ver.outputs.version }}-Setup.exe
           ./dist/Zentwik-${{ steps.ver.outputs.version }}-Setup-Lite.exe
