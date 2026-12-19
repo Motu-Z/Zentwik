@@ -13,8 +13,8 @@ public static class LogoPaletteFactory
     /// <summary>计算图标调色板</summary>
     public static AppThemeService.LogoPalette Build(Color accent, bool isDark, Color surface)
     {
-        // 主体：强调色，必要时微调明度以保证与表面的对比度
-        Color body = EnsureContrast(accent, surface, minRatio: 3.0);
+        // 主体：强调色，必要时微调明度以保证与表面的对比度；浅色主题下少压暗一档。
+        Color body = EnsureContrast(accent, surface, minRatio: isDark ? 3.0 : 2.2);
 
         // 阴影：主体色的暗版（同色相压暗）
         Color shadow = BuildShadow(body, surface);
@@ -65,9 +65,9 @@ public static class LogoPaletteFactory
         var (h, s, l) = ColorMath.RgbToHsl(body.R, body.G, body.B);
 
         // 暗部：明度压到主体的 45%，饱和度略升（暗部更浓）。
-        // 浅色表面下主体已被压暗过一轮，再按 45% 压会糊成近黑，故只压到 72%。
+        // 浅色表面下主体已压暗过一轮，再按 45% 压会糊成近黑，故只压到 82%。
         bool onLightSurface = RelativeLuminance(surface) >= 0.5;
-        double shadowL = l * (onLightSurface ? 0.72 : 0.45);
+        double shadowL = l * (onLightSurface ? 0.82 : 0.45);
         double shadowS = Math.Min(100.0, s * 1.15);
 
         var (r, g, b) = ColorMath.HslToRgb(h, shadowS, shadowL);
@@ -104,17 +104,14 @@ public static class LogoPaletteFactory
         return (hi + 0.05) / (lo + 0.05);
     }
 
-    /// <summary>托盘图标配色：不跟随强调色，只跟随任务栏明暗（深→亮灰，浅→暗灰）。</summary>
+    /// <summary>托盘图标配色：不跟随强调色，只跟随任务栏明暗。</summary>
     public static AppThemeService.LogoPalette BuildForTray(bool darkTaskbar)
     {
-        // 浅底上的深色细笔画会「胀」，比同等对比度的亮底深笔画显重；
-        // 亮色档因此取更低对比度（约 4.5:1，深色档约 11.7:1），让两侧观感重量对齐。
+        // 白底上的深色细笔画显重，亮色档用图标原始中性灰，不再额外压暗。
         return darkTaskbar
             ? new AppThemeService.LogoPalette(
                 Color.FromRgb(0xD8, 0xD8, 0xDC),
                 Color.FromRgb(0xA8, 0xA8, 0xAC))
-            : new AppThemeService.LogoPalette(
-                Color.FromRgb(0x77, 0x77, 0x80),
-                Color.FromRgb(0x52, 0x52, 0x5A));
+            : new AppThemeService.LogoPalette(SourceBody, SourceShadow);
     }
 }
